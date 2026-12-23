@@ -28,7 +28,13 @@ veyro/
 - [x] **Official Zama-verified tokens only** — no mock tokens deployed. BSC Testnet resolves `cUSDCMock` (`0xbD875…9e78`) wrapping `USD Coin (Mock)` (`0xF468…24DC`) from Zama's Wrappers Registry (`0x84c5…Db43`). See [`packages/contracts/README.md`](packages/contracts/README.md#official-tokens--no-mocks-in-production).
 - [x] Deployment script `script/DeployVeyro.s.sol` (registry lookup + validity checks) + ABI export script
 - [x] Contract test suite passing — **33/33 tests** (`forge test`) + ABIs exported to `packages/contracts/abis/`
-- [ ] Deploy to BNB Smart Chain Testnet (97) → `deployments/97.json` *(needs funded deployer key)*
+- [x] **Deployed to BNB Smart Chain Testnet (97)** → [`deployments/97.json`](packages/contracts/deployments/97.json)
+  - `VeyroComplianceACL` `0xe3a1fE69190D98E407180375305F69F0A4ead964`
+  - `VeyroPayrollVault` `0xCb20C1bb396Fb79577442E2F2E531359C2c20BE0`
+  - `VeyroInvoicePay` `0x4F94aB1Dc538bAF566F360e4f2Bdcce9189C7ef3`
+  - token: official Zama `cUSDCMock` `0xbD875FBC6048461f703691793049Da082CeF9e78`
+  - verified on-chain: `owner()` = deployer, `paymentToken()` = cUSDCMock, `compliance()` = ACL, tax escrow handle initialized
+- [x] Neon PostgreSQL provisioned → migrations `001_init`, `002_relayer`, `003_smart_accounts` applied; addresses injected in `packages/backend/.env`
 - [ ] `@veyro/backend` (Phase 2) — **in progress**
   - [x] Package scaffold: Fastify 5 + Zod env validation + OpenAPI Swagger UI (`/docs`) + vitest
   - [x] PostgreSQL connection pool + SQL migration runner (`npm run migrate`)

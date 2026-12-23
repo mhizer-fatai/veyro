@@ -1,0 +1,29 @@
+{
+  "chainId": 97,
+  "network": "BNB Smart Chain Testnet",
+  "deployedAt": 1798114500,
+  "deployer": "0xb3ff7B1250E7292c8428FAeE046957F1a0028413",
+  "owner": "0xb3ff7B1250E7292c8428FAeE046957F1a0028413",
+  "wrapperRegistry": "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
+  "underlyingToken": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
+  "underlyingSymbol": "USDCMock",
+  "confidentialToken": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+  "confidentialSymbol": "cUSDCMock",
+  "complianceACL": "0xe3a1fE69190D98E407180375305F69F0A4ead964",
+  "payrollVault": "0xCb20C1bb396Fb79577442E2F2E531359C2c20BE0",
+  "invoicePay": "0x4F94aB1Dc538bAF566F360e4f2Bdcce9189C7ef3",
+  "txHashes": {
+    "complianceACL": "0xfe1ac849816fcaf07773542f847cd2ff8cb5c472840a50d0bb4cfb9453cac3a9",
+    "payrollVault": "0x5693e8d8014d919cd86cc6211f31f5f67c6bc022347fc6f8451e5a7c603e56f6",
+    "invoicePay": "0x69b71f7604dbd4635e2a0345fed71941bf37f5a2c9b9122ea71a8cf4e55902a1"
+  },
+  "blocks": {
+    "complianceACL": 150225585,
+    "payrollVault": 150225596,
+    "invoicePay": 150225605
+  },
+  "notes": "Extra unused VeyroComplianceACL deployed at nonce 3 (0xEBD124EeB8F2B7c07975FB4329d5C5a856f8B716) by a previously stuck tx; not referenced by the vault or invoicePay.",
+  "links": {
+    "explorer": "https://testnet.bscscan.com"
+  }
+}
