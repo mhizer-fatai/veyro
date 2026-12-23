@@ -1,0 +1,33 @@
+{
+  "name": "@veyro/backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Veyro zero-plaintext operational backend: Fastify + PostgreSQL + SIWE auth + RBAC + Maker-Checker workflows + BSC event indexer",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "migrate": "tsx src/db/migrate.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.0.0",
+    "@fastify/swagger": "^9.4.0",
+    "@fastify/swagger-ui": "^5.2.0",
+    "dotenv": "^17.0.0",
+    "fastify": "^5.2.0",
+    "jose": "^6.0.0",
+    "pg": "^8.13.0",
+    "viem": "^2.21.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

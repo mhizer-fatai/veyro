@@ -28,8 +28,15 @@ veyro/
 - [x] **Official Zama-verified tokens only** — no mock tokens deployed. BSC Testnet resolves `cUSDCMock` (`0xbD875…9e78`) wrapping `USD Coin (Mock)` (`0xF468…24DC`) from Zama's Wrappers Registry (`0x84c5…Db43`). See [`packages/contracts/README.md`](packages/contracts/README.md#official-tokens--no-mocks-in-production).
 - [x] Deployment script `script/DeployVeyro.s.sol` (registry lookup + validity checks) + ABI export script
 - [x] Contract test suite passing — **33/33 tests** (`forge test`) + ABIs exported to `packages/contracts/abis/`
-- [ ] Deploy to BNB Smart Chain Testnet (97) → `deployments/97.json`
-- [ ] `@veyro/backend` (Phase 2)
+- [ ] Deploy to BNB Smart Chain Testnet (97) → `deployments/97.json` *(needs funded deployer key)*
+- [ ] `@veyro/backend` (Phase 2) — **in progress**
+  - [x] Package scaffold: Fastify 5 + Zod env validation + OpenAPI Swagger UI (`/docs`) + vitest
+  - [x] PostgreSQL connection pool + SQL migration runner (`npm run migrate`)
+  - [x] Zero-plaintext schema `migrations/001_init.sql` (organizations, users, org_members RBAC, auth_nonces, employees, vendors, payroll_runs, payslips, invoices, approvals, compliance_auditors, disclosure_grants, indexed_events, indexer_cursor, audit_log — monetary values are `CHAR(66)` ciphertext handles only)
+  - [ ] SIWE auth + JWT sessions + RBAC guards
+  - [ ] Organization & directory CRUD endpoints
+  - [ ] Maker-Checker payroll run & invoice workflow endpoints
+  - [ ] BSC Testnet event indexer (viem)
 - [ ] `@veyro/sdk` (Phase 3)
 
 ### Test coverage summary
