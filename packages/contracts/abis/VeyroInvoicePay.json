@@ -3,7 +3,7 @@
     "type": "constructor",
     "inputs": [
       {
-        "name": "cUSDT_",
+        "name": "paymentToken_",
         "type": "address",
         "internalType": "contract IERC7984"
       },
@@ -42,19 +42,6 @@
         "name": "",
         "type": "uint64",
         "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "cUSDT",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "contract IERC7984"
       }
     ],
     "stateMutability": "view"
@@ -399,6 +386,19 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "paymentToken",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract IERC7984"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",

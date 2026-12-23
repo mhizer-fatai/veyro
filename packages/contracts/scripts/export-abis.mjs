@@ -14,11 +14,10 @@ const outDir = join(root, "out");
 const abiDir = join(root, "abis");
 
 const contracts = [
-  "MockUSDT",
-  "VeyroUSD",
   "VeyroComplianceACL",
   "VeyroPayrollVault",
   "VeyroInvoicePay",
+  "IConfidentialTokenWrappersRegistry",
 ];
 
 if (!existsSync(abiDir)) mkdirSync(abiDir, { recursive: true });

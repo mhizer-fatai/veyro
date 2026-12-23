@@ -24,8 +24,9 @@ veyro/
 
 - [x] PRD (`Veyro-PRD.pdf`)
 - [x] Monorepo + `@veyro/contracts` scaffolding
-- [x] Contracts: `MockUSDT`, `VeyroUSD` (cUSDT), `VeyroComplianceACL`, `VeyroPayrollVault`, `VeyroInvoicePay`
-- [x] Deployment script `script/DeployVeyro.s.sol` + ABI export script
+- [x] Production contracts: `VeyroComplianceACL`, `VeyroPayrollVault`, `VeyroInvoicePay` (+ registry interface)
+- [x] **Official Zama-verified tokens only** — no mock tokens deployed. BSC Testnet resolves `cUSDCMock` (`0xbD875…9e78`) wrapping `USD Coin (Mock)` (`0xF468…24DC`) from Zama's Wrappers Registry (`0x84c5…Db43`). See [`packages/contracts/README.md`](packages/contracts/README.md#official-tokens--no-mocks-in-production).
+- [x] Deployment script `script/DeployVeyro.s.sol` (registry lookup + validity checks) + ABI export script
 - [x] Contract test suite passing — **33/33 tests** (`forge test`) + ABIs exported to `packages/contracts/abis/`
 - [ ] Deploy to BNB Smart Chain Testnet (97) → `deployments/97.json`
 - [ ] `@veyro/backend` (Phase 2)
@@ -35,7 +36,7 @@ veyro/
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `VeyroUSDTest` | 8 | Faucet + cooldown, USDT→cUSDT wrap, ERC-1363 single-tx wrap, encrypted transfers, insufficient-balance → 0 (no revert leak), public-decrypt `unwrap` + `finalizeUnwrap`, balance ACL isolation |
+| `ConfidentialTokenTest` *(test mocks)* | 8 | Faucet + cooldown, wrap → encrypted balance, ERC-1363 single-tx wrap, encrypted transfers, insufficient-balance → 0 (no revert leak), public-decrypt `unwrap` + `finalizeUnwrap`, balance ACL isolation |
 | `VeyroPayrollVaultTest` | 14 | Encrypted gross import, homomorphic PAYE (`7%`), totals, per-employee ACL isolation, `withinBudget` public-decrypt + `certifyBudget` KMS verification, forged-proof rejection, confidential batch payout, tax escrow, auditor approval/grant + escrow rotation propagation, time-boxed selective disclosure + revoke, Maker-Checker split, ERC-7984 `confidentialTransferAndCall` deposit |
 | `VeyroInvoicePayTest` | 11 | Encrypted invoice creation, homomorphic WHT (`5%` / `10%`), vendor ACL isolation, confidential settlement, double-pay guard, atomic batch settlement, cancel, auditor access + escrow propagation, vendor disclosure after `PAID` + revoke, Maker-Checker split |
 

@@ -6,8 +6,8 @@ import {euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
-import {MockUSDT} from "../src/MockUSDT.sol";
-import {VeyroUSD} from "../src/VeyroUSD.sol";
+import {MockUSDC} from "./mocks/MockUSDC.sol";
+import {MockConfidentialWrapper} from "./mocks/MockConfidentialWrapper.sol";
 import {VeyroComplianceACL} from "../src/VeyroComplianceACL.sol";
 import {VeyroInvoicePay} from "../src/VeyroInvoicePay.sol";
 
@@ -18,8 +18,8 @@ import {VeyroInvoicePay} from "../src/VeyroInvoicePay.sol";
  *         WHT tax escrow -> auditor access & vendor selective disclosure.
  */
 contract VeyroInvoicePayTest is TestFhevm {
-    MockUSDT internal usdt;
-    VeyroUSD internal cUSDT;
+    MockUSDC internal usdc;
+    MockConfidentialWrapper internal cUSDC;
     VeyroComplianceACL internal acl;
     VeyroInvoicePay internal ap;
 
@@ -36,16 +36,16 @@ contract VeyroInvoicePayTest is TestFhevm {
     function setUp() public override {
         super.setUp();
 
-        usdt = new MockUSDT();
-        cUSDT = new VeyroUSD(IERC20(address(usdt)), "Veyro Confidential USDT", "cUSDT", "https://veyro.xyz/cusdt");
+        usdc = new MockUSDC();
+        cUSDC = new MockConfidentialWrapper(IERC20(address(usdc)), "Veyro Confidential USDC", "cUSDC", "https://veyro.xyz/cusdc");
         acl = new VeyroComplianceACL();
-        ap = new VeyroInvoicePay(IERC7984(address(cUSDT)), acl, employer);
+        ap = new VeyroInvoicePay(IERC7984(address(cUSDC)), acl, employer);
 
-        // Fund the AP vault with 50,000 cUSDT.
+        // Fund the AP vault with 50,000 cUSDC.
         vm.startPrank(employer);
-        usdt.faucet();
-        usdt.approve(address(cUSDT), type(uint256).max);
-        cUSDT.wrap(address(ap), 50_000e6);
+        usdc.faucet();
+        usdc.approve(address(cUSDC), type(uint256).max);
+        cUSDC.wrap(address(ap), 50_000e6);
         vm.stopPrank();
     }
 
@@ -118,7 +118,7 @@ contract VeyroInvoicePayTest is TestFhevm {
         assertEq(uint8(inv.status), uint8(VeyroInvoicePay.InvoiceStatus.PAID));
         assertTrue(inv.paidAt > 0);
 
-        assertEq(decrypt(cUSDT.confidentialBalanceOf(vendorA), address(cUSDT), "vendorA"), 9_500e6);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorA), address(cUSDC), "vendorA"), 9_500e6);
         assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 500e6);
     }
 
@@ -144,8 +144,8 @@ contract VeyroInvoicePayTest is TestFhevm {
         vm.prank(employer);
         ap.payInvoiceBatch(ids);
 
-        assertEq(decrypt(cUSDT.confidentialBalanceOf(vendorA), address(cUSDT), "vendorA"), 9_500e6);
-        assertEq(decrypt(cUSDT.confidentialBalanceOf(vendorB), address(cUSDT), "vendorB"), 3_600e6);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorA), address(cUSDC), "vendorA"), 9_500e6);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorB), address(cUSDC), "vendorB"), 3_600e6);
         assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 900e6);
     }
 

@@ -15,7 +15,7 @@ import {VeyroComplianceACL} from "./VeyroComplianceACL.sol";
  *         - Employer/HR (operator) drafts payroll runs with FHE-encrypted gross salaries.
  *         - Statutory withholding (PAYE / WHT) and net pay are computed HOMOMORPHICALLY on-chain.
  *         - The CFO (owner) certifies a public 1-bit "within budget" proof (KMS-signed) before payout.
- *         - On execution, encrypted net pay is transferred via ERC-7984 cUSDT and withheld tax is
+ *         - On execution, encrypted net pay is transferred via the ERC-7984 payment token and withheld tax is
  *           accumulated in an encrypted Statutory Tax Escrow ledger.
  *         - Approved auditors ("Observers") receive ACL permissions to decrypt runs / payslips / escrow.
  *         - Employees can grant time-boxed selective disclosure of their own payslip to third parties.
@@ -33,8 +33,9 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
     /// @notice Maximum lifetime of an employee-granted selective disclosure.
     uint64 public constant MAX_DISCLOSURE_DURATION = 365 days;
 
-    /// @notice Confidential stablecoin (ERC-7984) managed by this vault.
-    IERC7984 public immutable cUSDT;
+    /// @notice Zama-registry-verified ERC-7984 confidential payment token managed by this vault
+    ///         (e.g. cUSDCMock on BNB Smart Chain Testnet; official cUSDC / cUSDT on BSC Mainnet).
+    IERC7984 public immutable paymentToken;
 
     /// @notice Shared auditor registry.
     VeyroComplianceACL public immutable compliance;
@@ -143,10 +144,10 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         _;
     }
 
-    constructor(IERC7984 cUSDT_, VeyroComplianceACL compliance_, address initialOwner) Ownable(initialOwner) {
-        require(address(cUSDT_) != address(0), "Veyro: zero token");
+    constructor(IERC7984 paymentToken_, VeyroComplianceACL compliance_, address initialOwner) Ownable(initialOwner) {
+        require(address(paymentToken_) != address(0), "Veyro: zero token");
         require(address(compliance_) != address(0), "Veyro: zero compliance");
-        cUSDT = cUSDT_;
+        paymentToken = paymentToken_;
         compliance = compliance_;
 
         _taxEscrow = FHE.asEuint64(0);
@@ -155,17 +156,17 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
     }
 
     // ---------------------------------------------------------------------
-    // ERC-7984 receiver hook — fund the vault with confidential cUSDT
+    // ERC-7984 receiver hook — fund the vault with the confidential payment token
     // ---------------------------------------------------------------------
 
-    /// @notice Accepts `cUSDT.confidentialTransferAndCall(vault, amount, proof, data)` deposits.
+    /// @notice Accepts `paymentToken.confidentialTransferAndCall(vault, amount, proof, data)` deposits.
     function onConfidentialTransferReceived(
         address,
         address from,
         euint64 amount,
         bytes calldata
     ) external returns (ebool) {
-        require(msg.sender == address(cUSDT), "Veyro: only cUSDT");
+        require(msg.sender == address(paymentToken), "Veyro: only payment token");
         ebool accepted = FHE.asEbool(true);
         FHE.allowThis(accepted);
         FHE.allow(accepted, msg.sender);
@@ -291,10 +292,10 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         Payslip[] storage slips = _payslips[runId];
         uint256 n = slips.length;
         for (uint256 i; i < n; ++i) {
-            // Grant transient ACL access so the cUSDT token can homomorphically validate
+            // Grant transient ACL access so the confidential payment token can homomorphically validate
             // `balance >= net` against the caller-created `net` handle during this tx.
-            FHE.allowTransient(slips[i].net, address(cUSDT));
-            cUSDT.confidentialTransfer(slips[i].employee, slips[i].net);
+            FHE.allowTransient(slips[i].net, address(paymentToken));
+            paymentToken.confidentialTransfer(slips[i].employee, slips[i].net);
         }
 
         _taxEscrow = FHE.add(_taxEscrow, run.totalTax);

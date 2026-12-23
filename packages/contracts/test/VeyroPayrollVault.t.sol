@@ -8,8 +8,8 @@ import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol"
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
-import {MockUSDT} from "../src/MockUSDT.sol";
-import {VeyroUSD} from "../src/VeyroUSD.sol";
+import {MockUSDC} from "./mocks/MockUSDC.sol";
+import {MockConfidentialWrapper} from "./mocks/MockConfidentialWrapper.sol";
 import {VeyroComplianceACL} from "../src/VeyroComplianceACL.sol";
 import {VeyroPayrollVault} from "../src/VeyroPayrollVault.sol";
 
@@ -20,8 +20,8 @@ import {VeyroPayrollVault} from "../src/VeyroPayrollVault.sol";
  *         confidential batch settlement -> statutory tax escrow -> auditor & selective disclosure.
  */
 contract VeyroPayrollVaultTest is TestFhevm {
-    MockUSDT internal usdt;
-    VeyroUSD internal cUSDT;
+    MockUSDC internal usdc;
+    MockConfidentialWrapper internal cUSDC;
     VeyroComplianceACL internal acl;
     VeyroPayrollVault internal vault;
 
@@ -37,16 +37,16 @@ contract VeyroPayrollVaultTest is TestFhevm {
     function setUp() public override {
         super.setUp();
 
-        usdt = new MockUSDT();
-        cUSDT = new VeyroUSD(IERC20(address(usdt)), "Veyro Confidential USDT", "cUSDT", "https://veyro.xyz/cusdt");
+        usdc = new MockUSDC();
+        cUSDC = new MockConfidentialWrapper(IERC20(address(usdc)), "Veyro Confidential USDC", "cUSDC", "https://veyro.xyz/cusdc");
         acl = new VeyroComplianceACL();
-        vault = new VeyroPayrollVault(IERC7984(address(cUSDT)), acl, employer);
+        vault = new VeyroPayrollVault(IERC7984(address(cUSDC)), acl, employer);
 
-        // Fund the vault with 100,000 cUSDT (shielded from public tUSDT).
+        // Fund the vault with 100,000 cUSDC (shielded from public USDC).
         vm.startPrank(employer);
-        usdt.faucet();
-        usdt.approve(address(cUSDT), type(uint256).max);
-        cUSDT.wrap(address(vault), 100_000e6);
+        usdc.faucet();
+        usdc.approve(address(cUSDC), type(uint256).max);
+        cUSDC.wrap(address(vault), 100_000e6);
         vm.stopPrank();
     }
 
@@ -206,9 +206,9 @@ contract VeyroPayrollVaultTest is TestFhevm {
         vault.executePayrollRun(RUN_ID);
         assertEq(uint8(vault.getRun(RUN_ID).status), uint8(VeyroPayrollVault.RunStatus.EXECUTED));
 
-        // Employees received encrypted net pay into their confidential cUSDT balances.
-        assertEq(decrypt(cUSDT.confidentialBalanceOf(alice), address(cUSDT), "alice"), 4_650e6);
-        assertEq(decrypt(cUSDT.confidentialBalanceOf(bob), address(cUSDT), "bob"), 2_790e6);
+        // Employees received encrypted net pay into their confidential cUSDC balances.
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(alice), address(cUSDC), "alice"), 4_650e6);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(bob), address(cUSDC), "bob"), 2_790e6);
 
         // Withheld statutory tax sits in the encrypted tax escrow ledger.
         assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 560e6);
@@ -402,10 +402,10 @@ contract VeyroPayrollVaultTest is TestFhevm {
         // Claim a second faucet drop after cooldown, shield it and push it to the vault via callback.
         vm.warp(block.timestamp + 6 minutes);
         vm.startPrank(employer);
-        usdt.faucet();
-        cUSDT.wrap(employer, 1_000e6);
-        (externalEuint64 encAmount, bytes memory proof) = encryptUint64(1_000e6, address(cUSDT), employer);
-        cUSDT.confidentialTransferAndCall(address(vault), encAmount, proof, "");
+        usdc.faucet();
+        cUSDC.wrap(employer, 1_000e6);
+        (externalEuint64 encAmount, bytes memory proof) = encryptUint64(1_000e6, address(cUSDC), employer);
+        cUSDC.confidentialTransferAndCall(address(vault), encAmount, proof, "");
         vm.stopPrank();
     }
 

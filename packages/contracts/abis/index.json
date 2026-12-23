@@ -1,7 +1,6 @@
 {
-  "MockUSDT": "abis/MockUSDT.json",
-  "VeyroUSD": "abis/VeyroUSD.json",
   "VeyroComplianceACL": "abis/VeyroComplianceACL.json",
   "VeyroPayrollVault": "abis/VeyroPayrollVault.json",
-  "VeyroInvoicePay": "abis/VeyroInvoicePay.json"
+  "VeyroInvoicePay": "abis/VeyroInvoicePay.json",
+  "IConfidentialTokenWrappersRegistry": "abis/IConfidentialTokenWrappersRegistry.json"
 }

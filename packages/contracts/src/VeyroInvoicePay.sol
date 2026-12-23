@@ -12,7 +12,7 @@ import {VeyroComplianceACL} from "./VeyroComplianceACL.sol";
  * @notice Per-organization confidential B2B Accounts Payable vault on BNB Smart Chain.
  *
  *         - AP / finance operators register encrypted vendor invoices (amount + WHT computed homomorphically).
- *         - The owner (CFO / approver) settles single invoices or atomic batches in confidential cUSDT.
+ *         - The owner (CFO / approver) settles single invoices or atomic batches in the confidential payment token.
  *         - Withheld tax (WHT) accrues in an encrypted tax escrow ledger visible to approved auditors.
  *         - Paid invoices expose a public on-chain settlement proof (invoice ID + tx hash) while hiding amounts.
  *         - Vendors can grant time-boxed selective disclosure of a settled invoice to lenders / auditors.
@@ -24,8 +24,9 @@ contract VeyroInvoicePay is Ownable, ZamaMultiChainConfig {
     /// @notice Maximum lifetime of a vendor-granted selective disclosure.
     uint64 public constant MAX_DISCLOSURE_DURATION = 365 days;
 
-    /// @notice Confidential stablecoin (ERC-7984) used for settlement.
-    IERC7984 public immutable cUSDT;
+    /// @notice Zama-registry-verified ERC-7984 confidential payment token used for settlement
+    ///         (e.g. cUSDCMock on BNB Smart Chain Testnet; official cUSDC / cUSDT on BSC Mainnet).
+    IERC7984 public immutable paymentToken;
 
     /// @notice Shared auditor registry.
     VeyroComplianceACL public immutable compliance;
@@ -107,10 +108,10 @@ contract VeyroInvoicePay is Ownable, ZamaMultiChainConfig {
         _;
     }
 
-    constructor(IERC7984 cUSDT_, VeyroComplianceACL compliance_, address initialOwner) Ownable(initialOwner) {
-        require(address(cUSDT_) != address(0), "Veyro: zero token");
+    constructor(IERC7984 paymentToken_, VeyroComplianceACL compliance_, address initialOwner) Ownable(initialOwner) {
+        require(address(paymentToken_) != address(0), "Veyro: zero token");
         require(address(compliance_) != address(0), "Veyro: zero compliance");
-        cUSDT = cUSDT_;
+        paymentToken = paymentToken_;
         compliance = compliance_;
 
         _taxEscrow = FHE.asEuint64(0);
@@ -166,7 +167,7 @@ contract VeyroInvoicePay is Ownable, ZamaMultiChainConfig {
         _emitInvoiceCreated(invoiceId);
     }
 
-    /// @notice Settles a single approved invoice in confidential cUSDT and books WHT into escrow.
+    /// @notice Settles a single approved invoice in the confidential payment token and books WHT into escrow.
     function payInvoice(bytes32 invoiceId) external onlyOwner {
         _payInvoice(invoiceId);
     }
@@ -344,10 +345,10 @@ contract VeyroInvoicePay is Ownable, ZamaMultiChainConfig {
         inv.status = InvoiceStatus.PAID;
         inv.paidAt = uint64(block.timestamp);
 
-        // Grant transient ACL access so the cUSDT token can homomorphically validate
+        // Grant transient ACL access so the confidential payment token can homomorphically validate
         // `balance >= net` against the caller-created `net` handle during this tx.
-        FHE.allowTransient(inv.net, address(cUSDT));
-        cUSDT.confidentialTransfer(inv.vendor, inv.net);
+        FHE.allowTransient(inv.net, address(paymentToken));
+        paymentToken.confidentialTransfer(inv.vendor, inv.net);
 
         _taxEscrow = FHE.add(_taxEscrow, inv.wht);
         FHE.allowThis(_taxEscrow);
