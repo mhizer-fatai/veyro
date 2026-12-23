@@ -33,7 +33,8 @@ veyro/
   - [x] Package scaffold: Fastify 5 + Zod env validation + OpenAPI Swagger UI (`/docs`) + vitest
   - [x] PostgreSQL connection pool + SQL migration runner (`npm run migrate`)
   - [x] Zero-plaintext schema `migrations/001_init.sql` (organizations, users, org_members RBAC, auth_nonces, employees, vendors, payroll_runs, payslips, invoices, approvals, compliance_auditors, disclosure_grants, indexed_events, indexer_cursor, audit_log — monetary values are `CHAR(66)` ciphertext handles only)
-  - [ ] Auth (hackathon): **Connect wallet** — SIWE (EIP-4361) + JWT sessions + 6-role RBAC guards
+  - [x] Auth (hackathon): **Connect wallet** — SIWE (EIP-4361): `GET /api/v1/auth/nonce`, `POST /api/v1/auth/verify` → HS256 JWT, `GET /api/v1/auth/me` (`requireAuth` preHandler) + tests
+  - [ ] 6-role RBAC guards (`requireOrgRole`) + organizations / members endpoints
   - [ ] **Gas Station relayer (hackathon)**: automatic tBNB drip after wallet connect (`POST /api/v1/relayer/gas`, SIWE-gated, rate-limited, `migrations/002_relayer.sql`) → testers never visit a faucet
   - [ ] *(stretch)* **ERC-2771 meta-tx relayer**: zero-popup, gasless CFO approvals (`requestBudgetCheck`, `certifyBudget`, `executePayrollRun`, `payInvoice`) — encrypted-input calls stay direct
   - [ ] Organization & directory CRUD endpoints
