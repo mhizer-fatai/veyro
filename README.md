@@ -34,9 +34,11 @@ veyro/
   - [x] PostgreSQL connection pool + SQL migration runner (`npm run migrate`)
   - [x] Zero-plaintext schema `migrations/001_init.sql` (organizations, users, org_members RBAC, auth_nonces, employees, vendors, payroll_runs, payslips, invoices, approvals, compliance_auditors, disclosure_grants, indexed_events, indexer_cursor, audit_log — monetary values are `CHAR(66)` ciphertext handles only)
   - [ ] SIWE auth + JWT sessions + RBAC guards
+  - [ ] **Gas Station / Relayer**: automatic tBNB drip for testers (`POST /api/v1/relayer/gas`, rate-limited, SIWE-gated) + `relayer` ledger tables (`migrations/002_relayer.sql`)
   - [ ] Organization & directory CRUD endpoints
   - [ ] Maker-Checker payroll run & invoice workflow endpoints
   - [ ] BSC Testnet event indexer (viem)
+  - [ ] *(stretch)* ERC-2771 meta-tx relayer for zero-popup CFO approvals (`certifyBudget`, `executePayrollRun`, `payInvoice`)
 - [ ] `@veyro/sdk` (Phase 3)
 
 ### Test coverage summary
