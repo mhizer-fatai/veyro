@@ -1,0 +1,59 @@
+# Veyro
+
+**Confidential B2B Payments, Accounts Payable & Compliant Payroll for African Enterprises.**
+
+Built for the **BNB Chain Privacy Hackathon** — **Zama Track ($10,000)**.
+
+> Counterparty addresses, timestamps, and settlement events are public on BNB Smart Chain.
+> Salaries, vendor invoice amounts, treasury balances, and statutory withholdings stay encrypted
+> via Zama FHEVM (ERC-7984) — with scoped decryption for auditors and selective disclosure for employees.
+
+## Monorepo layout
+
+```
+veyro/
+├─ packages/
+│  ├─ contracts/   # Solidity + Foundry (Zama FHEVM v0.14, ERC-7984, @fhevm/forge tests)
+│  ├─ backend/     # Node.js + PostgreSQL (Neon) zero-plaintext API + BSC event indexer   [Phase 2]
+│  └─ sdk/         # Headless TypeScript SDK + hooks for the React UI                   [Phase 3]
+├─ package.json    # npm workspaces
+└─ tsconfig.base.json
+```
+
+## Status
+
+- [x] PRD (`Veyro-PRD.pdf`)
+- [x] Monorepo + `@veyro/contracts` scaffolding
+- [x] Contracts: `MockUSDT`, `VeyroUSD` (cUSDT), `VeyroComplianceACL`, `VeyroPayrollVault`, `VeyroInvoicePay`
+- [x] Deployment script `script/DeployVeyro.s.sol` + ABI export script
+- [x] Contract test suite passing — **33/33 tests** (`forge test`) + ABIs exported to `packages/contracts/abis/`
+- [ ] Deploy to BNB Smart Chain Testnet (97) → `deployments/97.json`
+- [ ] `@veyro/backend` (Phase 2)
+- [ ] `@veyro/sdk` (Phase 3)
+
+### Test coverage summary
+
+| Suite | Tests | Covers |
+|---|---|---|
+| `VeyroUSDTest` | 8 | Faucet + cooldown, USDT→cUSDT wrap, ERC-1363 single-tx wrap, encrypted transfers, insufficient-balance → 0 (no revert leak), public-decrypt `unwrap` + `finalizeUnwrap`, balance ACL isolation |
+| `VeyroPayrollVaultTest` | 14 | Encrypted gross import, homomorphic PAYE (`7%`), totals, per-employee ACL isolation, `withinBudget` public-decrypt + `certifyBudget` KMS verification, forged-proof rejection, confidential batch payout, tax escrow, auditor approval/grant + escrow rotation propagation, time-boxed selective disclosure + revoke, Maker-Checker split, ERC-7984 `confidentialTransferAndCall` deposit |
+| `VeyroInvoicePayTest` | 11 | Encrypted invoice creation, homomorphic WHT (`5%` / `10%`), vendor ACL isolation, confidential settlement, double-pay guard, atomic batch settlement, cancel, auditor access + escrow propagation, vendor disclosure after `PAID` + revoke, Maker-Checker split |
+
+## Quickstart — Contracts
+
+```bash
+cd packages/contracts
+forge build
+forge test -vv
+npm run export-abis
+```
+
+See [`packages/contracts/README.md`](packages/contracts/README.md) for architecture, flows, deployment instructions, and security notes.
+
+## Security invariants
+
+1. **No plaintext monetary values on-chain** — every salary, tax, net pay, and vendor amount is an `euint64` ciphertext handle.
+2. **Zero-plaintext backend** — PostgreSQL stores workflow metadata, RBAC, directories, and ciphertext handles (`bytes32`), never cleartext amounts.
+3. **1-bit public budget proof** — a payroll run reveals only `withinBudget: bool` (KMS-signed via `FHE.checkSignatures`), never any salary.
+4. **ACL isolation** — every payslip / invoice / escrow handle is explicitly allowed only to the relevant parties.
+5. **Maker-Checker** — HR/AP operators can draft; only the owner/CFO can certify budget proofs and execute settlement.

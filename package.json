@@ -1,0 +1,25 @@
+{
+  "name": "veyro",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Veyro — Confidential B2B Payments, Accounts Payable & Compliant Payroll on BNB Smart Chain (Zama FHEVM + ERC-7984)",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "contracts:build": "npm --workspace @veyro/contracts run build",
+    "contracts:test": "npm --workspace @veyro/contracts run test",
+    "backend:dev": "npm --workspace @veyro/backend run dev",
+    "backend:build": "npm --workspace @veyro/backend run build",
+    "backend:test": "npm --workspace @veyro/backend run test",
+    "sdk:build": "npm --workspace @veyro/sdk run build",
+    "sdk:test": "npm --workspace @veyro/sdk run test"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "overrides": {
+    "@fhevm/solidity": "0.14.9",
+    "encrypted-types": "0.0.4"
+  }
+}
