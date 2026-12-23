@@ -33,22 +33,28 @@ veyro/
   - [x] Package scaffold: Fastify 5 + Zod env validation + OpenAPI Swagger UI (`/docs`) + vitest
   - [x] PostgreSQL connection pool + SQL migration runner (`npm run migrate`)
   - [x] Zero-plaintext schema `migrations/001_init.sql` (organizations, users, org_members RBAC, auth_nonces, employees, vendors, payroll_runs, payslips, invoices, approvals, compliance_auditors, disclosure_grants, indexed_events, indexer_cursor, audit_log — monetary values are `CHAR(66)` ciphertext handles only)
-  - [ ] Auth: **Web2-like login** — Google OAuth via embedded signer → ERC-4337 smart account (`smart_accounts`, `migrations/003_smart_accounts.sql`); JWT sessions + 6-role RBAC guards; ERC-1271 / Privy token verification on the backend
-  - [ ] **Gasless UX**: ERC-4337 smart account + paymaster sponsorship (Privy / Pimlico / ZeroDev — provider decided by a spike on BSC Testnet 97). Fallback: tBNB Gas Station `POST /api/v1/relayer/gas` (`migrations/002_relayer.sql`)
+  - [ ] Auth (hackathon): **Connect wallet** — SIWE (EIP-4361) + JWT sessions + 6-role RBAC guards
+  - [ ] **Gas Station relayer (hackathon)**: automatic tBNB drip after wallet connect (`POST /api/v1/relayer/gas`, SIWE-gated, rate-limited, `migrations/002_relayer.sql`) → testers never visit a faucet
+  - [ ] *(stretch)* **ERC-2771 meta-tx relayer**: zero-popup, gasless CFO approvals (`requestBudgetCheck`, `certifyBudget`, `executePayrollRun`, `payInvoice`) — encrypted-input calls stay direct
   - [ ] Organization & directory CRUD endpoints
   - [ ] Maker-Checker payroll run & invoice workflow endpoints
   - [ ] BSC Testnet event indexer (viem)
-  - [ ] *(optional)* ERC-2771 meta-tx relayer for zero-popup CFO approvals (`certifyBudget`, `executePayrollRun`, `payInvoice`)
-
-### Target Web2-like UX flow (no crypto jargon)
-
-> **Continue with Google** → smart account silently created → employer adds staff by email/wallet →
-> enters salaries (encrypted in-browser, invisible to user) → **click "Run payroll"** → **passkey/Face ID** confirmation →
-> done. No seed phrase, no gas token, no "approve", no "wrap", no addresses on screen.
-> Employee gets an email → logs in with Google → sees their payslip & balance decrypted (ERC-1271).
->
-> Smart account = on-chain `msg.sender`, so Zama encrypted inputs and ERC-1271 decryption work without contract changes.
 - [ ] `@veyro/sdk` (Phase 3)
+
+### Hackathon UX flow (connect wallet, gas on us)
+
+> **Connect wallet** → SIWE login → backend automatically tops up 0.02 tBNB if low (Gas Station) →
+> employer adds staff → enters salaries (encrypted in-browser) → **click "Run payroll"** →
+> budget proof → **"Approve & Execute"** → done. Testers never visit a faucet and never think about gas.
+> Employee logs in with their wallet → payslip & balance appear decrypted.
+
+### Post-hackathon roadmap — full Web2-like login (not built for the hackathon)
+
+> **Continue with Google** → embedded signer (Privy/Dynamic) → **ERC-4337 smart account** (the on-chain `msg.sender`) →
+> **paymaster** sponsors gas → passkey/Face ID confirmations. No seed phrase, no extension, no gas token.
+> Zama supports this out of the box: encrypted inputs bind to the smart account address as `msg.sender`,
+> and user-decryption permits verify ERC-1271 smart-account signatures.
+> Tables are already reserved in `migrations/003_smart_accounts.sql`.
 
 ### Test coverage summary
 

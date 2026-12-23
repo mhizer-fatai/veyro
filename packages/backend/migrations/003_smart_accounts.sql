@@ -1,9 +1,11 @@
 -- ============================================================================
--- 003_smart_accounts.sql — ERC-4337 smart accounts (Web2-like UX layer)
+-- 003_smart_accounts.sql — ERC-4337 smart accounts (POST-HACKATHON ROADMAP)
 -- ============================================================================
--- Veyro's primary user identity is an ERC-4337 smart account controlled by an
--- embedded signer (Google login via Privy / passkey). The smart account is the
--- on-chain `msg.sender`:
+-- NOT WIRED IN THE HACKATHON BUILD (hackathon auth = connect wallet + SIWE).
+-- Reserved now so the schema is ready for the Web2-like login upgrade after
+-- the hackathon: Google OAuth -> embedded signer -> ERC-4337 smart account.
+--
+-- In that model the smart account is the on-chain `msg.sender`:
 --   • Zama encrypted inputs are bound to (contract, smart account) → valid.
 --   • User decryption permits are verified via ERC-1271 (supported by Zama KMS).
 --   • Gas is sponsored by a paymaster / relayer → users never hold tBNB.
