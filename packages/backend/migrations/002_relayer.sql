@@ -27,8 +27,8 @@ CREATE INDEX idx_gas_drips_created ON gas_drips (created_at DESC);
 -- Used ONLY for functions without encrypted inputs (certifyBudget, executePayrollRun,
 -- payInvoice, requestBudgetCheck, grantAuditorAccess, revokeDisclosure, ...).
 -- Encrypted-input functions (createPayrollRun, createInvoice, setBudgetCap) must stay
--- direct or go through an ERC-4337 smart account: Zama binds each input proof to
--- msg.sender, so a forwarder cannot submit them on the user's behalf.
+-- direct: Zama binds each input proof to msg.sender, so a forwarder cannot submit them
+-- on the user's behalf.
 CREATE TABLE relayed_meta_txs (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     wallet_address  TEXT NOT NULL CHECK (wallet_address = lower(wallet_address) AND wallet_address ~ '^0x[0-9a-f]{40}$'),
