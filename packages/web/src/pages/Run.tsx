@@ -1,16 +1,17 @@
 import { Banknote, CircleAlert, CircleCheck, CircleDashed, Globe, KeyRound, LockOpen, Plus, ReceiptText, Scale, Send } from "lucide-react";
 import { useDecryptPublicValues, useDecryptValues } from "@zama-fhe/react-sdk";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
 import { checkMath, formatAmount, formatRate, RUN, runSteps } from "../lib/payroll";
-import { useCompanyRole, useFunds, useReadable, useRun } from "../lib/runs";
+import { useCompanyRole, useFunds, useKnownName, useReadable, useRun } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
 import { Amount, Back, Box, Button, buttonLook, Countdown, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
+import { calm, useGo } from "../ui/motion";
 import { useConnectWallet } from "../ui/Shell";
 
 type RunData = NonNullable<ReturnType<typeof useRun>["run"]>;
@@ -31,47 +32,69 @@ function Missing() {
 }
 
 function LoadedRun({ id }: { id: Hex }) {
-  const { run, slips, missing, isPending, error, refetch } = useRun(id);
+  const { run, slips, missing, error, refetch } = useRun(id);
+  const known = useKnownName(id);
   if (missing) return <Missing />;
   if (error) return <main className="grid justify-items-start gap-4 pt-4 sm:pt-2"><Problem>Could not read the network. {explain(error)}</Problem><Button kind="quiet" onClick={() => refetch()}>Try again</Button></main>;
-  if (isPending || !run) return <p role="status" className="pt-4 sm:pt-2 text-muted">Reading this payroll from BNB testnet</p>;
-  return <RunView id={id} run={run} slips={slips} />;
+  return <RunView id={id} name={run?.label ?? known ?? "Payroll"} run={run} slips={slips} />;
 }
 
-function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Slip[] }) {
+/** True for a moment after a payment goes through on this page. A run that was already paid stays quiet. */
+function useJustPaid(status?: number) {
+  const before = useRef(status);
+  const [paid, setPaid] = useState(false);
+  useEffect(() => {
+    const now = before.current === RUN.CERTIFIED && status === RUN.EXECUTED;
+    before.current = status;
+    if (!now) return;
+    setPaid(true);
+    document.querySelector(".hero")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
+  }, [status]);
+  useEffect(() => {
+    if (!paid) return;
+    const timer = setTimeout(() => setPaid(false), 2250); // the length of the .hero news in index.css
+    return () => clearTimeout(timer);
+  }, [paid]);
+  return paid;
+}
+
+/** The page stands right away with locked amounts, and fills in when the run arrives. */
+function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunData; slips: readonly Slip[] }) {
   const { address } = useConnection();
   const role = useCompanyRole(address);
   const session = useSession();
   const wallet = useConnectWallet();
   const [params] = useSearchParams();
-  const [view, setView] = useState<"public" | "private">(params.get("view") === "private" ? "private" : "public");
+  const asked = params.get("view") === "private"; // links from Payslips open the private view
+  const [view, setView] = useState<"public" | "private">(asked ? "private" : "public");
+  const justPaid = useJustPaid(run?.status);
 
   // Only offer amounts to the company, its auditors and the person on the payslip.
   // A removed auditor keeps the runs already shared, so the chain decides, not the auditor list.
-  const shared = useReadable([run.totalNet], address);
+  const shared = useReadable(run ? [run.totalNet] : [], address);
   const seesAll = role.isOwner || role.isAuditor || shared.handles.length > 0;
   const mine = slips.filter((s) => seesAll || s.employee.toLowerCase() === address?.toLowerCase());
-  const handles = [...mine.flatMap((s) => [s.gross, s.tax, s.net]), ...(seesAll ? [run.totalGross, run.totalTax, run.totalNet] : [])];
+  const handles = [...mine.flatMap((s) => [s.gross, s.tax, s.net]), ...(run && seesAll ? [run.totalGross, run.totalTax, run.totalNet] : [])];
   const readable = useReadable(handles, address);
   const canRead = readable.handles.length > 0;
   const open = view === "private" && session.unlocked && canRead;
   const clear = useDecryptValues(readable.handles.map((encryptedValue) => ({ encryptedValue, contractAddress: VAULT })), { enabled: open, gcTime: 0, retry: 1 });
-  const read = (handle: Hex) => {
-    const value = open ? clear.data?.[handle] : undefined;
+  const read = (handle?: Hex) => {
+    const value = open && handle ? clear.data?.[handle] : undefined;
     return typeof value === "bigint" ? value : undefined;
   };
 
   // On their own payslip, people see their row only.
-  const onlyMine = view === "private" && !seesAll && mine.length > 0;
-  const rows = (onlyMine ? mine : slips).map((s) => ({ ...s, gross: read(s.gross), tax: read(s.tax), net: read(s.net) }));
+  const onlyMine = view === "private" && !seesAll && (run ? mine.length > 0 : asked);
+  const rows: PersonRow[] = onlyMine && !run ? [{ employee: "", taxBps: 0 }] : (onlyMine ? mine : slips).map((s) => ({ ...s, gross: read(s.gross), tax: read(s.tax), net: read(s.net) }));
   const opened = rows.flatMap(({ gross, tax, net, taxBps }) => (gross !== undefined && tax !== undefined && net !== undefined ? [{ gross, tax, net, taxBps }] : []));
   const correct = checkMath(opened);
   const viewName = role.isOwner ? "Company view" : role.isAuditor || shared.handles.length > 0 ? "Auditor view" : mine.length > 0 ? "My payslip" : "Private view";
 
-  const readyToPay = role.isOwner && run.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
-  const paying = role.isOwner && (run.status === RUN.CREATED || run.status === RUN.CERTIFIED);
+  const readyToPay = role.isOwner && run?.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
+  const paying = role.isOwner && (run?.status === RUN.CREATED || run?.status === RUN.CERTIFIED);
 
-  const head = <><Back to={onlyMine ? "/payslips" : "/"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title>{run.label}</Title><Steps run={run} /></>;
+  const head = <><Back to={onlyMine ? "/payslips" : "/"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title part="title">{name}</Title>{run ? <Steps run={run} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
   const summary = (
     <>
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-soft p-1" role="group" aria-label="Who is looking">
@@ -87,7 +110,7 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
           <p>What anyone can see on the blockchain. Amounts stay encrypted.</p>
         ) : !address ? (
           <div className="flex flex-wrap items-center gap-4">{wallet.hasWallet ? <><Button onClick={wallet.connect} disabled={wallet.isPending}>Connect wallet</Button><p>Connect the wallet the company paid or approved.</p></> : <p>Open this page in a browser with a crypto wallet to read amounts.</p>}</div>
-        ) : role.isLoading || shared.isLoading || (handles.length > 0 && readable.isLoading) ? (
+        ) : !run || role.isLoading || shared.isLoading || (handles.length > 0 && readable.isLoading) ? (
           <p role="status">Checking what this wallet can read</p>
         ) : readable.error ? (
           <Problem>Could not check access. {explain(readable.error)}</Problem>
@@ -108,21 +131,21 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
       </div>
       <div className="mt-4">
         {onlyMine ? rows.map((s, i) => (
-          <div key={i} className="not-first:mt-5"><Statement icon={ReceiptText} rows={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: `Tax withheld, ${formatRate(s.taxBps)}`, value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
+          <div key={i} className="not-first:mt-5"><Statement icon={ReceiptText} rows={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
         )) : (
-          <Statement icon={Banknote} rows={[{ name: "Gross pay", value: <Amount value={read(run.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run.totalTax)} /> }]} total="Net pay" value={read(run.totalNet)} />
+          <Statement icon={Banknote} rows={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
         )}
         {opened.length > 0 && (correct === opened.length
           ? <p className="mt-4 flex items-start gap-2 text-sm font-medium"><CircleCheck className="size-5 shrink-0 text-brand" aria-hidden="true" /><span>Gross equals net plus tax{onlyMine ? "" : opened.length === 1 ? " for this person" : ` for all ${opened.length} people`}.</span></p>
           : <div className="mt-4"><Problem>The figures do not add up for {opened.length - correct} of {opened.length}.</Problem></div>)}
       </div>
-      {role.isOwner && <OwnerActions id={id} run={run} showAmounts={view === "private"} onUnlock={() => { setView("private"); session.unlock(); }} />}
+      {run && role.isOwner && <OwnerActions id={id} run={run} showAmounts={view === "private"} onUnlock={() => { setView("private"); session.unlock(); }} />}
     </>
   );
 
   return (
     <Page head={head} aside={summary}>
-      {!onlyMine && <People rows={rows} />}
+      {run && !onlyMine && <People rows={rows} />}
       {paying && <CancelRun id={id} />}
     </Page>
   );
@@ -149,7 +172,7 @@ function People({ rows }: { rows: PersonRow[] }) {
         {rows.map((s, i) => (
           <li key={i} className="flex min-h-18 items-center gap-3 border-b border-line py-2.5 last:border-0">
             <WalletMark address={s.employee} /><span className="min-w-0 flex-1"><span className="block font-medium"><Wallet address={s.employee} /></span><span className="block text-[0.8125rem] text-muted">{s.gross !== undefined && s.tax !== undefined ? `${formatAmount(s.gross)} less ${formatAmount(s.tax)} tax` : `${formatRate(s.taxBps)} tax`}</span></span>
-            <span className="text-base font-semibold"><Amount value={s.net} /></span>
+            <span className="text-right text-base font-semibold"><Amount value={s.net} /></span>
           </li>
         ))}
       </ul>
@@ -169,6 +192,7 @@ function People({ rows }: { rows: PersonRow[] }) {
 function OwnerActions({ id, run, showAmounts, onUnlock }: { id: Hex; run: RunData; showAmounts: boolean; onUnlock: () => void }) {
   const { run: act, step, error, busy } = useAction();
   const write = useSend();
+  const { link } = useGo();
   const { mutateAsync: decryptPublic } = useDecryptPublicValues();
   const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 
@@ -213,12 +237,12 @@ function OwnerActions({ id, run, showAmounts, onUnlock }: { id: Hex; run: RunDat
   return (
     <section className="mt-6" aria-label="Next step">
       {next.lead && <p className="mb-1 flex items-center gap-2 font-semibold"><CircleAlert className="size-5 text-brand" aria-hidden="true" />{next.lead}</p>}
-      <p className="text-sm text-muted">{next.note} {next.addFunds && next.title && <Link to="/funds" className="font-semibold text-brand underline-offset-4 hover:underline">Add funds</Link>}</p>
+      <p className="text-sm text-muted">{next.note} {next.addFunds && next.title && <Link to="/funds" onClick={link("/funds", "match")} className="font-semibold text-brand underline-offset-4 hover:underline">Add funds</Link>}</p>
       {problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
       {(next.title || next.addFunds) && (
         <div className="next-step mt-4">
           {next.title ? <Button className="h-12 w-full" onClick={next.go} disabled={busy || next.wait}>{!busy && !next.wait && next.icon}{step ?? next.title}</Button>
-            : <Link to="/funds" className={`${buttonLook()} h-12 w-full`}><Plus aria-hidden="true" />Add funds</Link>}
+            : <Link to="/funds" onClick={link("/funds", "match")} className={`${buttonLook()} h-12 w-full`}><Plus aria-hidden="true" />Add funds</Link>}
         </div>
       )}
     </section>

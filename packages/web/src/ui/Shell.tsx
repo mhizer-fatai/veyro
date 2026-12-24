@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { useConnect, useConnectors } from "wagmi";
 import { explain } from "../lib/tx";
 import { Blank, Button, Problem } from "./index";
+import { useGo } from "./motion";
 
 export function useConnectWallet() {
   const connect = useConnect();
@@ -33,16 +34,24 @@ const tabs = [
   { to: "/account", name: "Account", icon: CircleUserRound },
 ];
 
-function Dock() {
+/** Which tab a screen belongs to, and how to move to another tab from there. */
+function useTabs() {
   const { pathname } = useLocation();
+  const { link } = useGo();
   const active = Math.max(0, tabs.findIndex((tab) => tab.to === (pathname === "/funds" ? "/account" : pathname))); // a run belongs to Payroll
+  const open = (i: number) => (pathname === tabs[i]!.to ? undefined : link(tabs[i]!.to, i === active ? "match" : i > active ? "next" : "back"));
+  return { active, open };
+}
+
+function Dock() {
+  const { active, open } = useTabs();
   return (
     <nav className="dock" aria-label="Main">
       <ul>
         <li className="dock-lens" style={{ transform: `translateX(${active * 100}%)` }} aria-hidden="true" />
         {tabs.map((tab, i) => (
           <li key={tab.to} className="relative">
-            <NavLink to={tab.to} end className={`grid h-14 place-content-center justify-items-center gap-1 rounded-3xl text-xs font-medium transition-[scale] duration-150 select-none active:scale-95 ${i === active ? "text-white" : ""}`}>
+            <NavLink to={tab.to} end onClick={open(i)} className={`grid h-14 place-content-center justify-items-center gap-1 rounded-3xl text-xs font-medium transition-[scale] duration-150 select-none active:scale-95 ${i === active ? "text-white" : ""}`}>
               <tab.icon className="size-5.5" strokeWidth={1.75} aria-hidden="true" />
               {tab.name}
             </NavLink>
@@ -55,13 +64,14 @@ function Dock() {
 
 export function Shell() {
   const { pathname } = useLocation();
+  const { open } = useTabs();
   useEffect(() => {
     window.scrollTo(0, 0); // keep the braces: newer browsers return a promise here, which React would call as cleanup
   }, [pathname]);
   return (
     <>
       <div className="page mx-auto min-h-dvh max-w-6xl px-5 sm:px-8 pt-[env(safe-area-inset-top,0px)] pb-[calc(8rem+env(safe-area-inset-bottom,0px))]">
-        <header className="flex h-16 items-center sm:h-24"><Link to="/" aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="-ml-0.5 h-7 sm:h-8" /></Link></header>
+        <header className="flex h-16 items-center sm:h-24"><Link to="/" onClick={open(0)} aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="logo -ml-0.5 h-7 sm:h-8" /></Link></header>
         <Outlet />
       </div>
       <Dock />

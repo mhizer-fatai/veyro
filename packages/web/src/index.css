@@ -12,6 +12,9 @@
   --color-line: #e4e0dc;
   --color-field: #918d88;
   --color-soft: #f6f4f2;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @layer base {
@@ -57,7 +60,7 @@
   width: var(--tab);
   border-radius: 1.4375rem;
   background: var(--color-ink);
-  transition: transform 320ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  transition: transform 320ms var(--ease-out);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .dock { background: #fff; } }
 @media (prefers-reduced-transparency: reduce) { .dock { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; } }
@@ -70,19 +73,100 @@
 @media (min-width: 64rem) { .next-step { position: static; padding: 0; border: 0; } }
 @media (max-width: 63.99rem) { .page:has(.next-step) { padding-bottom: calc(11rem + env(safe-area-inset-bottom, 0px)); } }
 
-/* One stroke of the logo. Filled when a step is done. */
-.stroke { flex: none; display: inline-block; width: 0.45rem; height: 0.75rem; transform: skewX(-23.6deg); box-shadow: inset 0 0 0 1.5px var(--color-field); }
-.stroke.done { background: var(--color-brand); box-shadow: none; }
-
 /* The one orange block on a screen. It carries the main figure, with the 3D logo cropped into its corner. */
-.hero { position: relative; isolation: isolate; overflow: hidden; border-radius: 1.75rem; background: var(--color-brand); color: #fff; }
-.hero-art { position: absolute; z-index: -1; top: 0.5rem; right: 0.25rem; width: 8.25rem; max-width: none; pointer-events: none; }
+.hero { position: relative; isolation: isolate; overflow: hidden; container-type: inline-size; border-radius: 1.75rem; background: var(--color-brand); color: #fff; }
 .hero :focus-visible { outline-color: #fff; }
+.hero-art { position: absolute; z-index: -1; top: 0.5rem; right: 0.25rem; width: 8.25rem; pointer-events: none; --middle: calc(4.375rem - 50cqw) 5rem; }
+.hero-still { width: 100%; }
+
+/* The film of the logo flying together: 25 frames in a 5 by 5 sheet. Its last frame lies exactly on the still. */
+.hero-film { position: absolute; inset: -30%; overflow: hidden; }
+.hero-film img { width: 500%; max-width: none; animation: film-across 180ms steps(5, jump-none) 5 both, film-down 900ms steps(5, jump-none) both; }
+@keyframes film-across { to { transform: translateX(-80%); } }
+@keyframes film-down { to { translate: 0 -80%; } }
+
+/* Crash zoom: the logo starts in the lens, then falls back into its corner. */
+.hero-art:is([data-phase="wait"], [data-phase="play"]) .hero-still { visibility: hidden; }
+.hero-art[data-phase="play"] { animation: crash-out 900ms var(--ease-in-out) both; }
+@keyframes crash-out { from { opacity: 0; translate: var(--middle); transform: perspective(100px) translateZ(80px); } 12% { opacity: 1; } to { translate: 0 0; transform: perspective(100px) translateZ(0); } }
+
+/* A payment went through: fly through the gap in the logo, show the news, then fall back to the figures.
+   The gap shows the block's own orange, so there is no cut to see. */
+.hero-art[data-phase="again"] .hero-still { transform-origin: 47% 27%; animation: crash-in 380ms cubic-bezier(0.11, 0, 0.5, 0) both, gone 1ms 380ms both; }
+.hero-art[data-phase="again"] .hero-film { animation: crash-out 900ms 1300ms var(--ease-in-out) both, seen 1ms 1300ms both; }
+.hero-art[data-phase="again"] .hero-film img { animation-delay: 1300ms; }
+@keyframes crash-in { to { translate: calc(4.625rem - 50cqw) 6rem; transform: perspective(100px) translateZ(97px); } }
+@keyframes gone { to { visibility: hidden; } }
+@keyframes seen { from { visibility: hidden; } }
+.hero-news { position: absolute; inset: 0; display: grid; place-content: center; font: 600 2.5rem/1 var(--font-display); letter-spacing: -0.04em; text-align: center; animation: news 1200ms 240ms both; }
+@keyframes news { from { opacity: 0; scale: 0.9; animation-timing-function: var(--ease-out); } 25%, 82% { opacity: 1; scale: 1; } to { opacity: 0; scale: 1; } }
+[data-news] .hero-body { animation: aside 1700ms both; }
+@keyframes aside { 0% { opacity: 1; scale: 1; animation-timing-function: var(--ease-in-out); } 15% { opacity: 0; scale: 1.12; } 16%, 84% { opacity: 0; scale: 1; animation-timing-function: var(--ease-out); } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-news { animation-name: news-calm; }
+  [data-news] .hero-body { animation-name: aside-calm; }
+}
+@keyframes news-calm { 0%, 100% { opacity: 0; } 25%, 82% { opacity: 1; } }
+@keyframes aside-calm { 0%, 100% { opacity: 1; } 15%, 84% { opacity: 0; } }
+
+/* The payslip on an empty screen: a blank page, then five strokes that fall from the lens onto the paper. */
+.slip-art { position: relative; display: block; width: 15rem; margin-bottom: -2.5rem; justify-self: center; }
+.slip-art img { width: 100%; }
+.slip-art[data-phase="wait"] { visibility: hidden; }
+.slip-art[data-phase="play"] { animation: slip-in 420ms var(--ease-out) both, slip-hit 140ms 480ms ease-out 5; }
+.slip-art i { position: absolute; inset: 48.805% 0 auto; aspect-ratio: 640 / 181; background: url("/payslip-strokes.webp") 0 0 / 100% 500%; transform-origin: 50% 4.7%; animation: slip-fall 260ms calc(220ms + var(--n) * 140ms) cubic-bezier(0.55, 0.055, 0.675, 0.19) both; }
+.slip-art i:nth-of-type(1) { --n: 0; }
+.slip-art i:nth-of-type(2) { --n: 1; background-position-y: 25%; }
+.slip-art i:nth-of-type(3) { --n: 2; background-position-y: 50%; }
+.slip-art i:nth-of-type(4) { --n: 3; background-position-y: 75%; }
+.slip-art i:nth-of-type(5) { --n: 4; background-position-y: 100%; }
+@keyframes slip-in { from { opacity: 0; transform: translateY(1.5rem) scale(0.96); } }
+@keyframes slip-fall { from { opacity: 0; transform: scale(2.4); } 35% { opacity: 1; } }
+@keyframes slip-hit { 30% { translate: 0 3px; rotate: 0.35deg; } }
+@media (min-width: 40rem) { .slip-art { width: 100%; margin: 0; } }
 
 /* A locked amount: the logo's broken stroke, always six blocks so the length says nothing. */
 .lock { display: inline-flex; gap: 0.2em; padding-inline: 0.18em; vertical-align: -0.06em; }
 .lock i { width: 0.55em; height: 0.82em; background: currentColor; transform: skewX(-23.6deg); }
 
-.amount { animation: reveal 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-@keyframes reveal { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0); } }
-@media (prefers-reduced-motion: reduce) { .amount { animation: none; } }
+/* While the strokes turn into figures, the shapes stand in for both. They share the text's baseline. */
+.amount { display: inline-block; white-space: nowrap; }
+/* One pixel, pulled back to nothing: browsers paint no SVG that has no size. */
+.amount svg { display: inline-block; width: 1px; height: 1px; margin: 0 -1px -1px 0; overflow: visible; vertical-align: baseline; fill: currentColor; }
+.amount[data-morph] > span { opacity: 0; }
+
+/* Motion between screens. The bar and the logo hold still while the page moves behind them. */
+.dock { view-transition-name: dock; }
+.logo { view-transition-name: logo; }
+::view-transition { background: #fff; }
+::view-transition-group(*) { animation-duration: 420ms; animation-timing-function: var(--ease-drawer); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
+::view-transition-old(dock), ::view-transition-old(logo) { display: none; }
+::view-transition-new(dock), ::view-transition-new(logo) { animation: none; }
+::view-transition-group(dock) { z-index: 2; border-radius: 1.75rem; }
+
+/* Whip pan: the next tab is beside this one, and the page swings across to it. */
+:root[data-move="next"] { --way: 1; }
+:root[data-move="back"] { --way: -1; }
+:root:is([data-move="next"], [data-move="back"])::view-transition-old(root) { mix-blend-mode: normal; animation: whip-out 300ms var(--ease-in-out) both, smear 300ms linear both; }
+:root:is([data-move="next"], [data-move="back"])::view-transition-new(root) { mix-blend-mode: normal; animation: whip-in 300ms var(--ease-in-out) both, smear 300ms linear both; }
+@keyframes whip-out { to { transform: translateX(calc(var(--way) * -100%)); } }
+@keyframes whip-in { from { transform: translateX(calc(var(--way) * 100%)); } }
+/* The blur follows the speed: none at rest, most in the middle. */
+@keyframes smear {
+  0%, 15% { filter: none; scale: 1; animation-timing-function: cubic-bezier(0.55, 0.055, 0.675, 0.19); }
+  50% { filter: blur(10px); scale: 1.14 1; animation-timing-function: cubic-bezier(0.215, 0.61, 0.355, 1); }
+  85%, 100% { filter: none; scale: 1; }
+}
+
+/* Match cut: the orange block, the payroll's name and the locked strokes travel. The rest makes way. */
+:root[data-move="match"]::view-transition-old(root) { animation: leave 140ms ease both; }
+:root[data-move="match"]::view-transition-new(root) { animation: enter 260ms 140ms var(--ease-out) both; }
+::view-transition-image-pair(block) { overflow: clip; background: var(--color-brand); animation: corner 420ms var(--ease-drawer) both; }
+::view-transition-old(block) { mix-blend-mode: normal; animation: leave 110ms ease both; }
+::view-transition-new(block) { mix-blend-mode: normal; animation: enter 220ms 70ms ease both; }
+::view-transition-group(title), ::view-transition-group(net) { z-index: 1; }
+@keyframes corner { from { border-radius: var(--corner-from); } to { border-radius: var(--corner-to); } }
+@keyframes leave { to { opacity: 0; } }
+@keyframes enter { from { opacity: 0; } }

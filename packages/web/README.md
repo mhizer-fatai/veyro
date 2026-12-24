@@ -29,6 +29,22 @@ npm --workspace @veyro/web run build
 
 Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and desktop. Only add a tab when its page works. Pages are white. Each screen has at most one orange block (`Hero`) for its main figure, with the 3D logo in its corner. Related things sit in a warm grey `Box`. Main buttons are black, so they do not compete with the orange block. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and totals. Public Sans sets everything else.
 
+## Motion
+
+| Move | When it plays | Where it lives |
+|---|---|---|
+| Crash zoom | The 3D logo on the first screen, once per visit. Again when a payment goes through, with "Payment sent" | `Mark` in `src/ui/art.tsx` |
+| Whip pan | Between tabs, in the direction of the bar | `src/ui/motion.ts` |
+| Match cut | The orange block or date tile of a payroll turns into the block of the page it opens, and back. Same from Account to Payroll funds | `src/ui/motion.ts` |
+| Shape morph | Locked strokes turn into figures on unlock, and back on lock | `src/ui/morph.ts` |
+| Falling strokes | The payslip on an empty screen, once per visit | `PayslipArt` in `src/ui/art.tsx` |
+
+- Timing and keyframes sit in `src/index.css`. Move between pages with `useGo()`. Parts that two pages share carry the same `data-part`.
+- A tap ends a running move, and a tap on the bar still changes the tab. The last tap always wins. A keyboard and the browser's back button change the page at once.
+- People who ask for less motion get short fades. Browsers without view transitions change the page at once.
+- "Payment sent" plays only after the chain confirms the payment.
+- After a font update, run `python3 scripts/glyphs.py`, so the strokes still turn into the right figures.
+
 ## Not built yet
 
 Sharing a payslip, vendor bills, people directory, sign-in with the backend.

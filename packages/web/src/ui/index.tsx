@@ -1,28 +1,34 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { addressUrl } from "../lib/chain";
 import { formatAmount, shorten } from "../lib/payroll";
+import { Mark, PayslipArt } from "./art";
+import { useMorph } from "./morph";
+import { useGo } from "./motion";
 
-export function Title({ children }: { children: ReactNode }) {
-  return <h1 className="text-[1.75rem] leading-tight wrap-anywhere sm:text-4xl">{children}</h1>;
+/** A screen's heading. The part name lets it travel from the list to the page it opens. */
+export function Title({ part, children }: { part?: string; children: ReactNode }) {
+  return <h1 data-part={part} className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere sm:text-4xl">{children}</h1>;
 }
 
 export function Back({ to, children }: { to: string; children: ReactNode }) {
+  const { link } = useGo();
   return (
-    <Link to={to} className="-ml-1.5 mb-1 inline-flex h-11 items-center gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline">
+    <Link to={to} onClick={link(to, "match")} className="-ml-1.5 mb-1 inline-flex h-11 items-center gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline">
       <svg viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6" /></svg>
       {children}
     </Link>
   );
 }
 
-/** A page: its heading, then its content. Pages that need two columns pass an aside, and both start level. */
+/** A page: its heading, then its content. Pages that need two columns pass an aside, and both start level.
+    The first column ends left of the bar, so the bar never covers its button. */
 export function Page({ head, aside, children }: { head: ReactNode; aside?: ReactNode; children?: ReactNode }) {
   return (
     <main>
       <header className="pt-3 pb-5 sm:pt-0 sm:pb-7">{head}</header>
-      {aside ? <div className="grid items-start gap-5 lg:grid-cols-[25rem_minmax(0,1fr)] lg:gap-6"><div className="min-w-0">{aside}</div><div className="min-w-0">{children}</div></div> : children}
+      {aside ? <div className="grid items-start gap-5 lg:grid-cols-[calc(50%-10.75rem)_minmax(0,1fr)] lg:gap-6"><div className="min-w-0">{aside}</div><div className="min-w-0">{children}</div></div> : children}
     </main>
   );
 }
@@ -32,25 +38,27 @@ export function Box({ className = "", ...props }: ComponentProps<"section">) {
   return <section {...props} className={`rounded-3xl bg-soft px-5 sm:px-6 ${className}`} />;
 }
 
-/** The orange block with a screen's main figure. The parts that make up the figure sit under it. */
-export function Hero({ icon: Icon, name, children, parts = [], className = "" }: { icon: LucideIcon; name: string; children: ReactNode; parts?: { name: string; value: ReactNode }[]; className?: string }) {
+/** The orange block with a screen's main figure. The parts that make up the figure sit under it. News, like a sent payment, takes the block over for a moment. */
+export function Hero({ icon: Icon, name, children, parts = [], news }: { icon: LucideIcon; name: string; children: ReactNode; parts?: { name: string; value: ReactNode }[]; news?: string }) {
   return (
-    <div className={`hero ${className}`}>
-      <img src="/mark.webp" alt="" width="640" height="640" className="hero-art" />
-      <div className="px-5 pt-5 pb-5 sm:px-6 sm:pt-6">
+    <div className="hero" data-part="block" data-news={news ? "" : undefined}>
+      <Mark again={!!news} />
+      {news && <p className="hero-news" role="status">{news}</p>}
+      <div className="hero-body px-5 pt-5 pb-5 sm:px-6 sm:pt-6">
         <p className="flex max-w-40 items-center gap-2 font-semibold"><Icon className="size-5 shrink-0" aria-hidden="true" />{name}</p>
         <div className="mt-22">{children}</div>
       </div>
-      {parts.length > 0 && <dl className="grid grid-cols-2 border-t border-white/30">{parts.map((part) => <div key={part.name} className="min-w-0 px-5 py-4 not-first:border-l not-first:border-white/30 sm:px-6"><dt className="text-sm">{part.name}</dt><dd className="num mt-0.5 text-lg font-semibold">{part.value}</dd></div>)}</dl>}
+      {parts.length > 0 && <dl className="hero-body grid grid-cols-2 border-t border-white/30">{parts.map((part) => <div key={part.name} className="min-w-0 px-5 py-4 not-first:border-l not-first:border-white/30 sm:px-6"><dt className="text-sm">{part.name}</dt><dd className="num mt-0.5 text-lg font-semibold">{part.value}</dd></div>)}</dl>}
     </div>
   );
 }
 
 /** The total first, then the two parts it comes from. */
-export function Statement({ icon, rows, total, value }: { icon: LucideIcon; rows: { name: string; value: ReactNode }[]; total: string; value?: bigint }) {
+export function Statement({ icon, rows, total, value, news }: { icon: LucideIcon; rows: { name: string; value: ReactNode }[]; total: string; value?: bigint; news?: string }) {
+  const unit = useRef<HTMLSpanElement>(null);
   return (
-    <Hero icon={icon} name={total} parts={rows}>
-      <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="font-display text-[2.75rem] leading-none font-semibold tracking-[-0.04em]"><Amount value={value} /></span><span className="font-medium">cUSDC</span></p>
+    <Hero icon={icon} name={total} parts={rows} news={news}>
+      <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span data-part="net" className="font-display text-[2.75rem] leading-none font-semibold tracking-[-0.04em]"><Amount value={value} beside={unit} /></span><span ref={unit} className="font-medium">cUSDC</span></p>
     </Hero>
   );
 }
@@ -60,7 +68,7 @@ export function Blank({ children }: { children: ReactNode }) {
   return (
     <Box className="grid items-center gap-2 overflow-hidden pt-7 sm:grid-cols-[minmax(0,1fr)_17rem] sm:gap-8 sm:py-8 sm:pl-8">
       <div className="min-w-0">{children}</div>
-      <img src="/payslip.webp" alt="" width="640" height="711" className="-mb-10 w-60 justify-self-center sm:my-0 sm:w-full" />
+      <PayslipArt />
     </Box>
   );
 }
@@ -102,8 +110,12 @@ export function Lock() {
   );
 }
 
-export function Amount({ value }: { value?: bigint }) {
-  return value === undefined ? <Lock /> : <span className="num amount inline-block">{formatAmount(value)}</span>;
+/** An amount, or six strokes while it is locked. Unlocking turns the strokes into the figures. */
+export function Amount({ value, beside }: { value?: bigint; beside?: RefObject<HTMLElement | null> }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const text = value === undefined ? undefined : formatAmount(value);
+  useMorph(box, text, beside);
+  return <span ref={box} className="amount num">{text === undefined ? <Lock /> : <span>{text}</span>}</span>;
 }
 
 export function Wallet({ address }: { address: string }) {

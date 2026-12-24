@@ -24,7 +24,8 @@ createRoot(document.getElementById("root")!).render(
       <QueryClientProvider client={queryClient}>
         <ZamaProvider config={zamaConfig}>
           <SessionProvider>
-            <BrowserRouter>
+            {/* Screens change in one step, so a transition always sees the finished page. */}
+            <BrowserRouter useTransitions={false}>
               <Routes>
                 <Route element={<Shell />}>
                   <Route index element={<Runs />} />

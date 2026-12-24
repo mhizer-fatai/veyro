@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDecryptValues } from "@zama-fhe/react-sdk";
 import { getAbiItem, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
@@ -52,6 +52,11 @@ function useActivity() {
 export function useRuns() {
   const activity = useActivity();
   return { ...activity, data: activity.data?.runs };
+}
+
+/** A run's name, if this tab already read the list. Its page can then show the name before the run itself loads. */
+export function useKnownName(id: Hex) {
+  return useQueryClient().getQueryData<Awaited<ReturnType<typeof readActivity>>>(["activity"])?.runs.find((run) => run.id === id)?.label;
 }
 
 /** Where each run stands, straight from the contract. */

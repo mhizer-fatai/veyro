@@ -4,12 +4,14 @@ import { useConnection, useDisconnect } from "wagmi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
 import { useCompanyRole } from "../lib/runs";
 import { Box, Button, Hero, Line, Page, Title, Wallet, WalletMark } from "../ui";
+import { useGo } from "../ui/motion";
 import { ConnectPrompt } from "../ui/Shell";
 
 export function Account() {
   const { address, chainId } = useConnection();
   const { mutate: disconnect } = useDisconnect();
   const role = useCompanyRole(address);
+  const { link } = useGo();
   const head = <Title>Account</Title>;
   if (!address) return <Page head={head}><ConnectPrompt>Connect a wallet to create payroll, read your payslips or audit a run.</ConnectPrompt></Page>;
   const access = role.isLoading ? "Checking" : role.isOwner ? "Company owner" : role.canCreate ? "Can create payroll" : role.isAuditor ? "Auditor" : "Own payslips only";
@@ -21,7 +23,7 @@ export function Account() {
     }>
       <Box className="py-1.5">
         <dl>
-          {role.isOwner && <Line icon={PiggyBank} name="Payroll funds"><Link to="/funds" className="-my-2.5 inline-flex h-12 items-center gap-1 font-semibold text-brand underline-offset-4 hover:underline">Manage<ChevronRight className="size-4.5" aria-hidden="true" /></Link></Line>}
+          {role.isOwner && <Line icon={PiggyBank} name="Payroll funds"><Link to="/funds" onClick={link("/funds", "match")} className="-my-2.5 inline-flex h-12 items-center gap-1 font-semibold text-brand underline-offset-4 hover:underline">Manage<ChevronRight className="size-4.5" aria-hidden="true" /></Link></Line>}
           <Line icon={Globe} name="Network">{chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet"}</Line>
           <Line icon={FileCode2} name="Payroll contract"><Wallet address={VAULT} /></Line>
         </dl>

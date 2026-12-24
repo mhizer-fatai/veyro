@@ -1,7 +1,6 @@
 import { Banknote, LockKeyhole, Trash2, UserPlus } from "lucide-react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router";
 import type { Address } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
@@ -10,6 +9,7 @@ import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, parseRate, taxOf, type D
 import { useBudgetCapSet, useCompanyRole } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
 import { Amount, Box, Button, field, FieldError, Hero, Page, Problem, Title } from "../ui";
+import { useGo } from "../ui/motion";
 import { ConnectPrompt } from "../ui/Shell";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
@@ -71,7 +71,7 @@ function BudgetCap({ address }: { address: Address }) {
 }
 
 function RunForm({ address }: { address: Address }) {
-  const navigate = useNavigate();
+  const { go } = useGo();
   const [label, setLabel] = useState("");
   const [rows, setRows] = useState<Draft[]>([empty()]);
   const [tried, setTried] = useState(false);
@@ -94,11 +94,11 @@ function RunForm({ address }: { address: Address }) {
       s("Confirm in your wallet");
       return write({ ...call, functionName: "createPayrollRun", args: [id, label.trim(), people.map((p) => p.wallet), [...encryptedValues], people.map((p) => p.taxBps), inputProof] });
     });
-    if (done) navigate(`/run/${id}`);
+    if (done) go(`/run/${id}`, "match");
   };
 
   return (
-    <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6">
+    <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_min(22rem,calc(50%-10.75rem))] lg:gap-6">
       <fieldset disabled={busy} className="min-w-0">
         <Box className="py-5"><label htmlFor="label" className="block text-sm font-medium">Payroll name</label>
         <input id="label" className={`${field} mt-1.5 max-w-sm`} value={label} maxLength={80} autoComplete="off" aria-invalid={tried && !label.trim()} onChange={(e) => setLabel(e.target.value)} />

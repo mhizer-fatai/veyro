@@ -5,6 +5,7 @@ import { runStatus } from "../lib/payroll";
 import { useRuns, useRunStates, type RunListItem } from "../lib/runs";
 import { explain } from "../lib/tx";
 import { Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, Title } from "../ui";
+import { useGo } from "../ui/motion";
 
 const part = (options: Intl.DateTimeFormatOptions) => { const format = new Intl.DateTimeFormat("en-GB", options); return (seconds: number) => format.format(seconds * 1000); };
 const month = part({ month: "short" });
@@ -23,7 +24,7 @@ export function Status({ name }: { name?: string }) {
 /** The day a run was created, as a calendar leaf. */
 function DateLeaf({ at }: { at: number }) {
   return (
-    <time dateTime={new Date(at * 1000).toISOString()} title={fullDate(at)} className="block w-12 shrink-0 overflow-hidden rounded-xl bg-white text-center">
+    <time dateTime={new Date(at * 1000).toISOString()} title={fullDate(at)} data-part="block" className="block w-12 shrink-0 overflow-hidden rounded-xl bg-white text-center">
       <span className="block bg-brand text-xs leading-5 font-semibold text-white">{month(at)}</span>
       <span className="block font-display text-xl leading-8 font-semibold tracking-tight">{day(at)}</span>
     </time>
@@ -32,16 +33,17 @@ function DateLeaf({ at }: { at: number }) {
 
 export function RunList({ runs, query = "" }: { runs: RunListItem[]; query?: string }) {
   const states = useRunStates(runs.map((run) => run.id));
+  const { link } = useGo();
   return (
     <Box>
       <ul>
         {runs.map((run, i) => (
           <li key={run.id} className="border-t border-line first:border-0">
-            <Link to={`/run/${run.id}${query}`} className="group flex min-h-21 items-center gap-3.5 py-3.5">
+            <Link to={`/run/${run.id}${query}`} onClick={link(`/run/${run.id}${query}`, "match")} data-run={run.id} className="group flex min-h-21 items-center gap-3.5 py-3.5">
               <DateLeaf at={run.createdAt} />
               <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
                 <span className="block min-w-0 flex-1">
-                  <span className="block truncate font-display text-[1.0625rem] font-semibold tracking-[-0.015em] underline-offset-4 group-hover:underline">{run.label}</span>
+                  <span data-part="title" className="block w-fit max-w-full truncate font-display text-[1.0625rem] font-semibold tracking-[-0.015em] underline-offset-4 group-hover:underline">{run.label}</span>
                   <span className="hidden text-sm text-muted sm:block">{people(run.people)}</span>
                 </span>
                 <Status name={states?.[i] && runStatus(states[i])} />
@@ -58,13 +60,14 @@ export function RunList({ runs, query = "" }: { runs: RunListItem[]; query?: str
 /** The newest run, up front. Its amount stays hidden here: this page is public. */
 function Latest({ run }: { run: RunListItem }) {
   const [state] = useRunStates([run.id]) ?? [];
+  const { link } = useGo();
   return (
-    <Hero icon={CalendarDays} name="Latest payroll" parts={[{ name: "Net pay", value: <Amount /> }, { name: "Paying", value: people(run.people) }]}>
-      <h2 className="text-[1.75rem] leading-tight wrap-anywhere">{run.label}</h2>
+    <div data-run={run.id}><Hero icon={CalendarDays} name="Latest payroll" parts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }, { name: "Paying", value: people(run.people) }]}>
+      <h2 data-part="title" className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere">{run.label}</h2>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1"><Status name={state && runStatus(state)} /><span className="text-sm">{fullDate(run.createdAt)}</span></div>
       {/* The link covers the whole block. Any scale would shrink its reach mid-tap and lose the tap. */}
-      <Link to={`/run/${run.id}`} className={`${buttonLook("light")} mt-5 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
-    </Hero>
+      <Link to={`/run/${run.id}`} onClick={link(`/run/${run.id}`, "match")} className={`${buttonLook("light")} mt-5 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
+    </Hero></div>
   );
 }
 
