@@ -8,11 +8,11 @@ import { CHAIN_ID, VAULT } from "../lib/chain";
 import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, type Draft, type DraftErrors } from "../lib/payroll";
 import { useBudgetCapSet, useCompanyRole } from "../lib/runs";
 import { useAction } from "../lib/tx";
-import { Amount, Button, Problem } from "../ui";
+import { Amount, Button, Problem, Sheet, Title } from "../ui";
 import { useConnectWallet } from "../ui/Shell";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
-const field = "h-11 w-full rounded-lg border border-line bg-white px-3 placeholder:text-muted aria-invalid:border-brand";
+const field = "h-12 w-full rounded-xl border border-line bg-white px-3 placeholder:text-muted aria-invalid:border-brand";
 const empty = (rate = ""): Draft => ({ wallet: "", gross: "", rate });
 
 export function NewRun() {
@@ -21,8 +21,8 @@ export function NewRun() {
   const cap = useBudgetCapSet();
   const wallet = useConnectWallet();
   return (
-    <main className="pt-8">
-      <h1 className="text-3xl">New payroll</h1>
+    <main className="pt-4 sm:pt-8">
+      <Title>New payroll</Title>
       {!address ? (
         <div className="mt-5 flex flex-wrap items-center gap-4 text-muted">{wallet.hasWallet ? <><Button onClick={wallet.connect} disabled={wallet.isPending}>Connect wallet</Button><p>Connect the company or HR wallet.</p></> : <p>Open this page in a browser with a crypto wallet.</p>}</div>
       ) : role.isLoading || cap.isPending ? (
@@ -103,22 +103,22 @@ function RunForm({ address }: { address: Address }) {
         <label htmlFor="label" className="mt-7 block text-sm font-medium">Payroll name</label>
         <input id="label" className={`${field} mt-1.5 max-w-sm`} value={label} maxLength={80} autoComplete="off" aria-invalid={tried && !label.trim()} onChange={(e) => setLabel(e.target.value)} />
         {tried && !label.trim() && <p className="mt-1.5 text-sm text-brand">Enter a name, like the month you are paying for</p>}
-        <div className="mt-8">
+        <Sheet className="mt-6">
           {rows.map((row, i) => (
-            <div key={i} role="group" aria-label={`Person ${i + 1}`} className="grid grid-cols-[1fr_6.5rem] gap-3 border-t border-line py-4 sm:grid-cols-[1fr_11rem_6.5rem_4.5rem]">
+            <div key={i} role="group" aria-label={`Person ${i + 1}`} className="grid grid-cols-[1fr_6.5rem] gap-3 border-t border-line py-5 first:border-0 sm:grid-cols-[1fr_11rem_6.5rem_4.5rem]">
               <Cell i={i} name="wallet" label="Wallet address" row={row} error={tried ? errors[i] : undefined} edit={edit} className="col-span-2 sm:col-span-1" />
               <Cell i={i} name="gross" label="Gross pay, cUSDC" row={row} error={tried ? errors[i] : undefined} edit={edit} />
               <Cell i={i} name="rate" label="Tax rate, %" row={row} error={tried ? errors[i] : undefined} edit={edit} />
-              {rows.length > 1 && <button type="button" className="h-11 justify-self-start text-sm text-muted hover:text-ink sm:mt-6.5 sm:justify-self-end" aria-label={`Remove person ${i + 1}`} onClick={() => setRows(rows.filter((_, n) => n !== i))}>Remove</button>}
+              {rows.length > 1 && <button type="button" className="h-11 justify-self-start text-sm text-muted hover:text-ink sm:mt-7 sm:justify-self-end" aria-label={`Remove person ${i + 1}`} onClick={() => setRows(rows.filter((_, n) => n !== i))}>Remove</button>}
             </div>
           ))}
-        </div>
-        <div className="flex items-center justify-between gap-4 border-t border-ink py-4">
+        </Sheet>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-4">
           {rows.length < MAX_PEOPLE ? <Button kind="quiet" onClick={() => setRows([...rows, empty(rows[rows.length - 1]?.rate)])}>Add person</Button> : <p className="text-sm text-muted">One payroll holds {MAX_PEOPLE} people. Create another for the rest.</p>}
           <p className="font-semibold">Total gross <Amount value={total} /> <span className="font-normal text-muted">cUSDC</span></p>
         </div>
       </fieldset>
-      <Button type="submit" className="mt-4" disabled={busy}>{step ?? "Encrypt and create payroll"}</Button>
+      <Button type="submit" className="mt-2 w-full sm:w-auto" disabled={busy}>{step ?? "Encrypt and create payroll"}</Button>
       {error && <div className="mt-4"><Problem>{error}</Problem></div>}
     </form>
   );

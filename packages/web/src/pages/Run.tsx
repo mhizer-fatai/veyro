@@ -1,15 +1,15 @@
 import { useDecryptPublicValues, useDecryptValues } from "@zama-fhe/react-sdk";
-import { useState } from "react";
-import { Link, useParams } from "react-router";
-import { isHex, type Address, type Hex } from "viem";
+import { useState, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
+import { isHex, type Hex } from "viem";
 import { useConnection, useWriteContract } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
-import { budgetAnswer, checkMath, formatRate, RUN, runStatus } from "../lib/payroll";
+import { budgetAnswer, checkMath, formatRate, RUN, runStatus, shorten } from "../lib/payroll";
 import { useCompanyRole, useReadable, useRun } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction } from "../lib/tx";
-import { Amount, Button, Countdown, Problem, Status, Wallet } from "../ui";
+import { Amount, Button, Countdown, Line, Problem, Sheet, Status, Title, Wallet } from "../ui";
 import { useConnectWallet } from "../ui/Shell";
 
 type RunData = NonNullable<ReturnType<typeof useRun>["run"]>;
@@ -22,8 +22,8 @@ export function Run() {
 
 function Missing() {
   return (
-    <main className="pt-8">
-      <h1 className="text-3xl">Payroll not found</h1>
+    <main className="pt-4 sm:pt-8">
+      <Title>Payroll not found</Title>
       <p className="mt-3 text-muted">This link does not match a run on BNB testnet.</p>
       <Link to="/" className="mt-6 inline-block font-semibold text-brand underline-offset-4 hover:underline">See all payroll</Link>
     </main>
@@ -33,8 +33,8 @@ function Missing() {
 function LoadedRun({ id }: { id: Hex }) {
   const { run, slips, missing, isPending, error, refetch } = useRun(id);
   if (missing) return <Missing />;
-  if (error) return <main className="grid justify-items-start gap-4 pt-8"><Problem>Could not read the network. {explain(error)}</Problem><Button kind="quiet" onClick={() => refetch()}>Try again</Button></main>;
-  if (isPending || !run) return <p role="status" className="pt-8 text-muted">Reading this payroll from BNB testnet</p>;
+  if (error) return <main className="grid justify-items-start gap-4 pt-4 sm:pt-8"><Problem>Could not read the network. {explain(error)}</Problem><Button kind="quiet" onClick={() => refetch()}>Try again</Button></main>;
+  if (isPending || !run) return <p role="status" className="pt-4 sm:pt-8 text-muted">Reading this payroll from BNB testnet</p>;
   return <RunView id={id} run={run} slips={slips} />;
 }
 
@@ -43,7 +43,8 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
   const role = useCompanyRole(address);
   const session = useSession();
   const wallet = useConnectWallet();
-  const [view, setView] = useState<"public" | "private">("public");
+  const [params] = useSearchParams();
+  const [view, setView] = useState<"public" | "private">(params.get("view") === "private" ? "private" : "public");
 
   // Only offer amounts to the company, its auditors and the person on the payslip.
   const seesAll = role.isOwner || role.isAuditor;
@@ -67,12 +68,12 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
   const viewName = role.isOwner ? "Company view" : role.isAuditor ? "Auditor view" : mine.length > 0 ? "My payslip" : "Private view";
 
   return (
-    <main className="pt-8">
+    <main className="pt-4 sm:pt-8">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-3xl wrap-anywhere">{run.label}</h1>
-        <div className="flex rounded-[10px] border border-line p-1" role="group" aria-label="Who is looking">
+        <Title>{run.label}</Title>
+        <div className="flex rounded-2xl border border-line bg-white p-1" role="group" aria-label="Who is looking">
           {(["public", "private"] as const).map((name) => (
-            <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className={`h-10 flex-1 rounded-md px-4 text-sm font-medium whitespace-nowrap transition-colors ${view === name ? "bg-ink text-white" : "text-muted hover:text-ink"}`}>
+            <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className={`h-10 flex-1 rounded-xl px-4 text-sm font-medium whitespace-nowrap transition-colors ${view === name ? "bg-ink text-white" : "text-muted hover:text-ink"}`}>
               {name === "public" ? "Public view" : viewName}
             </button>
           ))}
@@ -104,41 +105,70 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
         )}
       </div>
 
-      <dl className="mt-7 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
-        <Fact name="Status"><Status>{runStatus(run)}</Status></Fact>
-        <Fact name="Within budget">{budgetAnswer(run)}</Fact>
-        <Fact wide name="Gross equals net plus tax">{math}</Fact>
-      </dl>
+      {onlyMine ? (
+        rows.map((s, i) => (
+          <Slip key={i} net={s.net} gross={s.gross} tax={s.tax} rate={s.taxBps} status={runStatus(run)}>
+            <Line name="Gross equals net plus tax">{math}</Line>
+          </Slip>
+        ))
+      ) : (
+        <>
+          <Slip total net={read(run.totalNet)} gross={read(run.totalGross)} tax={read(run.totalTax)} status={runStatus(run)}>
+            <Line name="Within budget">{budgetAnswer(run)}</Line>
+            <Line name="Gross equals net plus tax">{math}</Line>
+          </Slip>
 
-      <table className="mt-8 hidden w-full sm:table">
-        <thead><tr className="text-sm text-muted">{["Wallet", "Tax rate", "Gross", "Tax", "Net, cUSDC"].map((h, i) => <th key={h} scope="col" className={`pb-2.5 font-medium ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((s, i) => (
-            <tr key={i} className="h-13 border-t border-line text-right"><td className="text-left"><Wallet address={s.employee} /></td><td className="num">{formatRate(s.taxBps)}</td><td><Amount value={s.gross} /></td><td><Amount value={s.tax} /></td><td><Amount value={s.net} /></td></tr>
-          ))}
-        </tbody>
-        {!onlyMine && <tfoot><tr className="h-13 border-t border-ink text-right font-semibold"><td className="text-left">Total</td><td /><td><Amount value={read(run.totalGross)} /></td><td><Amount value={read(run.totalTax)} /></td><td><Amount value={read(run.totalNet)} /></td></tr></tfoot>}
-      </table>
-
-      <ul className="mt-8 sm:hidden">
-        {rows.map((s, i) => <Card key={i} head={<><Wallet address={s.employee as Address} /><span className="num text-muted">{formatRate(s.taxBps)} tax</span></>} gross={s.gross} tax={s.tax} net={s.net} />)}
-        {!onlyMine && <Card total head={<span className="font-semibold">Total, cUSDC</span>} gross={read(run.totalGross)} tax={read(run.totalTax)} net={read(run.totalNet)} />}
-      </ul>
+          <h2 className="mt-9 text-xl">{slips.length} {slips.length === 1 ? "person" : "people"}</h2>
+          <table className="mt-3 hidden w-full sm:table">
+            <thead><tr className="text-sm text-muted">{["Wallet", "Tax rate", "Gross", "Tax", "Net, cUSDC"].map((h, i) => <th key={h} scope="col" className={`pb-2.5 font-medium ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+            <tbody>
+              {rows.map((s, i) => (
+                <tr key={i} className="h-13 border-t border-line text-right"><td className="text-left"><Wallet address={s.employee} /></td><td className="num">{formatRate(s.taxBps)}</td><td><Amount value={s.gross} /></td><td><Amount value={s.tax} /></td><td className="font-semibold"><Amount value={s.net} /></td></tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="mt-2 sm:hidden">{rows.map((s, i) => <Person key={i} slip={s} />)}</ul>
+        </>
+      )}
 
       {role.isOwner && <OwnerActions id={id} run={run} />}
     </main>
   );
 }
 
-function Fact({ name, wide, children }: { name: string; wide?: boolean; children: React.ReactNode }) {
-  return <div className={wide ? "col-span-2 sm:col-span-1" : ""}><dt className="text-sm text-muted">{name}</dt><dd className="mt-0.5 font-semibold">{children}</dd></div>;
+/** The payslip: the one figure people came for, then what makes it up. */
+function Slip({ total, net, gross, tax, rate, status, children }: { total?: boolean; net?: bigint; gross?: bigint; tax?: bigint; rate?: number; status: string; children: ReactNode }) {
+  return (
+    <Sheet className="mt-5 pt-5 pb-1.5 sm:pt-7">
+      <div className="flex items-center justify-between gap-4"><p className="text-muted">{total ? "Total net pay" : "Net pay"}</p><p className="font-medium"><Status>{status}</Status></p></div>
+      <p className="mt-2 mb-5 flex flex-wrap items-baseline gap-x-2.5 text-[2.5rem] leading-tight font-semibold tracking-tight sm:mb-6 sm:text-5xl"><Amount value={net} /><span className="text-base font-normal tracking-normal text-muted">cUSDC</span></p>
+      <dl>
+        <Line name="Gross"><Amount value={gross} /></Line>
+        <Line name="Tax"><Amount value={tax} /></Line>
+        {rate !== undefined && <Line name="Tax rate"><span className="num">{formatRate(rate)}</span></Line>}
+        {children}
+      </dl>
+    </Sheet>
+  );
 }
 
-function Card({ head, total, ...amounts }: { head: React.ReactNode; total?: boolean; gross?: bigint; tax?: bigint; net?: bigint }) {
+/** One person on a phone. The row shows net pay. A tap opens the rest. */
+function Person({ slip }: { slip: { employee: string; taxBps: number; gross?: bigint; tax?: bigint; net?: bigint } }) {
   return (
-    <li className={`border-t py-4 ${total ? "border-ink" : "border-line"}`}>
-      <div className="flex justify-between">{head}</div>
-      <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">{(["gross", "tax", "net"] as const).map((k) => <div key={k}><dt className="text-muted capitalize">{k}</dt><dd className="mt-0.5"><Amount value={amounts[k]} /></dd></div>)}</dl>
+    <li className="border-b border-line last:border-0">
+      <details className="group">
+        <summary className="flex min-h-15 list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+          <span className="num flex-1">{shorten(slip.employee)}</span>
+          <span className="font-semibold"><Amount value={slip.net} /></span>
+          <svg viewBox="0 0 16 16" className="size-4 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </summary>
+        <dl className="pb-2">
+          <Line name="Gross"><Amount value={slip.gross} /></Line>
+          <Line name="Tax"><Amount value={slip.tax} /></Line>
+          <Line name="Tax rate"><span className="num">{formatRate(slip.taxBps)}</span></Line>
+          <Line name="Wallet"><Wallet address={slip.employee} /></Line>
+        </dl>
+      </details>
     </li>
   );
 }
@@ -170,7 +200,7 @@ function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
     : { title: "Check budget", note: "Compares the encrypted total with your encrypted cap. The public sees only yes or no.", go: request };
 
   return (
-    <section className="mt-10 border-t border-line pt-7" aria-label="Next step">
+    <section className="mt-9" aria-label="Next step">
       <p className="max-w-xl text-muted">{next.note}</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {next.title && <Button onClick={next.go} disabled={busy}>{step ?? next.title}</Button>}

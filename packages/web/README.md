@@ -15,11 +15,15 @@ npm --workspace @veyro/web run build
 |---|---|
 | `/` | Lists payroll runs from chain events |
 | `/run/:id` | Public view, and a private view for the owner, approved auditors and each paid person. The owner also runs the budget check, pays or cancels here |
+| `/payslips` | Runs that paid the connected wallet |
+| `/account` | Connect or disconnect, wallet access, network and contract |
 | `/new` | Sets the first budget cap, then creates a run with pay encrypted in the browser |
 
 - Addresses come from `packages/contracts/deployments/97.json`, ABIs from `packages/contracts/abis`.
 - One signature unlocks amounts. The app clears the keys after 15 minutes, on wallet change, and when the tab closes. They are kept in memory only.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
+
+Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and desktop. Only add a tab when its page works. `Sheet` is the only card: one per screen, never nested.
 
 ## Not built yet
 

@@ -1,6 +1,6 @@
-import { Link, Outlet } from "react-router";
-import { useConnect, useConnection, useConnectors, useDisconnect } from "wagmi";
-import { shorten } from "../lib/payroll";
+import { useEffect, type ReactNode } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
+import { useConnect, useConnectors } from "wagmi";
 import { explain } from "../lib/tx";
 import { Button, Problem } from "./index";
 
@@ -11,22 +11,54 @@ export function useConnectWallet() {
   return { connect: () => connector && connect.mutate({ connector }), hasWallet, isPending: connect.isPending, error: connect.error };
 }
 
-export function Shell() {
-  const { address } = useConnection();
-  const { mutate: disconnect } = useDisconnect();
+export function ConnectPrompt({ children }: { children: ReactNode }) {
   const wallet = useConnectWallet();
   return (
-    <div className="mx-auto min-h-dvh max-w-5xl px-5 pb-20 sm:px-8">
-      <header className="flex h-20 items-center justify-between">
-        <Link to="/" aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="-ml-0.5 h-8" /></Link>
-        {address ? (
-          <div className="flex items-center gap-4 text-sm"><span className="num">{shorten(address)}</span><button type="button" className="py-3 text-muted hover:text-ink" onClick={() => disconnect()}>Disconnect</button></div>
-        ) : wallet.hasWallet ? (
-          <Button kind="quiet" onClick={wallet.connect} disabled={wallet.isPending}>{wallet.isPending ? "Check your wallet" : "Connect wallet"}</Button>
-        ) : null}
-      </header>
-      {wallet.error && <div className="mb-6"><Problem>{explain(wallet.error)}</Problem></div>}
-      <Outlet />
+    <div className="grid justify-items-start gap-4">
+      <p className="max-w-md text-muted">{wallet.hasWallet ? children : "Open this page in a browser with a crypto wallet."}</p>
+      {wallet.hasWallet && <Button onClick={wallet.connect} disabled={wallet.isPending}>{wallet.isPending ? "Check your wallet" : "Connect wallet"}</Button>}
+      {wallet.error && <Problem>{explain(wallet.error)}</Problem>}
     </div>
+  );
+}
+
+const tabs = [
+  { to: "/", name: "Payroll", icon: <path d="M4 6.5h16M4 12h16M4 17.5h10" /> },
+  { to: "/new", name: "New", icon: <path d="M12 5v14M5 12h14" /> },
+  { to: "/payslips", name: "Payslips", icon: <path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2zM9.5 8.5h5M9.5 12.5h5" /> },
+  { to: "/account", name: "Account", icon: <><circle cx="12" cy="8.5" r="4" /><path d="M4.5 20c.9-3.6 3.8-5.5 7.5-5.5s6.6 1.9 7.5 5.5" /></> },
+];
+
+function Dock() {
+  const { pathname } = useLocation();
+  const active = Math.max(0, tabs.findIndex((tab) => tab.to === pathname)); // a run belongs to Payroll
+  return (
+    <nav className="dock" aria-label="Main">
+      <ul>
+        <li className="dock-lens" style={{ transform: `translateX(${active * 100}%)` }} aria-hidden="true" />
+        {tabs.map((tab, i) => (
+          <li key={tab.to} className="relative">
+            <NavLink to={tab.to} end className="grid h-14 place-content-center justify-items-center gap-1 rounded-3xl text-xs font-medium transition-[scale] duration-150 select-none active:scale-95">
+              <svg viewBox="0 0 24 24" className={`size-5.5 ${i === active ? "text-brand" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{tab.icon}</svg>
+              {tab.name}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+export function Shell() {
+  const { pathname } = useLocation();
+  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  return (
+    <>
+      <div className="mx-auto min-h-dvh max-w-3xl px-5 pt-[env(safe-area-inset-top,0px)] pb-[calc(8rem+env(safe-area-inset-bottom,0px))]">
+        <header className="flex h-16 items-center sm:h-20"><Link to="/" aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="-ml-0.5 h-7 sm:h-8" /></Link></header>
+        <Outlet />
+      </div>
+      <Dock />
+    </>
   );
 }

@@ -52,6 +52,24 @@ export function useRun(id: Hex) {
   return { ...query, run: run && run.status !== RUN.NONE ? run : undefined, slips: slips ?? [], missing: run?.status === RUN.NONE };
 }
 
+/** Runs that paid this wallet. */
+export function useMyRuns(account?: Address) {
+  const runs = useRuns();
+  const list = runs.data ?? [];
+  const slips = useReadContracts({
+    allowFailure: false,
+    contracts: list.map((run) => ({ ...vault, functionName: "getPayslips" as const, args: [run.id] as const })),
+    query: { enabled: !!account && list.length > 0 },
+  });
+  const mine = list.filter((_, i) => slips.data?.[i]?.some((s) => s.employee.toLowerCase() === account?.toLowerCase()));
+  return {
+    runs: mine,
+    isLoading: runs.isPending || (list.length > 0 && slips.isLoading),
+    error: runs.error ?? slips.error,
+    refetch: () => (runs.error ? runs.refetch() : slips.refetch()),
+  };
+}
+
 export function useCompanyRole(account?: Address) {
   const owner = useReadContract({ ...vault, functionName: "owner" });
   const operator = useReadContract({ ...vault, functionName: "isOperator", args: account && [account], query: { enabled: !!account } });

@@ -2,9 +2,23 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
 import { addressUrl } from "../lib/chain";
 import { formatAmount, shorten } from "../lib/payroll";
 
+/** The app's only card: a white sheet. One per screen, never nested. */
+export function Sheet({ className = "", ...props }: ComponentProps<"section">) {
+  return <section {...props} className={`rounded-3xl border border-line bg-white px-5 sm:px-7 ${className}`} />;
+}
+
+export function Title({ children }: { children: ReactNode }) {
+  return <h1 className="text-[2rem] leading-tight wrap-anywhere sm:text-4xl">{children}</h1>;
+}
+
+/** One line of a sheet: name on the left, value on the right. */
+export function Line({ name, children }: { name: string; children: ReactNode }) {
+  return <div className="flex min-h-12 items-center justify-between gap-5 border-t border-line py-2.5"><dt className="text-muted">{name}</dt><dd className="text-right font-medium">{children}</dd></div>;
+}
+
 export function Button({ kind = "primary", className = "", ...props }: ComponentProps<"button"> & { kind?: "primary" | "quiet" }) {
   const look = kind === "primary" ? "bg-brand text-white hover:bg-brand-dark" : "border border-line bg-white text-ink hover:bg-warm";
-  return <button type="button" {...props} className={`inline-flex h-11 items-center justify-center rounded-lg px-4.5 text-sm font-semibold whitespace-nowrap transition-colors disabled:opacity-55 ${look} ${className}`} />;
+  return <button type="button" {...props} className={`inline-flex h-11 items-center justify-center rounded-xl px-4.5 text-sm font-semibold whitespace-nowrap transition-[background-color,scale] duration-150 active:scale-[0.97] disabled:opacity-55 ${look} ${className}`} />;
 }
 
 export function Lock() {
