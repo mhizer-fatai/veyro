@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
-import type { LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { LockKeyhole, LockOpen, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { addressUrl } from "../lib/chain";
 import { formatAmount, shorten } from "../lib/payroll";
-import { Mark, PayslipArt } from "./art";
+import { Art, PayslipArt, type ArtName } from "./art";
 import { useMorph } from "./morph";
 import { useGo } from "./motion";
 
@@ -15,7 +15,7 @@ export function Title({ part, children }: { part?: string; children: ReactNode }
 export function Back({ to, children }: { to: string; children: ReactNode }) {
   const { link } = useGo();
   return (
-    <Link to={to} onClick={link(to, "match")} className="-ml-1.5 mb-1 inline-flex h-11 items-center gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline">
+    <Link to={to} onClick={link(to, "match")} className="-mt-3 mb-1 -ml-1.5 inline-flex h-11 items-center sm:mt-0 gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline">
       <svg viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6" /></svg>
       {children}
     </Link>
@@ -38,27 +38,38 @@ export function Box({ className = "", ...props }: ComponentProps<"section">) {
   return <section {...props} className={`rounded-3xl bg-soft px-5 sm:px-6 ${className}`} />;
 }
 
-/** The orange block with a screen's main figure. The parts that make up the figure sit under it. News, like a sent payment, takes the block over for a moment. */
-export function Hero({ icon: Icon, name, children, parts = [], news }: { icon: LucideIcon; name: string; children: ReactNode; parts?: { name: string; value: ReactNode }[]; news?: string }) {
+type Fact = { name: string; value: ReactNode };
+
+/** The orange card with a screen's main figure. Its facts sit under the figure on the left, a picture of what the screen is for on the right. News, like a sent payment, takes the card over for a moment. */
+export function Hero({ name, note, art, open = false, facts = [], action, news, children }: { name: string; note?: ReactNode; art: ArtName; open?: boolean; facts?: Fact[]; action?: ReactNode; news?: string; children: ReactNode }) {
   return (
     <div className="hero" data-part="block" data-news={news ? "" : undefined}>
-      <Mark again={!!news} />
+      <Art name={art} open={open} news={!!news} />
       {news && <p className="hero-news" role="status">{news}</p>}
-      <div className="hero-body px-5 pt-5 pb-5 sm:px-6 sm:pt-6">
-        <p className="flex max-w-40 items-center gap-2 font-semibold"><Icon className="size-5 shrink-0" aria-hidden="true" />{name}</p>
-        <div className="mt-22">{children}</div>
+      <div className="hero-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 font-semibold"><p>{name}</p>{note}</div>
+        <div className="mt-2.5 mb-4">{children}</div>
+        <div className="hero-foot">
+          <dl className="grid gap-2">{facts.map((fact) => <div key={fact.name}><dt className="text-sm">{fact.name}</dt><dd className="num text-lg leading-6 font-semibold">{fact.value}</dd></div>)}</dl>
+          {action}
+        </div>
       </div>
-      {parts.length > 0 && <dl className="hero-body grid grid-cols-2 border-t border-white/30">{parts.map((part) => <div key={part.name} className="min-w-0 px-5 py-4 not-first:border-l not-first:border-white/30 sm:px-6"><dt className="text-sm">{part.name}</dt><dd className="num mt-0.5 text-lg font-semibold">{part.value}</dd></div>)}</dl>}
     </div>
   );
 }
 
-/** The total first, then the two parts it comes from. */
-export function Statement({ icon, rows, total, value, news }: { icon: LucideIcon; rows: { name: string; value: ReactNode }[]; total: string; value?: bigint; news?: string }) {
+/** Where something stands, in an icon and a word or two. */
+export function State({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap"><Icon className="size-4.5 shrink-0" aria-hidden="true" />{children}</span>;
+}
+
+/** The total first, then the two parts it comes from. Strokes stand for a total that is locked. Long totals shrink to fit a small phone. */
+export function Statement({ art, facts, total, value, note, news }: { art: ArtName; facts: Fact[]; total: string; value?: bigint; note?: ReactNode; news?: string }) {
   const unit = useRef<HTMLSpanElement>(null);
+  const open = value !== undefined;
   return (
-    <Hero icon={icon} name={total} parts={rows} news={news}>
-      <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span data-part="net" className="font-display text-[2.75rem] leading-none font-semibold tracking-[-0.04em]"><Amount value={value} beside={unit} /></span><span ref={unit} className="font-medium">cUSDC</span></p>
+    <Hero name={total} note={note ?? <State icon={open ? LockOpen : LockKeyhole}>{open ? "Unlocked" : "Locked"}</State>} art={art} open={open} facts={facts} news={news}>
+      <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span data-part="net" className="hero-figure" style={{ "--length": open ? formatAmount(value).length : 0 } as CSSProperties}><Amount value={value} beside={unit} /></span><span ref={unit} className="font-medium">cUSDC</span></p>
     </Hero>
   );
 }

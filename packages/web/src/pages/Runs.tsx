@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Scale, type LucideIcon } from "lucide-react";
+import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Scale, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { runStatus } from "../lib/payroll";
 import { useRuns, useRunStates, type RunListItem } from "../lib/runs";
 import { explain } from "../lib/tx";
-import { Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, Title } from "../ui";
+import { Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, State, Title } from "../ui";
 import { useGo } from "../ui/motion";
 
 const part = (options: Intl.DateTimeFormatOptions) => { const format = new Intl.DateTimeFormat("en-GB", options); return (seconds: number) => format.format(seconds * 1000); };
@@ -18,7 +18,7 @@ const statusIcon = { "Payment sent": CircleCheck, "Ready to pay": Clock, "Budget
 export function Status({ name }: { name?: string }) {
   if (!name) return <span className="text-muted">–</span>;
   const Icon = statusIcon[name] ?? Clock;
-  return <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap"><Icon className="size-4.5 shrink-0" aria-hidden="true" />{name}</span>;
+  return <State icon={Icon}>{name}</State>;
 }
 
 /** The day a run was created, as a calendar leaf. */
@@ -62,11 +62,12 @@ function Latest({ run }: { run: RunListItem }) {
   const [state] = useRunStates([run.id]) ?? [];
   const { link } = useGo();
   return (
-    <div data-run={run.id}><Hero icon={CalendarDays} name="Latest payroll" parts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }, { name: "Paying", value: people(run.people) }]}>
+    <div data-run={run.id}><Hero name="Latest payroll" note={<Status name={state && runStatus(state)} />} art="payday" facts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }]} action={
+      // The link covers the whole card. Any scale would shrink its reach mid-tap and lose the tap.
+      <Link to={`/run/${run.id}`} onClick={link(`/run/${run.id}`, "match")} className={`${buttonLook("light")} mt-3 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
+    }>
       <h2 data-part="title" className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere">{run.label}</h2>
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1"><Status name={state && runStatus(state)} /><span className="text-sm">{fullDate(run.createdAt)}</span></div>
-      {/* The link covers the whole block. Any scale would shrink its reach mid-tap and lose the tap. */}
-      <Link to={`/run/${run.id}`} onClick={link(`/run/${run.id}`, "match")} className={`${buttonLook("light")} mt-5 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
+      <p className="mt-0.5 text-sm">{fullDate(run.createdAt)}, {people(run.people)}</p>
     </Hero></div>
   );
 }

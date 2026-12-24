@@ -70,10 +70,12 @@ export function Shell() {
   }, [pathname]);
   return (
     <>
-      <div className="page mx-auto min-h-dvh max-w-6xl px-5 sm:px-8 pt-[env(safe-area-inset-top,0px)] pb-[calc(8rem+env(safe-area-inset-bottom,0px))]">
+      <div className="page mx-auto min-h-dvh max-w-6xl">
         <header className="flex h-16 items-center sm:h-24"><Link to="/" onClick={open(0)} aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="logo -ml-0.5 h-7 sm:h-8" /></Link></header>
         <Outlet />
       </div>
+      <div className="status-bar" aria-hidden="true" />
+      <div className="home-bar" aria-hidden="true" />
       <Dock />
     </>
   );

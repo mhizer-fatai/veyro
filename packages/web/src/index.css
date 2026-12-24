@@ -18,7 +18,7 @@
 }
 
 @layer base {
-  html { @apply bg-white; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; scroll-padding-bottom: 8rem; }
+  html { @apply bg-white; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; scroll-padding: calc(env(safe-area-inset-top, 0px) + 1rem) 0 8rem; }
   body { @apply bg-white font-sans text-[15px] leading-normal text-ink antialiased; }
   h1, h2 { @apply font-display font-semibold tracking-[-0.03em]; }
   button { @apply cursor-pointer disabled:cursor-not-allowed; }
@@ -34,13 +34,27 @@
   letter-spacing: -0.03em;
 }
 
+/* Room for the phone's own parts: the time, signal and battery on top, the home bar below, the camera at the side when it lies flat.
+   A browser that keeps its own bar on top reports no room there, so the page still starts a little lower.
+   The app's bar floats just above the home bar. */
+:root { --under-dock: max(1rem, env(safe-area-inset-bottom, 0px) - 0.5rem); }
+.page {
+  --side: 1.25rem;
+  padding: max(0.5rem, env(safe-area-inset-top, 0px)) max(var(--side), env(safe-area-inset-right, 0px)) calc(7rem + var(--under-dock)) max(var(--side), env(safe-area-inset-left, 0px));
+}
+@media (min-width: 40rem) { .page { --side: 2rem; } }
+@media (max-width: 63.99rem) { .page { max-width: 40rem; } } /* a tablet gets the same single column, not a stretched one */
+/* What scrolls fades out under the time and battery, and behind the home bar, instead of running through them. */
+.status-bar, .home-bar { position: fixed; z-index: 11; inset: 0 0 auto; height: calc(env(safe-area-inset-top, 0px) * 1.2); background: linear-gradient(#fff 82%, rgb(255 255 255 / 0)); pointer-events: none; }
+.home-bar { z-index: 8; inset: auto 0 0; height: calc(env(safe-area-inset-bottom, 0px) * 1.75); background: linear-gradient(rgb(255 255 255 / 0), #fff 65%); }
+
 /* The one glass surface in the app. It stays small and centered, so blur is cheap on phones. */
 .dock {
   --tab: min(3.75rem, (100vw - 2.5rem) / 5); /* five tabs still fit a 320px phone */
   position: fixed;
   z-index: 10;
   left: 50%;
-  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  bottom: var(--under-dock);
   translate: -50% 0;
   padding: 0.3125rem;
   border-radius: 1.75rem;
@@ -68,47 +82,56 @@
 /* The keyboard needs the room while someone types on a phone. */
 @media (pointer: coarse) { body:has(input:focus) .dock { display: none; } }
 
-/* The next step stays in reach on a phone, above the bar. On desktop it sits under the statement. */
-.next-step { position: fixed; z-index: 9; inset: auto 0 0; padding: 0.625rem 1.25rem calc(6rem + env(safe-area-inset-bottom, 0px)); background: #fff; border-top: 1px solid var(--color-line); }
-@media (min-width: 64rem) { .next-step { position: static; padding: 0; border: 0; } }
-@media (max-width: 63.99rem) { .page:has(.next-step) { padding-bottom: calc(11rem + env(safe-area-inset-bottom, 0px)); } }
+/* The next step stays in reach on a phone, above the bar. On desktop, and on a phone held sideways, it sits under the statement. */
+.next-step { position: fixed; z-index: 9; inset: auto 0 0; padding: 0.625rem max(var(--side), env(safe-area-inset-right, 0px), 50% - 18rem) calc(4.75rem + var(--under-dock)) max(var(--side), env(safe-area-inset-left, 0px), 50% - 18rem); background: #fff; border-top: 1px solid var(--color-line); }
+.page:has(.next-step) { padding-bottom: calc(10rem + var(--under-dock)); }
+@media (min-width: 64rem), (max-height: 30rem) {
+  .next-step { position: static; padding: 0; border: 0; }
+  .page:has(.next-step) { padding-bottom: calc(7rem + var(--under-dock)); }
+}
 
-/* The one orange block on a screen. It carries the main figure, with the 3D logo cropped into its corner. */
+/* The one orange card on a screen, shaped like a bank card. Every corner holds something: the name and the main figure on top, its facts and a picture below. */
 .hero { position: relative; isolation: isolate; overflow: hidden; container-type: inline-size; border-radius: 1.75rem; background: var(--color-brand); color: #fff; }
 .hero :focus-visible { outline-color: #fff; }
-.hero-art { position: absolute; z-index: -1; top: 0.5rem; right: 0.25rem; width: 8.25rem; pointer-events: none; --middle: calc(4.375rem - 50cqw) 5rem; }
-.hero-still { width: 100%; }
+.hero-body { display: grid; grid-template-rows: auto 1fr auto; min-height: min(64.5cqw, 15rem); padding: 1.125rem 1.25rem 1.25rem; }
+.hero-figure { font: 600 min(2.75rem, 13.8cqw, (100cqw - 2.5rem) / (var(--length) * 0.49 + 0.01)) / 1 var(--font-display); letter-spacing: -0.04em; }
+.hero-foot { width: 50%; }
+.hero-art { position: absolute; z-index: -1; right: 0; bottom: 0; width: min(48cqw, 11.5rem); aspect-ratio: 5 / 4; pointer-events: none; }
+.hero-still { position: absolute; inset: 0; width: 100%; border-end-end-radius: 1.75rem; }
+.hero-still:not([data-now]) { visibility: hidden; }
+@container (min-width: 28rem) { /* a tablet: the same card, larger */
+  .hero-body { min-height: 18rem; padding: 1.5rem 1.75rem 1.75rem; }
+  .hero-figure { font-size: min(3.25rem, (100cqw - 3.5rem) / (var(--length) * 0.49 + 0.01)); }
+  .hero-art { width: 15rem; }
+}
 
-/* The film of the logo flying together: 25 frames in a 5 by 5 sheet. Its last frame lies exactly on the still. */
-.hero-film { position: absolute; inset: -30%; overflow: hidden; }
-.hero-film img { width: 500%; max-width: none; animation: film-across 180ms steps(5, jump-none) 5 both, film-down 900ms steps(5, jump-none) both; }
-@keyframes film-across { to { transform: translateX(-80%); } }
-@keyframes film-down { to { translate: 0 -80%; } }
+/* A film shows more than the picture does, so parts have room to fly in. art.tsx steps its sheet of frames, five by five, or four by four for a lid. */
+.fly { position: absolute; inset: 0; }
+.film { position: absolute; inset: -20%; overflow: hidden; }
+.film img { width: 500%; max-width: none; }
+.lid img { width: 400%; }
+.hero-art:not([data-lid]) > .lid, .hero-art[data-lid] > .hero-still, .hero-art:not([data-phase="still"]) > :is(.hero-still, .lid) { visibility: hidden; }
 
-/* Crash zoom: the logo starts in the lens, then falls back into its corner. */
-.hero-art:is([data-phase="wait"], [data-phase="play"]) .hero-still { visibility: hidden; }
-.hero-art[data-phase="play"] { animation: crash-out 900ms var(--ease-in-out) both; }
-@keyframes crash-out { from { opacity: 0; translate: var(--middle); transform: perspective(100px) translateZ(80px); } 12% { opacity: 1; } to { translate: 0 0; transform: perspective(100px) translateZ(0); } }
+/* Crash zoom: the picture falls out of the lens into its corner. It comes in from the corner's side, clear of the text. */
+.fall { animation: fall var(--time) var(--wait) cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes fall { from { opacity: 0; translate: 3rem 3rem; scale: 3.4; filter: blur(8px); } 10% { opacity: 1; } 45% { filter: none; } to { translate: 0 0; scale: 1; } }
 
-/* A payment went through: fly through the gap in the logo, show the news, then fall back to the figures.
-   The gap shows the block's own orange, so there is no cut to see. */
-.hero-art[data-phase="again"] .hero-still { transform-origin: 47% 27%; animation: crash-in 380ms cubic-bezier(0.11, 0, 0.5, 0) both, gone 1ms 380ms both; }
-.hero-art[data-phase="again"] .hero-film { animation: crash-out 900ms 1300ms var(--ease-in-out) both, seen 1ms 1300ms both; }
-.hero-art[data-phase="again"] .hero-film img { animation-delay: 1300ms; }
-@keyframes crash-in { to { translate: calc(4.625rem - 50cqw) 6rem; transform: perspective(100px) translateZ(97px); } }
-@keyframes gone { to { visibility: hidden; } }
-@keyframes seen { from { visibility: hidden; } }
-.hero-news { position: absolute; inset: 0; display: grid; place-content: center; font: 600 2.5rem/1 var(--font-display); letter-spacing: -0.04em; text-align: center; animation: news 1200ms 240ms both; }
+/* And out again with a payment: over the card and past the lens. It uncovers the news on its way. The next one falls in behind the text. */
+.hero-art[data-phase="news"] { animation: over 620ms; }
+@keyframes over { from, to { z-index: 1; } }
+.fly { animation: fly 620ms both; }
+@keyframes fly { 0%, 48% { opacity: 1; translate: 0 0; scale: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.55); } 90% { opacity: 1; } to { opacity: 0; translate: -62cqw -30rem; scale: 4; } }
+.hero-news { position: absolute; inset: 0; display: grid; place-content: center; font: 600 2.5rem/1 var(--font-display); letter-spacing: -0.04em; text-align: center; animation: news 1200ms 430ms both; }
 @keyframes news { from { opacity: 0; scale: 0.9; animation-timing-function: var(--ease-out); } 25%, 82% { opacity: 1; scale: 1; } to { opacity: 0; scale: 1; } }
-[data-news] .hero-body { animation: aside 1700ms both; }
-@keyframes aside { 0% { opacity: 1; scale: 1; animation-timing-function: var(--ease-in-out); } 15% { opacity: 0; scale: 1.12; } 16%, 84% { opacity: 0; scale: 1; animation-timing-function: var(--ease-out); } to { opacity: 1; } }
+[data-news] .hero-body { animation: aside 2000ms both; }
+@keyframes aside { 0% { opacity: 1; scale: 1; animation-timing-function: var(--ease-in-out); } 13% { opacity: 0; scale: 1.06; } 14%, 80% { opacity: 0; scale: 1; animation-timing-function: var(--ease-out); } to { opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
   .hero-news { animation-name: news-calm; }
   [data-news] .hero-body { animation-name: aside-calm; }
 }
 @keyframes news-calm { 0%, 100% { opacity: 0; } 25%, 82% { opacity: 1; } }
-@keyframes aside-calm { 0%, 100% { opacity: 1; } 15%, 84% { opacity: 0; } }
+@keyframes aside-calm { 0%, 100% { opacity: 1; } 14%, 80% { opacity: 0; } }
 
 /* The payslip on an empty screen: a blank page, then five strokes that fall from the lens onto the paper. */
 .slip-art { position: relative; display: block; width: 15rem; margin-bottom: -2.5rem; justify-self: center; }
@@ -139,12 +162,16 @@
 /* Motion between screens. The bar and the logo hold still while the page moves behind them. */
 .dock { view-transition-name: dock; }
 .logo { view-transition-name: logo; }
+.status-bar { view-transition-name: status-bar; }
+.home-bar { view-transition-name: home-bar; }
 ::view-transition { background: #fff; }
 ::view-transition-group(*) { animation-duration: 420ms; animation-timing-function: var(--ease-drawer); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
-::view-transition-old(dock), ::view-transition-old(logo) { display: none; }
-::view-transition-new(dock), ::view-transition-new(logo) { animation: none; }
+::view-transition-old(dock), ::view-transition-old(logo), ::view-transition-old(status-bar), ::view-transition-old(home-bar) { display: none; }
+::view-transition-new(dock), ::view-transition-new(logo), ::view-transition-new(status-bar), ::view-transition-new(home-bar) { animation: none; }
 ::view-transition-group(dock) { z-index: 2; border-radius: 1.75rem; }
+::view-transition-group(status-bar) { z-index: 2; }
+::view-transition-group(home-bar) { z-index: 1; }
 
 /* Whip pan: the next tab is beside this one, and the page swings across to it. */
 :root[data-move="next"] { --way: 1; }
@@ -160,12 +187,14 @@
   85%, 100% { filter: none; scale: 1; }
 }
 
-/* Match cut: the orange block, the payroll's name and the locked strokes travel. The rest makes way. */
+/* Match cut: the orange card, the payroll's name and the locked strokes travel. The rest makes way. */
 :root[data-move="match"]::view-transition-old(root) { animation: leave 140ms ease both; }
 :root[data-move="match"]::view-transition-new(root) { animation: enter 260ms 140ms var(--ease-out) both; }
 ::view-transition-image-pair(block) { overflow: clip; background: var(--color-brand); animation: corner 420ms var(--ease-drawer) both; }
 ::view-transition-old(block) { mix-blend-mode: normal; animation: leave 110ms ease both; }
 ::view-transition-new(block) { mix-blend-mode: normal; animation: enter 220ms 70ms ease both; }
+::view-transition-old(mark) { animation: leave 120ms ease both; }
+::view-transition-new(mark) { animation: enter 200ms 60ms var(--ease-out) both; }
 ::view-transition-group(title), ::view-transition-group(net) { z-index: 1; }
 @keyframes corner { from { border-radius: var(--corner-from); } to { border-radius: var(--corner-to); } }
 @keyframes leave { to { opacity: 0; } }

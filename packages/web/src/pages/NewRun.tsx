@@ -1,4 +1,4 @@
-import { Banknote, LockKeyhole, Trash2, UserPlus } from "lucide-react";
+import { LockKeyhole, PencilLine, Trash2, UserPlus } from "lucide-react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent } from "react";
 import type { Address } from "viem";
@@ -8,7 +8,7 @@ import { CHAIN_ID, VAULT } from "../lib/chain";
 import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, parseRate, taxOf, type Draft, type DraftErrors } from "../lib/payroll";
 import { useBudgetCapSet, useCompanyRole } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { Amount, Box, Button, field, FieldError, Hero, Page, Problem, Title } from "../ui";
+import { Amount, Box, Button, field, FieldError, Page, Problem, State, Statement, Title } from "../ui";
 import { useGo } from "../ui/motion";
 import { ConnectPrompt } from "../ui/Shell";
 
@@ -115,13 +115,14 @@ function RunForm({ address }: { address: Address }) {
         <div className="border-t border-line py-5">{rows.length < MAX_PEOPLE ? <Button kind="quiet" onClick={() => setRows([...rows, empty(rows[rows.length - 1]?.rate)])}><UserPlus aria-hidden="true" />Add person</Button> : <p className="text-sm text-muted">One payroll holds {MAX_PEOPLE} people. Create another for the rest.</p>}</div>
         </Box>
       </fieldset>
-      <div className="lg:sticky lg:top-6">
-        <Hero icon={Banknote} name="Total gross" parts={[{ name: "People", value: rows.length }, { name: "Tax", value: <Amount value={tax} /> }]}>
-          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="font-display text-[2.5rem] leading-none font-semibold tracking-[-0.04em]"><Amount value={total} /></span><span className="font-medium">cUSDC</span></p>
-        </Hero>
-        <Button type="submit" className="mt-4 h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create payroll"}</Button>
-        <p className="mt-3 text-sm text-muted">Pay is encrypted on this device before it is sent. The payroll name, wallets and tax rates are public.</p>
-        {error && <div className="mt-4"><Problem>{error}</Problem></div>}
+      {/* On a phone the card opens the page, like on every other screen, and the button ends it. On desktop they stand together. */}
+      <div className="contents lg:sticky lg:top-6 lg:grid lg:gap-4">
+        <div className="order-first lg:order-none"><Statement total="Total gross" value={total} art="calculator" note={<State icon={PencilLine}>Draft</State>} facts={[{ name: "People", value: rows.length }, { name: "Tax", value: <Amount value={tax} /> }]} /></div>
+        <div>
+          <Button type="submit" className="h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create payroll"}</Button>
+          <p className="mt-3 text-sm text-muted">Pay is encrypted on this device before it is sent. The payroll name, wallets and tax rates are public.</p>
+          {error && <div className="mt-4"><Problem>{error}</Problem></div>}
+        </div>
       </div>
     </form>
   );

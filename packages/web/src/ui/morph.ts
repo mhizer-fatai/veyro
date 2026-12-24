@@ -89,7 +89,10 @@ export function pieces(family: string, layout: Layout, size: number, shift: { st
 }
 
 const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (2 - 2 * t) ** 4 / 2); // the same curve as --ease-in-out
-const TURN = 380, WAVE = 110, LENGTH = TURN + WAVE; // ms
+const TURN = 380, WAVE = 110; // ms
+export const LENGTH = TURN + WAVE;
+/** Locking is quicker than unlocking. */
+export const BACK = 1.8;
 
 function measure(box: HTMLElement, text: string): Layout | undefined {
   const node = box.querySelector("span")?.firstChild;
@@ -147,7 +150,7 @@ export function useMorph(ref: RefObject<HTMLElement | null>, text?: string, besi
       before ??= time + (open ? (place.top / innerHeight) * 160 : 0); // a list opens from the top down
       const passed = Math.max(0, time - before);
       if (passed) before = time;
-      now.head += open ? passed : -passed * 1.8;
+      now.head += open ? passed : -passed * BACK;
       if (open ? now.head >= end : now.head <= end) { now.head = end; stop(); return; }
       draw();
       frame = requestAnimationFrame(tick);

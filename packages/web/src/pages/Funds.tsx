@@ -1,4 +1,4 @@
-import { ArrowDownUp, LockKeyhole, LockOpen, PiggyBank, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, LockKeyhole, LockOpen, type LucideIcon } from "lucide-react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Address } from "viem";
@@ -66,16 +66,16 @@ function OwnerFunds({ address }: { address: Address }) {
   return (
     <Page head={head} aside={
       <>
-      <div className="min-h-11 text-sm text-muted">
+      <Statement art="cashbox" facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: "Paid to people", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total="Left for payroll" value={funds.left} />
+      <div className="mt-4 min-h-11 text-sm text-muted">
         {funds.error ? <ReadError error={funds.error} retry={funds.refetch} />
           : !session.unlocked ? (
-            <div className="flex flex-wrap items-center gap-4"><Button onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button><p>Unlock to see and send funds.</p></div>
+            <Button onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>
           ) : funds.left === undefined || funds.inWallet === undefined ? <p role="status">Decrypting on this device</p>
           : <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className="font-semibold text-brand underline-offset-4 hover:underline" onClick={session.lock}>Lock now</button></p>}
         {session.error && <div className="mt-3"><Problem>{explain(session.error)}</Problem></div>}
       </div>
-        <div className="mt-3"><Statement icon={PiggyBank} rows={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: "Paid to people", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total="Left for payroll" value={funds.left} /></div>
-        {funds.hiddenDeposits > 0 && <p className="mt-4 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
+      {funds.hiddenDeposits > 0 && <p className="mt-4 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
       </>
     }>
       {error && <div className="mb-6"><Problem>{error}</Problem></div>}

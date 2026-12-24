@@ -1,4 +1,4 @@
-import { Banknote, CircleAlert, CircleCheck, CircleDashed, Globe, KeyRound, LockOpen, Plus, ReceiptText, Scale, Send } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, Globe, KeyRound, LockOpen, Plus, Scale, Send } from "lucide-react";
 import { useDecryptPublicValues, useDecryptValues } from "@zama-fhe/react-sdk";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -11,6 +11,7 @@ import { useCompanyRole, useFunds, useKnownName, useReadable, useRun } from "../
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
 import { Amount, Back, Box, Button, buttonLook, Countdown, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
+import { readyPayment } from "../ui/art";
 import { calm, useGo } from "../ui/motion";
 import { useConnectWallet } from "../ui/Shell";
 
@@ -52,7 +53,7 @@ function useJustPaid(status?: number) {
   }, [status]);
   useEffect(() => {
     if (!paid) return;
-    const timer = setTimeout(() => setPaid(false), 2250); // the length of the .hero news in index.css
+    const timer = setTimeout(() => setPaid(false), 2450); // as long as Payment in art.tsx
     return () => clearTimeout(timer);
   }, [paid]);
   return paid;
@@ -93,6 +94,7 @@ function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunDat
 
   const readyToPay = role.isOwner && run?.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
   const paying = role.isOwner && (run?.status === RUN.CREATED || run?.status === RUN.CERTIFIED);
+  useEffect(() => { if (readyToPay) readyPayment(); }, [readyToPay]);
 
   const head = <><Back to={onlyMine ? "/payslips" : "/"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title part="title">{name}</Title>{run ? <Steps run={run} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
   const summary = (
@@ -105,7 +107,18 @@ function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunDat
           </button>
         ))}
       </div>
-      <div className="mt-4 min-h-11 text-sm text-muted">
+      <div className="mt-3">
+        {onlyMine ? rows.map((s, i) => (
+          <div key={i} className="not-first:mt-5"><Statement art="envelope" facts={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
+        )) : (
+          <Statement art="envelope" facts={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
+        )}
+      </div>
+      {/* Under the card, so the card holds still and stays in view. Locked or open, this takes two lines. */}
+      <div className="mt-4 grid min-h-12 content-start gap-2 text-sm text-muted">
+        {opened.length > 0 && (correct === opened.length
+          ? <p className="flex items-start gap-2 font-medium text-ink"><CircleCheck className="size-5 shrink-0 text-brand" aria-hidden="true" /><span>Gross equals net plus tax{onlyMine ? "" : opened.length === 1 ? " for this person" : ` for all ${opened.length} people`}.</span></p>
+          : <Problem>The figures do not add up for {opened.length - correct} of {opened.length}.</Problem>)}
         {view === "public" ? (
           <p>What anyone can see on the blockchain. Amounts stay encrypted.</p>
         ) : !address ? (
@@ -128,16 +141,6 @@ function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunDat
         ) : (
           <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className="font-semibold text-brand underline-offset-4 hover:underline" onClick={session.lock}>Lock now</button></p>
         )}
-      </div>
-      <div className="mt-4">
-        {onlyMine ? rows.map((s, i) => (
-          <div key={i} className="not-first:mt-5"><Statement icon={ReceiptText} rows={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
-        )) : (
-          <Statement icon={Banknote} rows={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
-        )}
-        {opened.length > 0 && (correct === opened.length
-          ? <p className="mt-4 flex items-start gap-2 text-sm font-medium"><CircleCheck className="size-5 shrink-0 text-brand" aria-hidden="true" /><span>Gross equals net plus tax{onlyMine ? "" : opened.length === 1 ? " for this person" : ` for all ${opened.length} people`}.</span></p>
-          : <div className="mt-4"><Problem>The figures do not add up for {opened.length - correct} of {opened.length}.</Problem></div>)}
       </div>
       {run && role.isOwner && <OwnerActions id={id} run={run} showAmounts={view === "private"} onUnlock={() => { setView("private"); session.unlock(); }} />}
     </>
