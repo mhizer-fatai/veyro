@@ -1,15 +1,15 @@
 import { useDecryptPublicValues, useDecryptValues } from "@zama-fhe/react-sdk";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
-import { budgetAnswer, checkMath, formatAmount, formatRate, RUN, runStatus, shorten } from "../lib/payroll";
+import { checkMath, formatAmount, formatRate, RUN, runSteps } from "../lib/payroll";
 import { useCompanyRole, useFunds, useReadable, useRun } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
-import { Amount, Button, Countdown, Line, Problem, Sheet, Status, Title, Wallet } from "../ui";
+import { Amount, Back, Button, Countdown, Page, Problem, Statement, Title, Wallet } from "../ui";
 import { useConnectWallet } from "../ui/Shell";
 
 type RunData = NonNullable<ReturnType<typeof useRun>["run"]>;
@@ -22,19 +22,18 @@ export function Run() {
 
 function Missing() {
   return (
-    <main className="pt-4 sm:pt-8">
-      <Title>Payroll not found</Title>
-      <p className="mt-3 text-muted">This link does not match a run on BNB testnet.</p>
+    <Page head={<Title>Payroll not found</Title>}>
+      <p className="text-muted">This link does not match a run on BNB testnet.</p>
       <Link to="/" className="mt-6 inline-block font-semibold text-brand underline-offset-4 hover:underline">See all payroll</Link>
-    </main>
+    </Page>
   );
 }
 
 function LoadedRun({ id }: { id: Hex }) {
   const { run, slips, missing, isPending, error, refetch } = useRun(id);
   if (missing) return <Missing />;
-  if (error) return <main className="grid justify-items-start gap-4 pt-4 sm:pt-8"><Problem>Could not read the network. {explain(error)}</Problem><Button kind="quiet" onClick={() => refetch()}>Try again</Button></main>;
-  if (isPending || !run) return <p role="status" className="pt-4 sm:pt-8 text-muted">Reading this payroll from BNB testnet</p>;
+  if (error) return <main className="grid justify-items-start gap-4 pt-4 sm:pt-2"><Problem>Could not read the network. {explain(error)}</Problem><Button kind="quiet" onClick={() => refetch()}>Try again</Button></main>;
+  if (isPending || !run) return <p role="status" className="pt-4 sm:pt-2 text-muted">Reading this payroll from BNB testnet</p>;
   return <RunView id={id} run={run} slips={slips} />;
 }
 
@@ -66,23 +65,22 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
   const rows = (onlyMine ? mine : slips).map((s) => ({ ...s, gross: read(s.gross), tax: read(s.tax), net: read(s.net) }));
   const opened = rows.flatMap(({ gross, tax, net, taxBps }) => (gross !== undefined && tax !== undefined && net !== undefined ? [{ gross, tax, net, taxBps }] : []));
   const correct = checkMath(opened);
-  const math = opened.length === 0 ? "Hidden" : correct === opened.length ? "Yes" : `No, ${opened.length - correct} wrong`;
   const viewName = role.isOwner ? "Company view" : role.isAuditor || shared.handles.length > 0 ? "Auditor view" : mine.length > 0 ? "My payslip" : "Private view";
 
-  return (
-    <main className="pt-4 sm:pt-8">
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-        <Title>{run.label}</Title>
-        <div className="flex rounded-2xl border border-line bg-white p-1" role="group" aria-label="Who is looking">
-          {(["public", "private"] as const).map((name) => (
-            <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className={`h-10 flex-1 rounded-xl px-4 text-sm font-medium whitespace-nowrap transition-colors ${view === name ? "bg-ink text-white" : "text-muted hover:text-ink"}`}>
-              {name === "public" ? "Public view" : viewName}
-            </button>
-          ))}
-        </div>
-      </div>
+  const readyToPay = role.isOwner && run.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
+  const paying = role.isOwner && (run.status === RUN.CREATED || run.status === RUN.CERTIFIED);
 
-      <div className="mt-4 min-h-11 text-muted">
+  const head = <><Back to={onlyMine ? "/payslips" : "/"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title>{run.label}</Title><Steps run={run} /></>;
+  const summary = (
+    <>
+      <div className="flex gap-6 border-b border-line" role="group" aria-label="Who is looking">
+        {(["public", "private"] as const).map((name) => (
+          <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className={`-mb-px h-11 border-b-2 font-medium whitespace-nowrap transition-colors ${view === name ? "border-brand text-ink" : "border-transparent text-muted hover:text-ink"}`}>
+            {name === "public" ? "Public view" : viewName}
+          </button>
+        ))}
+      </div>
+      <div className="mt-4 min-h-11 text-sm text-muted">
         {view === "public" ? (
           <p>What anyone can see on the blockchain. Amounts stay encrypted.</p>
         ) : !address ? (
@@ -95,8 +93,8 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
           <p>This wallet has no access to these amounts. {role.isAuditor ? "Ask the company to share this run with you." : "Only the company, its approved auditors and each paid person can read them."}</p>
         ) : !session.unlocked ? (
           <div className="grid gap-3">
-            <div className="flex flex-wrap items-center gap-4"><Button onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : "Unlock amounts"}</Button><p>One free signature. Amounts lock again after 15 minutes.</p></div>
-            {session.error && <Problem>{explain(session.error)}</Problem>}
+            <div className="flex flex-wrap items-center gap-4">{!readyToPay && <Button kind={paying ? "quiet" : "primary"} onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : "Unlock amounts"}</Button>}<p>Unlocking takes one free signature. Amounts lock again after 15 minutes.</p></div>
+            {session.error && !readyToPay && <Problem>{explain(session.error)}</Problem>}
           </div>
         ) : clear.error ? (
           <div className="flex flex-wrap items-center gap-4"><Problem>Could not decrypt. {explain(clear.error)}</Problem><Button kind="quiet" onClick={() => clear.refetch()}>Try again</Button></div>
@@ -106,77 +104,67 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
           <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className="font-semibold text-brand underline-offset-4 hover:underline" onClick={session.lock}>Lock now</button></p>
         )}
       </div>
+      <div className="mt-4">
+        {onlyMine ? rows.map((s, i) => (
+          <div key={i} className="not-first:mt-9"><Statement rows={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: `Tax withheld, ${formatRate(s.taxBps)}`, value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
+        )) : (
+          <Statement rows={[{ name: "Gross pay", value: <Amount value={read(run.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run.totalTax)} /> }]} total="Net pay" value={read(run.totalNet)} />
+        )}
+        {opened.length > 0 && (correct === opened.length
+          ? <p className="mt-4 text-sm text-muted">Gross equals net plus tax{onlyMine ? "" : opened.length === 1 ? " for this person" : ` for all ${opened.length} people`}.</p>
+          : <div className="mt-4"><Problem>The figures do not add up for {opened.length - correct} of {opened.length}.</Problem></div>)}
+      </div>
+      {role.isOwner && <OwnerActions id={id} run={run} showAmounts={view === "private"} onUnlock={() => { setView("private"); session.unlock(); }} />}
+    </>
+  );
 
-      {onlyMine ? (
-        rows.map((s, i) => (
-          <Slip key={i} net={s.net} gross={s.gross} tax={s.tax} rate={s.taxBps} status={runStatus(run)}>
-            <Line name="Gross equals net plus tax">{math}</Line>
-          </Slip>
-        ))
-      ) : (
-        <>
-          <Slip total net={read(run.totalNet)} gross={read(run.totalGross)} tax={read(run.totalTax)} status={runStatus(run)}>
-            <Line name="Within budget">{budgetAnswer(run)}</Line>
-            <Line name="Gross equals net plus tax">{math}</Line>
-          </Slip>
-
-          <h2 className="mt-9 text-xl">{slips.length} {slips.length === 1 ? "person" : "people"}</h2>
-          <table className="mt-3 hidden w-full sm:table">
-            <thead><tr className="text-sm text-muted">{["Wallet", "Tax rate", "Gross", "Tax", "Net, cUSDC"].map((h, i) => <th key={h} scope="col" className={`pb-2.5 font-medium ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
-            <tbody>
-              {rows.map((s, i) => (
-                <tr key={i} className="h-13 border-t border-line text-right"><td className="text-left"><Wallet address={s.employee} /></td><td className="num">{formatRate(s.taxBps)}</td><td><Amount value={s.gross} /></td><td><Amount value={s.tax} /></td><td className="font-semibold"><Amount value={s.net} /></td></tr>
-              ))}
-            </tbody>
-          </table>
-          <ul className="mt-2 sm:hidden">{rows.map((s, i) => <Person key={i} slip={s} />)}</ul>
-        </>
-      )}
-
-      {role.isOwner && <OwnerActions id={id} run={run} />}
-    </main>
+  return (
+    <Page head={head} aside={summary}>
+      {!onlyMine && <People rows={rows} />}
+      {paying && <CancelRun id={id} />}
+    </Page>
   );
 }
 
-/** The payslip: the one figure people came for, then what makes it up. */
-function Slip({ total, net, gross, tax, rate, status, children }: { total?: boolean; net?: bigint; gross?: bigint; tax?: bigint; rate?: number; status: string; children: ReactNode }) {
+const Less = ({ value }: { value?: bigint }) => <>{!!value && "− "}<Amount value={value} /></>;
+
+function Steps({ run }: { run: RunData }) {
   return (
-    <Sheet className="mt-5 pt-5 pb-1.5 sm:pt-7">
-      <div className="flex items-center justify-between gap-4"><p className="text-muted">{total ? "Total net pay" : "Net pay"}</p><p className="font-medium"><Status>{status}</Status></p></div>
-      <p className="mt-2 mb-5 flex flex-wrap items-baseline gap-x-2.5 text-[2.5rem] leading-tight font-semibold tracking-tight sm:mb-6 sm:text-5xl"><Amount value={net} /><span className="text-base font-normal tracking-normal text-muted">cUSDC</span></p>
-      <dl>
-        <Line name="Gross"><Amount value={gross} /></Line>
-        <Line name="Tax"><Amount value={tax} /></Line>
-        {rate !== undefined && <Line name="Tax rate"><span className="num">{formatRate(rate)}</span></Line>}
-        {children}
-      </dl>
-    </Sheet>
+    <ol className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      {runSteps(run).map((s) => <li key={s.name} className={`whitespace-nowrap ${s.done ? "" : "text-muted"}`}><span className={`stroke mr-2 ${s.done ? "done" : ""}`} />{s.name}{!s.done && <span className="sr-only">, not done</span>}</li>)}
+    </ol>
   );
 }
 
-/** One person on a phone. The row shows net pay. A tap opens the rest. */
-function Person({ slip }: { slip: { employee: string; taxBps: number; gross?: bigint; tax?: bigint; net?: bigint } }) {
+type PersonRow = { employee: string; taxBps: number; gross?: bigint; tax?: bigint; net?: bigint };
+
+function People({ rows }: { rows: PersonRow[] }) {
+  const count = `${rows.length} ${rows.length === 1 ? "person" : "people"}`;
   return (
-    <li className="border-b border-line last:border-0">
-      <details className="group">
-        <summary className="flex min-h-15 list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
-          <span className="num flex-1">{shorten(slip.employee)}</span>
-          <span className="font-semibold"><Amount value={slip.net} /></span>
-          <svg viewBox="0 0 16 16" className="size-4 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-        </summary>
-        <dl className="pb-2">
-          <Line name="Gross"><Amount value={slip.gross} /></Line>
-          <Line name="Tax"><Amount value={slip.tax} /></Line>
-          <Line name="Tax rate"><span className="num">{formatRate(slip.taxBps)}</span></Line>
-          <Line name="Wallet"><Wallet address={slip.employee} /></Line>
-        </dl>
-      </details>
-    </li>
+    <>
+      <h2 className="text-lg sm:hidden">{count}</h2>
+      <ul className="mt-1 sm:hidden">
+        {rows.map((s, i) => (
+          <li key={i} className="flex min-h-16 items-center justify-between gap-3 border-b border-line py-2.5 last:border-0">
+            <span className="min-w-0"><span className="block font-medium"><Wallet address={s.employee} /></span><span className="block text-[0.8125rem] text-muted">{s.gross !== undefined && s.tax !== undefined ? `${formatAmount(s.gross)} less ${formatAmount(s.tax)} tax` : `${formatRate(s.taxBps)} tax`}</span></span>
+            <span className="text-base font-semibold"><Amount value={s.net} /></span>
+          </li>
+        ))}
+      </ul>
+      <table className="hidden w-full sm:table ">
+        <thead><tr className="h-11 text-sm text-muted">{[count, "Gross", "Tax rate", "Tax", "Net, cUSDC"].map((h, i) => <th key={h} scope="col" className={`font-medium ${i ? "text-right" : "text-left"}`}>{h}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((s, i) => (
+            <tr key={i} className="h-15 border-t border-line text-right"><td className="text-left"><Wallet address={s.employee} /></td><td><Amount value={s.gross} /></td><td className="num">{formatRate(s.taxBps)}</td><td><Amount value={s.tax} /></td><td className="font-semibold"><Amount value={s.net} /></td></tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
 /** The company's next step for this run. One at a time, in the order the contract requires. */
-function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
+function OwnerActions({ id, run, showAmounts, onUnlock }: { id: Hex; run: RunData; showAmounts: boolean; onUnlock: () => void }) {
   const { run: act, step, error, busy } = useAction();
   const write = useSend();
   const { mutateAsync: decryptPublic } = useDecryptPublicValues();
@@ -184,7 +172,7 @@ function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
 
   const request = () => act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "requestBudgetCheck", args: [id] }); });
   const certify = () => act(async (s) => {
-    s("Getting the yes or no answer");
+    s("Getting the answer");
     const { clearValues, decryptionProof } = await decryptPublic([run.withinBudget]);
     const passed = clearValues[run.withinBudget];
     if (passed === undefined) throw new Error("The network has not returned an answer yet. Try again in a moment.");
@@ -192,7 +180,6 @@ function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
     return write({ ...call, functionName: "certifyBudget", args: [id, Boolean(passed), decryptionProof] });
   });
   const pay = () => act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "executePayrollRun", args: [id] }); });
-  const cancel = () => window.confirm("Cancel this payroll? You cannot undo this.") && act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "cancelRun", args: [id] }); });
 
   const { address } = useConnection();
   const session = useSession();
@@ -203,14 +190,17 @@ function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
   if (run.status !== RUN.CREATED && !ready) return null;
 
   // The token pays zero without an error when payroll is short, so check the money before offering to pay.
+  const payTitle = `Pay ${run.payslipCount} ${Number(run.payslipCount) === 1 ? "person" : "people"}`;
   const payStep = (): NextStep => {
-    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock and check funds", note: "Veyro checks that payroll holds enough before you pay. If it is short, people receive nothing and the chain does not say so.", go: session.unlock, wait: session.isUnlocking };
+    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", note: "Veyro checks that payroll holds enough before you pay. If it is short, people receive nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
     if (funds.error) return { title: "Try again", note: "Could not check payroll funds. Nothing was sent.", go: funds.refetch };
     if (left === undefined || needed === undefined) return { title: "Checking funds", note: "Adding up what payroll holds.", wait: true };
-    const sums = `Payroll holds ${formatAmount(left)} cUSDC. This run needs ${formatAmount(needed)}.`;
-    if (left >= needed) return { title: "Approve and pay", note: `${sums} This sends net pay to everyone in one transaction.`, go: pay };
-    if (funds.hiddenDeposits === 0) return { note: `${sums} Add funds before you pay.`, addFunds: true };
-    return { title: "Approve and pay", note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: () => window.confirm("Pay without a full funds check? If payroll is short, people receive nothing.") && pay(), addFunds: true };
+    // Public view never prints an amount, not even for the owner.
+    const sums = showAmounts ? `Payroll holds ${formatAmount(left)}. This run needs ${formatAmount(needed)}.` : "";
+    if (left >= needed) return { title: payTitle, note: `${sums || "Payroll holds enough for this run."} This sends net pay to everyone in one transaction.`, go: pay };
+    const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Payroll is short for this run";
+    if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, addFunds: true };
+    return { lead, title: payTitle, note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: () => window.confirm("Pay without a full funds check? If payroll is short, people receive nothing.") && pay(), addFunds: true };
   };
   const next: NextStep = ready ? payStep()
     : run.budgetCertified ? { note: "This run is over the budget cap. Cancel it and create a smaller one." }
@@ -219,16 +209,31 @@ function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
   const problem = error ?? (ready && session.error ? explain(session.error) : null) ?? (ready && session.unlocked && funds.error ? explain(funds.error) : null);
 
   return (
-    <section className="mt-9" aria-label="Next step">
-      <p className="max-w-xl text-muted">{next.note}</p>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        {next.title && <Button onClick={next.go} disabled={busy || next.wait}>{step ?? next.title}</Button>}
-        {next.addFunds && <Link to="/funds" className={`inline-flex h-11 items-center rounded-xl px-4.5 text-sm font-semibold ${next.title ? "border border-line bg-white hover:bg-warm" : "bg-brand text-white hover:bg-brand-dark"}`}>Add funds</Link>}
-        <Button kind="quiet" onClick={cancel} disabled={busy}>Cancel payroll</Button>
-      </div>
-      {problem && <div className="mt-4"><Problem>{problem}</Problem></div>}
+    <section className="mt-7" aria-label="Next step">
+      {next.lead && <p className="mb-0.5 font-semibold">{next.lead}</p>}
+      <p className="text-sm text-muted">{next.note} {next.addFunds && next.title && <Link to="/funds" className="font-semibold text-brand underline-offset-4 hover:underline">Add funds</Link>}</p>
+      {problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
+      {(next.title || next.addFunds) && (
+        <div className="next-step mt-4">
+          {next.title ? <Button className="h-12 w-full" onClick={next.go} disabled={busy || next.wait}>{step ?? next.title}</Button>
+            : <Link to="/funds" className="flex h-12 w-full items-center justify-center rounded-xl bg-brand px-4.5 text-sm font-semibold text-white hover:bg-brand-dark">Add funds</Link>}
+        </div>
+      )}
     </section>
   );
 }
 
-type NextStep = { title?: string; note: string; go?: () => unknown; wait?: boolean; addFunds?: boolean };
+type NextStep = { lead?: string; title?: string; note: string; go?: () => unknown; wait?: boolean; addFunds?: boolean };
+
+/** Kept apart from the pay button, under the people it affects. */
+function CancelRun({ id }: { id: Hex }) {
+  const { run: act, step, error, busy } = useAction();
+  const write = useSend();
+  const cancel = () => window.confirm("Cancel this payroll? You cannot undo this.") && act((s) => { s("Confirm in your wallet"); return write({ address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "cancelRun", args: [id] }); });
+  return (
+    <div className="mt-4">
+      <button type="button" className="h-11 text-sm font-medium text-muted underline underline-offset-4 hover:text-ink disabled:opacity-55" onClick={cancel} disabled={busy}>{step ?? "Cancel payroll"}</button>
+      {error && <Problem>{error}</Problem>}
+    </div>
+  );
+}

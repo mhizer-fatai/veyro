@@ -39,8 +39,8 @@ function Dock() {
         <li className="dock-lens" style={{ transform: `translateX(${active * 100}%)` }} aria-hidden="true" />
         {tabs.map((tab, i) => (
           <li key={tab.to} className="relative">
-            <NavLink to={tab.to} end className="grid h-14 place-content-center justify-items-center gap-1 rounded-3xl text-xs font-medium transition-[scale] duration-150 select-none active:scale-95">
-              <svg viewBox="0 0 24 24" className={`size-5.5 ${i === active ? "text-brand" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{tab.icon}</svg>
+            <NavLink to={tab.to} end className={`grid h-14 place-content-center justify-items-center gap-1 rounded-3xl text-xs font-medium transition-[scale] duration-150 select-none active:scale-95 ${i === active ? "text-white" : ""}`}>
+              <svg viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{tab.icon}</svg>
               {tab.name}
             </NavLink>
           </li>
@@ -57,8 +57,8 @@ export function Shell() {
   }, [pathname]);
   return (
     <>
-      <div className="mx-auto min-h-dvh max-w-3xl px-5 pt-[env(safe-area-inset-top,0px)] pb-[calc(8rem+env(safe-area-inset-bottom,0px))]">
-        <header className="flex h-16 items-center sm:h-20"><Link to="/" aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="-ml-0.5 h-7 sm:h-8" /></Link></header>
+      <div className="page mx-auto min-h-dvh max-w-6xl px-5 sm:px-8 pt-[env(safe-area-inset-top,0px)] pb-[calc(8rem+env(safe-area-inset-bottom,0px))]">
+        <header className="flex h-16 items-center sm:h-24"><Link to="/" aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="-ml-0.5 h-7 sm:h-8" /></Link></header>
         <Outlet />
       </div>
       <Dock />

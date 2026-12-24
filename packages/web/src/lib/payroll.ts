@@ -16,7 +16,7 @@ export function formatAmount(units: bigint) {
   return `${whole.replace(/\B(?=(\d{3})+$)/g, ",")}.${fraction.padEnd(2, "0")}`;
 }
 
-export const formatRate = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+export const formatRate = (bps: number) => `${bps / 100}%`;
 
 /** Accepts "1200", "1,200.50". Returns null when it is not a positive amount the contract can hold. */
 export function parseAmount(input: string): bigint | null {
@@ -49,10 +49,10 @@ export function checkDraft(rows: Draft[]): { people: Person[]; errors: DraftErro
     const wallet = parseWallet(row.wallet);
     const gross = parseAmount(row.gross);
     const taxBps = parseRate(row.rate);
-    if (!wallet) error.wallet = row.wallet.trim().length === 42 ? "Check this address for a typo" : "Enter a full wallet address";
+    if (!wallet) error.wallet = row.wallet.trim().length === 42 ? "Check this address for a typo" : "Enter a wallet address";
     else if (seen.has(wallet)) error.wallet = "This wallet is already in the run";
     else seen.add(wallet);
-    if (gross === null) error.gross = "Enter an amount, like 1200.50";
+    if (gross === null) error.gross = "Enter an amount";
     if (taxBps === null) error.rate = "Enter 0 to 100";
     if (gross !== null && taxBps !== null && wallet && !error.wallet) people.push({ wallet, gross, taxBps });
     return error;
@@ -68,15 +68,24 @@ export function checkMath(slips: { gross: bigint; tax: bigint; net: bigint; taxB
 export const RUN = { NONE: 0, CREATED: 1, CERTIFIED: 2, EXECUTED: 3, CANCELLED: 4 } as const;
 export type RunState = { status: number; budgetCheckRequested: boolean; budgetCertified: boolean; budgetPassed: boolean };
 
-export function runStatus(run: RunState) {
-  if (run.status === RUN.EXECUTED) return "Payment sent";
-  if (run.status === RUN.CANCELLED) return "Cancelled";
-  if (run.status === RUN.CERTIFIED) return "Ready to pay";
-  if (run.budgetCertified) return "Over budget";
-  return run.budgetCheckRequested ? "Budget check started" : "Draft";
+/** How far a run has got. "Payment sent", not "Paid": the token does not report a short payment. */
+export function runSteps(run: RunState): { name: string; done: boolean }[] {
+  if (run.status === RUN.CANCELLED) return [{ name: "Created", done: true }, { name: "Cancelled", done: true }];
+  const inBudget = run.budgetCertified && run.budgetPassed;
+  const sent = run.status === RUN.EXECUTED;
+  return [
+    { name: "Created", done: true },
+    { name: inBudget ? "Under cap" : run.budgetCertified ? "Over cap" : run.budgetCheckRequested ? "Checking budget" : "Budget check", done: inBudget },
+    { name: sent ? "Payment sent" : "Payment", done: sent },
+  ];
 }
 
-export const budgetAnswer = (run: RunState) => (run.budgetCertified ? (run.budgetPassed ? "Yes" : "No") : "Not checked");
+/** One phrase for a list row: where the run stands now. */
+export function runStatus(run: RunState) {
+  if (run.status === RUN.CERTIFIED) return "Ready to pay";
+  const steps = runSteps(run);
+  return run.status === RUN.CREATED ? steps[1]!.name : steps[steps.length - 1]!.name;
+}
 
 export function newRunId(): Hex {
   const bytes = crypto.getRandomValues(new Uint8Array(32));

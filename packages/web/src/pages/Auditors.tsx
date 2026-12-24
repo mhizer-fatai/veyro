@@ -6,7 +6,7 @@ import { addressUrl, CHAIN_ID, VAULT } from "../lib/chain";
 import { parseWallet, shorten } from "../lib/payroll";
 import { useAuditors, useCompanyRole, type Auditor, type RunListItem } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { Button, Problem, Sheet, Title, Wallet } from "../ui";
+import { Button, field, FieldError, Page, Problem, Title, Wallet } from "../ui";
 import { Empty, ReadError, RunList } from "./Runs";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
@@ -18,33 +18,27 @@ export function Auditors() {
   const data = useAuditors();
   const me = data.auditors.find((a) => a.address.toLowerCase() === address?.toLowerCase());
   return (
-    <main className="pt-4 sm:pt-8">
-      <Title>Auditors</Title>
-      <div className="mt-3">
-        {data.error ? <ReadError error={data.error} retry={data.refetch} />
-          : data.isLoading || role.isLoading ? <p className="text-muted" role="status">Reading auditors from BNB testnet</p>
-          : role.isOwner && address ? <Manage owner={address} auditors={data.auditors} runs={data.runs} />
-          : me ? <SharedWithMe me={me} runs={data.runs} />
-          : <PublicList auditors={data.auditors} />}
-      </div>
-    </main>
+    data.error ? <Page head={head}><ReadError error={data.error} retry={data.refetch} /></Page>
+      : data.isLoading || role.isLoading ? <Page head={head}><p className="text-muted" role="status">Reading auditors from BNB testnet</p></Page>
+      : role.isOwner && address ? <Manage owner={address} auditors={data.auditors} runs={data.runs} />
+      : <Page head={head}>{me ? <SharedWithMe me={me} runs={data.runs} /> : <PublicList auditors={data.auditors} />}</Page>
   );
 }
 
+const head = <Title>Auditors</Title>;
+
 function SharedWithMe({ me, runs }: { me: Auditor; runs: RunListItem[] }) {
   const mine = runs.filter((run) => me.canRead.has(run.id));
-  if (mine.length === 0) return <div className="mt-3"><Empty title="Nothing shared with you yet">The company approved this wallet. Ask it to share the payroll you need to check.</Empty></div>;
+  if (mine.length === 0) return <Empty title="Nothing shared with you yet">The company approved this wallet. Ask it to share the payroll you need to check.</Empty>;
   return <><p className="mb-6 max-w-lg text-muted">The company shared these with you. Open one to read the amounts and check the tax.</p><RunList runs={mine} query="?view=private" /></>;
 }
 
 function PublicList({ auditors }: { auditors: Auditor[] }) {
-  if (auditors.length === 0) return <div className="mt-3"><Empty title="No auditors yet">An auditor can read the payrolls a company shares with them. Everyone else sees only that the payroll happened.</Empty></div>;
+  if (auditors.length === 0) return <Empty title="No auditors yet">An auditor can read the payrolls a company shares with them. Everyone else sees only that the payroll happened.</Empty>;
   return (
     <>
       <p className="mb-6 max-w-lg text-muted">Wallets the company trusts to read payroll. The list is public. The amounts are not.</p>
-      <Sheet>
         <ul>{auditors.map((a) => <li key={a.address} className="flex min-h-15 items-center justify-between gap-4 border-t border-line first:border-0"><Wallet address={a.address} /><span className="text-right text-sm whitespace-nowrap text-muted">{summary(a)}</span></li>)}</ul>
-      </Sheet>
     </>
   );
 }
@@ -64,7 +58,7 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
   const add = async (e: FormEvent) => {
     e.preventDefault();
     const parsed = parseWallet(wallet);
-    const problem = !parsed ? (wallet.trim().length === 42 ? "Check this address for a typo" : "Enter a full wallet address")
+    const problem = !parsed ? (wallet.trim().length === 42 ? "Check this address for a typo" : "Enter a wallet address")
       : parsed.toLowerCase() === owner.toLowerCase() ? "This is your own wallet. It already reads everything"
       : /^0x0+$/.test(parsed) ? "Enter a real wallet address"
       : auditors.some((a) => a.approved && a.address === parsed) ? "This wallet is already an auditor" : null;
@@ -86,25 +80,28 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
   const label = (key: string, idle: string) => (target === key && step ? step : idle);
 
   return (
-    <>
+    <Page head={head} aside={
+      <>
       <p className="max-w-lg text-muted">Approve an auditor, then share the payrolls they need. They read everyone's pay and tax in it, plus your running tax total. You cannot take back a payroll once shared.</p>
       <form onSubmit={add} noValidate className="mt-6">
         <label htmlFor="auditor" className="text-sm font-medium">Auditor wallet address</label>
-        <div className="mt-1.5 flex flex-col gap-3 sm:flex-row">
-          <input id="auditor" className="num h-12 w-full rounded-xl border border-line bg-white px-3 aria-invalid:border-brand" value={wallet} autoComplete="off" spellCheck={false} disabled={busy} aria-invalid={!!invalid} aria-describedby={invalid ? "auditor-error" : undefined} onChange={(e) => { setWallet(e.target.value); setInvalid(null); }} />
+        <div className="mt-1.5 flex flex-col gap-3 sm:flex-row lg:flex-col">
+          <input id="auditor" className={field} value={wallet} autoComplete="off" spellCheck={false} disabled={busy} aria-invalid={!!invalid} aria-describedby={invalid ? "auditor-error" : undefined} onChange={(e) => { setWallet(e.target.value); setInvalid(null); }} />
           <Button type="submit" className="h-12" disabled={busy}>{label("add", "Approve auditor")}</Button>
         </div>
-        {invalid && <p id="auditor-error" className="mt-1.5 text-sm text-brand">{invalid}</p>}
+        {invalid && <FieldError id="auditor-error">{invalid}</FieldError>}
       </form>
       {error && <div className="mt-4"><Problem>{error}</Problem></div>}
+      </>
+    }>
       {auditors.length > 0 && (
-        <Sheet className="mt-7">
+        
           <ul>
             {auditors.map((a) => (
               <li key={a.address} className="border-t border-line first:border-0">
                 <details className="group" open={auditors.length === 1 || undefined}>
                   <summary className="flex min-h-16 list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
-                    <span className="num flex-1 font-semibold">{shorten(a.address)}</span>
+                    <span className="flex-1 font-semibold">{shorten(a.address)}</span>
                     <span className="text-right text-sm whitespace-nowrap text-muted">{summary(a)}</span>
                     <svg viewBox="0 0 16 16" className="size-4 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
                   </summary>
@@ -118,16 +115,15 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
                       </div>
                     ))}
                     <div className="flex min-h-14 items-center justify-between gap-4 border-t border-line pt-2 text-sm">
-                      <a className="underline-offset-4 hover:underline" href={addressUrl(a.address)} target="_blank" rel="noreferrer">View on explorer</a>
-                      {a.approved && <button type="button" className="h-11 text-muted hover:text-ink disabled:opacity-55" disabled={busy} onClick={() => remove(a)}>{label(a.address, "Remove auditor")}</button>}
+                      <a className="text-muted underline underline-offset-4 hover:text-ink" href={addressUrl(a.address)} target="_blank" rel="noreferrer">View on explorer</a>
+                      {a.approved && <button type="button" className="h-11 text-muted underline underline-offset-4 hover:text-ink disabled:opacity-55" disabled={busy} onClick={() => remove(a)}>{label(a.address, "Remove auditor")}</button>}
                     </div>
                   </div>
                 </details>
               </li>
             ))}
           </ul>
-        </Sheet>
       )}
-    </>
+    </Page>
   );
 }

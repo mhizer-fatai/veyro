@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetAnswer, checkDraft, checkMath, formatAmount, newRunId, parseAmount, parseRate, parseWallet, RUN, runStatus, taxOf } from "../src/lib/payroll";
+import { checkDraft, checkMath, formatAmount, newRunId, parseAmount, parseRate, parseWallet, RUN, runStatus, runSteps, taxOf } from "../src/lib/payroll";
 
 const A = "0x1111111111111111111111111111111111111111";
 const base = { status: RUN.CREATED as number, budgetCheckRequested: false, budgetCertified: false, budgetPassed: false };
@@ -29,7 +29,7 @@ describe("draft", () => {
     const { people, errors } = checkDraft([{ wallet: A, gross: "10", rate: "5" }, { wallet: A, gross: "10", rate: "5" }, { wallet: "0x12", gross: "10", rate: "5" }]);
     expect(people).toHaveLength(1);
     expect(errors[1]?.wallet).toMatch(/already/);
-    expect(errors[2]?.wallet).toMatch(/full wallet/);
+    expect(errors[2]?.wallet).toMatch(/Enter a wallet/);
   });
 });
 
@@ -56,13 +56,21 @@ describe("run", () => {
     const tax = taxOf(gross, 750);
     expect(checkMath([{ gross, tax, net: gross - tax, taxBps: 750 }, { gross, tax: 0n, net: gross, taxBps: 750 }, { gross, tax, net: 0n, taxBps: 750 }])).toBe(1);
   });
-  it("names each state", () => {
-    expect(runStatus(base)).toBe("Draft");
-    expect(runStatus({ ...base, budgetCheckRequested: true })).toBe("Budget check started");
-    expect(runStatus({ ...base, budgetCertified: true })).toBe("Over budget");
-    expect(budgetAnswer({ ...base, budgetCertified: true })).toBe("No");
-    expect(runStatus({ ...base, status: RUN.CERTIFIED })).toBe("Ready to pay");
+  it("shows how far a run has got", () => {
+    const at = (over: object) => runSteps({ ...base, ...over }).map((s) => (s.done ? s.name : `(${s.name})`)).join(" ");
+    expect(at({})).toBe("Created (Budget check) (Payment)");
+    expect(at({ budgetCheckRequested: true })).toBe("Created (Checking budget) (Payment)");
+    expect(at({ budgetCertified: true })).toBe("Created (Over cap) (Payment)");
+    expect(at({ status: RUN.CERTIFIED, budgetCertified: true, budgetPassed: true })).toBe("Created Under cap (Payment)");
+    expect(at({ status: RUN.EXECUTED, budgetCertified: true, budgetPassed: true })).toBe("Created Under cap Payment sent");
+    expect(at({ status: RUN.CANCELLED })).toBe("Created Cancelled");
+  });
+  it("names where a run stands in a list", () => {
+    expect(runStatus(base)).toBe("Budget check");
+    expect(runStatus({ ...base, budgetCertified: true })).toBe("Over cap");
+    expect(runStatus({ ...base, status: RUN.CERTIFIED, budgetCertified: true, budgetPassed: true })).toBe("Ready to pay");
     expect(runStatus({ ...base, status: RUN.EXECUTED })).toBe("Payment sent");
+    expect(runStatus({ ...base, status: RUN.CANCELLED })).toBe("Cancelled");
   });
   it("makes a 32 byte id", () => expect(newRunId()).toMatch(/^0x[0-9a-f]{64}$/));
 });

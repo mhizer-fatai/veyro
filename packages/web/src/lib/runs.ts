@@ -54,6 +54,15 @@ export function useRuns() {
   return { ...activity, data: activity.data?.runs };
 }
 
+/** Where each run stands, straight from the contract. */
+export function useRunStates(ids: Hex[]) {
+  return useReadContracts({
+    allowFailure: false,
+    contracts: ids.map((id) => ({ ...vault, functionName: "getRun" as const, args: [id] as const })),
+    query: { enabled: ids.length > 0 },
+  }).data;
+}
+
 export function useRun(id: Hex) {
   const query = useReadContracts({
     allowFailure: false,
