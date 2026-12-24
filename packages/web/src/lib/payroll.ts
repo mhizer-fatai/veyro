@@ -1,0 +1,78 @@
+import { formatUnits, getAddress, isAddress, parseUnits, type Address, type Hex } from "viem";
+
+export const DECIMALS = 6;
+export const MAX_PEOPLE = 12;
+const MAX_UINT64 = 2n ** 64n - 1n;
+const BPS = 10_000n;
+
+export type Draft = { wallet: string; gross: string; rate: string };
+export type Person = { wallet: Address; gross: bigint; taxBps: number };
+export type DraftErrors = Partial<Record<keyof Draft, string>>;
+
+export const shorten = (value: string) => `${value.slice(0, 6)}…${value.slice(-4)}`;
+
+export function formatAmount(units: bigint) {
+  const [whole = "0", fraction = ""] = formatUnits(units, DECIMALS).split(".");
+  return `${whole.replace(/\B(?=(\d{3})+$)/g, ",")}.${fraction.padEnd(2, "0")}`;
+}
+
+export const formatRate = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+
+/** Accepts "1200", "1,200.50". Returns null when it is not a positive amount the contract can hold. */
+export function parseAmount(input: string): bigint | null {
+  const text = input.trim();
+  if (!/^(\d+|\d{1,3}(,\d{3})+)(\.\d{1,6})?$/.test(text)) return null;
+  const units = parseUnits(text.replaceAll(",", ""), DECIMALS);
+  // The contract multiplies gross by the rate inside a 64-bit number, so the product must fit too.
+  return units > 0n && units * BPS <= MAX_UINT64 ? units : null;
+}
+
+export function parseRate(input: string): number | null {
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(input.trim())) return null;
+  const bps = Math.round(Number(input) * 100);
+  return bps <= 10_000 ? bps : null;
+}
+
+export const taxOf = (gross: bigint, bps: number) => (gross * BigInt(bps)) / BPS;
+
+export function checkDraft(rows: Draft[]): { people: Person[]; errors: DraftErrors[] } {
+  const seen = new Set<string>();
+  const people: Person[] = [];
+  const errors = rows.map((row) => {
+    const error: DraftErrors = {};
+    const wallet = row.wallet.trim();
+    const gross = parseAmount(row.gross);
+    const taxBps = parseRate(row.rate);
+    if (!isAddress(wallet, { strict: false })) error.wallet = "Enter a full wallet address";
+    else if (seen.has(wallet.toLowerCase())) error.wallet = "This wallet is already in the run";
+    else seen.add(wallet.toLowerCase());
+    if (gross === null) error.gross = "Enter an amount, like 1200.50";
+    if (taxBps === null) error.rate = "Enter 0 to 100";
+    if (gross !== null && taxBps !== null && !error.wallet) people.push({ wallet: getAddress(wallet), gross, taxBps });
+    return error;
+  });
+  return { people, errors };
+}
+
+/** Checks the decrypted figures of a run the way an auditor would. */
+export function checkMath(slips: { gross: bigint; tax: bigint; net: bigint; taxBps: number }[]) {
+  return slips.filter((s) => s.gross === s.net + s.tax && s.tax === taxOf(s.gross, s.taxBps)).length;
+}
+
+export const RUN = { NONE: 0, CREATED: 1, CERTIFIED: 2, EXECUTED: 3, CANCELLED: 4 } as const;
+export type RunState = { status: number; budgetCheckRequested: boolean; budgetCertified: boolean; budgetPassed: boolean };
+
+export function runStatus(run: RunState) {
+  if (run.status === RUN.EXECUTED) return "Payment sent";
+  if (run.status === RUN.CANCELLED) return "Cancelled";
+  if (run.status === RUN.CERTIFIED) return "Ready to pay";
+  if (run.budgetCertified) return "Over budget";
+  return run.budgetCheckRequested ? "Budget check started" : "Draft";
+}
+
+export const budgetAnswer = (run: RunState) => (run.budgetCertified ? (run.budgetPassed ? "Yes" : "No") : "Not checked");
+
+export function newRunId(): Hex {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}

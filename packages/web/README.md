@@ -1,0 +1,28 @@
+# @veyro/web
+
+The Veyro web app. React 19, Vite, Tailwind, wagmi, Zama React SDK, BNB Smart Chain testnet.
+
+```bash
+npm install
+npm --workspace @veyro/web run dev     # http://localhost:5173
+npm --workspace @veyro/web run test
+npm --workspace @veyro/web run build
+```
+
+## What works
+
+| Page | What it does |
+|---|---|
+| `/` | Lists payroll runs from chain events |
+| `/run/:id` | Public view, and a private view for the owner, approved auditors and each paid person. The owner also runs the budget check, pays or cancels here |
+| `/new` | Sets the first budget cap, then creates a run with pay encrypted in the browser |
+
+- Addresses come from `packages/contracts/deployments/97.json`, ABIs from `packages/contracts/abis`.
+- One signature unlocks amounts. The app clears the keys after 15 minutes, on wallet change, and when the tab closes. They are kept in memory only.
+- The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
+
+## Not built yet
+
+Treasury funding, granting auditor access, sharing a payslip, vendor bills, people directory, sign-in with the backend.
+
+The run list reads events straight from the RPC, 9,999 blocks at a time. It gets slower as the chain grows. Replace `readRuns` in `src/lib/runs.ts` with the backend's run list when that endpoint exists.

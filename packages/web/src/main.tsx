@@ -1,0 +1,38 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ZamaProvider } from "@zama-fhe/react-sdk";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { WagmiProvider } from "wagmi";
+import "./index.css";
+import { wagmiConfig, zamaConfig } from "./lib/chain";
+import { SessionProvider } from "./lib/session";
+import { NewRun } from "./pages/NewRun";
+import { Run } from "./pages/Run";
+import { Runs } from "./pages/Runs";
+import { Shell } from "./ui/Shell";
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000 } } });
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <WagmiProvider config={wagmiConfig}>
+      <QueryClientProvider client={queryClient}>
+        <ZamaProvider config={zamaConfig}>
+          <SessionProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route element={<Shell />}>
+                  <Route index element={<Runs />} />
+                  <Route path="run/:id" element={<Run />} />
+                  <Route path="new" element={<NewRun />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Route>
+              </Routes>
+            </BrowserRouter>
+          </SessionProvider>
+        </ZamaProvider>
+      </QueryClientProvider>
+    </WagmiProvider>
+  </StrictMode>,
+);
