@@ -1,3 +1,4 @@
+import { Check, Plus, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Address, Hex } from "viem";
 import { useConnection } from "wagmi";
@@ -6,7 +7,7 @@ import { addressUrl, CHAIN_ID, VAULT } from "../lib/chain";
 import { parseWallet, shorten } from "../lib/payroll";
 import { useAuditors, useCompanyRole, type Auditor, type RunListItem } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { Button, field, FieldError, Page, Problem, Title, Wallet } from "../ui";
+import { Box, Button, field, FieldError, Page, Problem, Title, Wallet, WalletMark } from "../ui";
 import { Empty, ReadError, RunList } from "./Runs";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
@@ -38,7 +39,7 @@ function PublicList({ auditors }: { auditors: Auditor[] }) {
   return (
     <>
       <p className="mb-6 max-w-lg text-muted">Wallets the company trusts to read payroll. The list is public. The amounts are not.</p>
-        <ul>{auditors.map((a) => <li key={a.address} className="flex min-h-15 items-center justify-between gap-4 border-t border-line first:border-0"><Wallet address={a.address} /><span className="text-right text-sm whitespace-nowrap text-muted">{summary(a)}</span></li>)}</ul>
+      <Box className="py-1.5"><ul>{auditors.map((a) => <li key={a.address} className="flex min-h-18 items-center gap-3 border-t border-line first:border-0"><WalletMark address={a.address} /><span className="flex-1 font-medium"><Wallet address={a.address} /></span><span className="text-right text-sm whitespace-nowrap text-muted">{summary(a)}</span></li>)}</ul></Box>
     </>
   );
 }
@@ -81,36 +82,36 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
 
   return (
     <Page head={head} aside={
-      <>
-      <p className="max-w-lg text-muted">Approve an auditor, then share the payrolls they need. They read everyone's pay and tax in it, plus your running tax total. You cannot take back a payroll once shared.</p>
+      <Box className="py-6">
+      <h2 className="flex items-center gap-2.5 text-xl"><ShieldCheck className="size-5.5 text-brand" aria-hidden="true" />Approve an auditor</h2>
+      <p className="mt-1.5 text-muted">Add their wallet, then share the payrolls they need. They read everyone's pay and tax in it, plus your running tax total. You cannot take back a payroll once shared.</p>
       <form onSubmit={add} noValidate className="mt-6">
         <label htmlFor="auditor" className="text-sm font-medium">Auditor wallet address</label>
         <div className="mt-1.5 flex flex-col gap-3 sm:flex-row lg:flex-col">
           <input id="auditor" className={field} value={wallet} autoComplete="off" spellCheck={false} disabled={busy} aria-invalid={!!invalid} aria-describedby={invalid ? "auditor-error" : undefined} onChange={(e) => { setWallet(e.target.value); setInvalid(null); }} />
-          <Button type="submit" className="h-12" disabled={busy}>{label("add", "Approve auditor")}</Button>
+          <Button type="submit" className="h-12" disabled={busy}>{!busy && <Plus aria-hidden="true" />}{label("add", "Approve auditor")}</Button>
         </div>
         {invalid && <FieldError id="auditor-error">{invalid}</FieldError>}
       </form>
       {error && <div className="mt-4"><Problem>{error}</Problem></div>}
-      </>
+      </Box>
     }>
       {auditors.length > 0 && (
-        
+        <Box className="py-1.5">
           <ul>
             {auditors.map((a) => (
               <li key={a.address} className="border-t border-line first:border-0">
                 <details className="group" open={auditors.length === 1 || undefined}>
-                  <summary className="flex min-h-16 list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
-                    <span className="flex-1 font-semibold">{shorten(a.address)}</span>
-                    <span className="text-right text-sm whitespace-nowrap text-muted">{summary(a)}</span>
-                    <svg viewBox="0 0 16 16" className="size-4 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+                  <summary className="flex min-h-18 list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                    <WalletMark address={a.address} /><span className="min-w-0 flex-1 sm:flex sm:items-center sm:justify-between sm:gap-4"><span className="block font-semibold">{shorten(a.address)}</span><span className="block text-sm text-muted">{summary(a)}</span></span>
+                    <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
                   </summary>
                   <div className="pb-4">
                     {runs.length === 0 && <p className="border-t border-line py-4 text-muted">Create a payroll first, then share it here.</p>}
                     {runs.filter((run) => a.approved || a.canRead.has(run.id)).map((run) => (
                       <div key={run.id} className="flex min-h-14 items-center justify-between gap-4 border-t border-line py-1.5">
                         <span className="min-w-0 truncate">{run.label}</span>
-                        {a.canRead.has(run.id) ? <span className="shrink-0 text-muted">Shared</span>
+                        {a.canRead.has(run.id) ? <span className="flex shrink-0 items-center gap-1.5 text-sm font-medium"><Check className="size-4.5 text-brand" aria-hidden="true" />Shared</span>
                           : <Button kind="quiet" className="shrink-0" disabled={busy} aria-label={`Share ${run.label} with ${shorten(a.address)}`} onClick={() => share(a.address, run.id)}>{label(a.address + run.id, "Share")}</Button>}
                       </div>
                     ))}
@@ -123,6 +124,7 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
               </li>
             ))}
           </ul>
+        </Box>
       )}
     </Page>
   );

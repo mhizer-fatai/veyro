@@ -27,7 +27,7 @@ npm --workspace @veyro/web run build
 - There is no withdraw function. Money sent to payroll only leaves as pay.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
-Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and desktop. Only add a tab when its page works. There are no cards: pages are white, lists use hairlines, and `Statement` shows figures as parts, a rule, then the total. Geist sets headings and totals. Public Sans sets everything else.
+Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and desktop. Only add a tab when its page works. Pages are white. Each screen has at most one orange block (`Hero`) for its main figure, with the 3D logo in its corner. Related things sit in a warm grey `Box`. Main buttons are black, so they do not compete with the orange block. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and totals. Public Sans sets everything else.
 
 ## Not built yet
 

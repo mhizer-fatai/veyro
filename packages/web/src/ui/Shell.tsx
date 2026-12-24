@@ -1,8 +1,9 @@
 import { useEffect, type ReactNode } from "react";
+import { Banknote, CircleUserRound, Plus, ReceiptText, ShieldCheck, Wallet as WalletIcon } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { useConnect, useConnectors } from "wagmi";
 import { explain } from "../lib/tx";
-import { Button, Problem } from "./index";
+import { Blank, Button, Problem } from "./index";
 
 export function useConnectWallet() {
   const connect = useConnect();
@@ -14,20 +15,22 @@ export function useConnectWallet() {
 export function ConnectPrompt({ children }: { children: ReactNode }) {
   const wallet = useConnectWallet();
   return (
-    <div className="grid justify-items-start gap-4">
-      <p className="max-w-md text-muted">{wallet.hasWallet ? children : "Open this page in a browser with a crypto wallet."}</p>
-      {wallet.hasWallet && <Button onClick={wallet.connect} disabled={wallet.isPending}>{wallet.isPending ? "Check your wallet" : "Connect wallet"}</Button>}
+    <Blank>
+      <div className="grid justify-items-start gap-5">
+      <p className="max-w-sm font-display text-xl leading-snug font-semibold tracking-tight">{wallet.hasWallet ? children : "Open this page in a browser with a crypto wallet."}</p>
+      {wallet.hasWallet && <Button onClick={wallet.connect} disabled={wallet.isPending}><WalletIcon aria-hidden="true" />{wallet.isPending ? "Check your wallet" : "Connect wallet"}</Button>}
       {wallet.error && <Problem>{explain(wallet.error)}</Problem>}
-    </div>
+      </div>
+    </Blank>
   );
 }
 
 const tabs = [
-  { to: "/", name: "Payroll", icon: <path d="M4 6.5h16M4 12h16M4 17.5h10" /> },
-  { to: "/new", name: "New", icon: <path d="M12 5v14M5 12h14" /> },
-  { to: "/payslips", name: "Payslips", icon: <path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2zM9.5 8.5h5M9.5 12.5h5" /> },
-  { to: "/auditors", name: "Auditors", icon: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></> },
-  { to: "/account", name: "Account", icon: <><circle cx="12" cy="8.5" r="4" /><path d="M4.5 20c.9-3.6 3.8-5.5 7.5-5.5s6.6 1.9 7.5 5.5" /></> },
+  { to: "/", name: "Payroll", icon: Banknote },
+  { to: "/new", name: "New", icon: Plus },
+  { to: "/payslips", name: "Payslips", icon: ReceiptText },
+  { to: "/auditors", name: "Auditors", icon: ShieldCheck },
+  { to: "/account", name: "Account", icon: CircleUserRound },
 ];
 
 function Dock() {
@@ -40,7 +43,7 @@ function Dock() {
         {tabs.map((tab, i) => (
           <li key={tab.to} className="relative">
             <NavLink to={tab.to} end className={`grid h-14 place-content-center justify-items-center gap-1 rounded-3xl text-xs font-medium transition-[scale] duration-150 select-none active:scale-95 ${i === active ? "text-white" : ""}`}>
-              <svg viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{tab.icon}</svg>
+              <tab.icon className="size-5.5" strokeWidth={1.75} aria-hidden="true" />
               {tab.name}
             </NavLink>
           </li>

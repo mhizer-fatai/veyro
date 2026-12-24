@@ -9,9 +9,9 @@
   --color-brand-dark: #a33a06;
   --color-ink: #17130f;
   --color-muted: #6a6865;
-  --color-line: #e8e8e7;
+  --color-line: #e4e0dc;
   --color-field: #918d88;
-  --color-soft: #f4f4f3;
+  --color-soft: #f6f4f2;
 }
 
 @layer base {
@@ -71,8 +71,13 @@
 @media (max-width: 63.99rem) { .page:has(.next-step) { padding-bottom: calc(11rem + env(safe-area-inset-bottom, 0px)); } }
 
 /* One stroke of the logo. Filled when a step is done. */
-.stroke { display: inline-block; width: 0.45rem; height: 0.75rem; transform: skewX(-23.6deg); box-shadow: inset 0 0 0 1.5px var(--color-field); }
+.stroke { flex: none; display: inline-block; width: 0.45rem; height: 0.75rem; transform: skewX(-23.6deg); box-shadow: inset 0 0 0 1.5px var(--color-field); }
 .stroke.done { background: var(--color-brand); box-shadow: none; }
+
+/* The one orange block on a screen. It carries the main figure, with the 3D logo cropped into its corner. */
+.hero { position: relative; isolation: isolate; overflow: hidden; border-radius: 1.75rem; background: var(--color-brand); color: #fff; }
+.hero-art { position: absolute; z-index: -1; top: 0.5rem; right: 0.25rem; width: 8.25rem; max-width: none; pointer-events: none; }
+.hero :focus-visible { outline-color: #fff; }
 
 /* A locked amount: the logo's broken stroke, always six blocks so the length says nothing. */
 .lock { display: inline-flex; gap: 0.2em; padding-inline: 0.18em; vertical-align: -0.06em; }

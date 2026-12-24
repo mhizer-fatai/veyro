@@ -1,40 +1,75 @@
 import type { ReactNode } from "react";
+import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Scale, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
-import { RUN, runStatus } from "../lib/payroll";
+import { runStatus } from "../lib/payroll";
 import { useRuns, useRunStates, type RunListItem } from "../lib/runs";
 import { explain } from "../lib/tx";
-import { Button, Page, Problem, Title } from "../ui";
+import { Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, Title } from "../ui";
 
-const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const part = (options: Intl.DateTimeFormatOptions) => { const format = new Intl.DateTimeFormat("en-GB", options); return (seconds: number) => format.format(seconds * 1000); };
+const month = part({ month: "short" });
+const day = part({ day: "numeric" });
+const fullDate = part({ day: "numeric", month: "short", year: "numeric" });
+const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+
+const statusIcon = { "Payment sent": CircleCheck, "Ready to pay": Clock, "Budget check": Scale, "Over cap": CircleAlert, Cancelled: CircleX } as Record<string, LucideIcon>;
+
+export function Status({ name }: { name?: string }) {
+  if (!name) return <span className="text-muted">–</span>;
+  const Icon = statusIcon[name] ?? Clock;
+  return <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap"><Icon className="size-4.5 shrink-0" aria-hidden="true" />{name}</span>;
+}
+
+/** The day a run was created, as a calendar leaf. */
+function DateLeaf({ at }: { at: number }) {
+  return (
+    <time dateTime={new Date(at * 1000).toISOString()} title={fullDate(at)} className="block w-12 shrink-0 overflow-hidden rounded-xl bg-white text-center">
+      <span className="block bg-brand text-xs leading-5 font-semibold text-white">{month(at)}</span>
+      <span className="block font-display text-xl leading-8 font-semibold tracking-tight">{day(at)}</span>
+    </time>
+  );
+}
 
 export function RunList({ runs, query = "" }: { runs: RunListItem[]; query?: string }) {
   const states = useRunStates(runs.map((run) => run.id));
   return (
-    <ul>
-      {runs.map((run, i) => {
-        const state = states?.[i];
-        const status = state && runStatus(state);
-        const people = `${run.people} ${run.people === 1 ? "person" : "people"}`;
-        return (
+    <Box>
+      <ul>
+        {runs.map((run, i) => (
           <li key={run.id} className="border-t border-line first:border-0">
-            <Link to={`/run/${run.id}${query}`} className="group grid min-h-18 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_7rem_5rem] sm:gap-x-6">
-              <span className="min-w-0">
-                <span className="block truncate font-display text-[1.0625rem] font-semibold tracking-[-0.015em] underline-offset-4 group-hover:underline">{run.label}</span>
-                <span className="block text-sm text-muted sm:hidden">{date.format(run.createdAt * 1000)}, {people}</span>
+            <Link to={`/run/${run.id}${query}`} className="group flex min-h-21 items-center gap-3.5 py-3.5">
+              <DateLeaf at={run.createdAt} />
+              <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
+                <span className="block min-w-0 flex-1">
+                  <span className="block truncate font-display text-[1.0625rem] font-semibold tracking-[-0.015em] underline-offset-4 group-hover:underline">{run.label}</span>
+                  <span className="hidden text-sm text-muted sm:block">{people(run.people)}</span>
+                </span>
+                <Status name={states?.[i] && runStatus(states[i])} />
               </span>
-              <span className="text-sm whitespace-nowrap sm:text-[0.9375rem]">{status ? <><span className={`stroke mr-2 ${state.status === RUN.EXECUTED ? "done" : ""}`} />{status}</> : <span className="text-muted">–</span>}</span>
-              <span className="hidden text-right text-muted sm:block">{date.format(run.createdAt * 1000)}</span>
-              <span className="hidden text-right text-muted sm:block">{people}</span>
+              <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
             </Link>
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+    </Box>
+  );
+}
+
+/** The newest run, up front. Its amount stays hidden here: this page is public. */
+function Latest({ run }: { run: RunListItem }) {
+  const [state] = useRunStates([run.id]) ?? [];
+  return (
+    <Hero icon={CalendarDays} name="Latest payroll" parts={[{ name: "Net pay", value: <Amount /> }, { name: "Paying", value: people(run.people) }]}>
+      <h2 className="text-[1.75rem] leading-tight wrap-anywhere">{run.label}</h2>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1"><Status name={state && runStatus(state)} /><span className="text-sm">{fullDate(run.createdAt)}</span></div>
+      {/* The link covers the whole block. Any scale would shrink its reach mid-tap and lose the tap. */}
+      <Link to={`/run/${run.id}`} className={`${buttonLook("light")} mt-5 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
+    </Hero>
   );
 }
 
 export function Empty({ title, children }: { title: string; children: ReactNode }) {
-  return <><p className="font-display text-xl font-semibold tracking-tight">{title}</p><p className="mt-2 max-w-md text-muted">{children}</p></>;
+  return <Blank><p className="font-display text-2xl leading-tight font-semibold tracking-tight">{title}</p><p className="mt-2.5 max-w-sm text-muted">{children}</p></Blank>;
 }
 
 export function ReadError({ error, retry }: { error: unknown; retry: () => void }) {
@@ -43,12 +78,14 @@ export function ReadError({ error, retry }: { error: unknown; retry: () => void 
 
 export function Runs() {
   const runs = useRuns();
+  const head = <Title>Payroll</Title>;
+  if (runs.isPending) return <Page head={head}><p className="text-muted" role="status">Reading payroll from BNB testnet</p></Page>;
+  if (runs.isError) return <Page head={head}><ReadError error={runs.error} retry={runs.refetch} /></Page>;
+  const [latest, ...earlier] = runs.data ?? [];
+  if (!latest) return <Page head={head}><Empty title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty></Page>;
   return (
-    <Page head={<Title>Payroll</Title>}>
-        {runs.isPending ? <p className="text-muted" role="status">Reading payroll from BNB testnet</p>
-          : runs.isError ? <ReadError error={runs.error} retry={runs.refetch} />
-          : !runs.data?.length ? <Empty title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty>
-          : <RunList runs={runs.data} />}
+    <Page head={head} aside={<Latest run={latest} />}>
+      {earlier.length > 0 && <><h2 className="mb-3 text-lg lg:sr-only">Earlier</h2><RunList runs={earlier} /></>}
     </Page>
   );
 }

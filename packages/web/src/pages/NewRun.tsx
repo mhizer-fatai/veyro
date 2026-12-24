@@ -1,3 +1,4 @@
+import { Banknote, LockKeyhole, Trash2, UserPlus } from "lucide-react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
@@ -5,11 +6,11 @@ import type { Address } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
-import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, type Draft, type DraftErrors } from "../lib/payroll";
+import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, parseRate, taxOf, type Draft, type DraftErrors } from "../lib/payroll";
 import { useBudgetCapSet, useCompanyRole } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { Amount, Button, field, FieldError, Page, Problem, Title } from "../ui";
-import { useConnectWallet } from "../ui/Shell";
+import { Amount, Box, Button, field, FieldError, Hero, Page, Problem, Title } from "../ui";
+import { ConnectPrompt } from "../ui/Shell";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 const empty = (rate = ""): Draft => ({ wallet: "", gross: "", rate });
@@ -18,11 +19,10 @@ export function NewRun() {
   const { address } = useConnection();
   const role = useCompanyRole(address);
   const cap = useBudgetCapSet();
-  const wallet = useConnectWallet();
   return (
     <Page head={<Title>New payroll</Title>}>
       {!address ? (
-        <div className="flex flex-wrap items-center gap-4 text-muted">{wallet.hasWallet ? <><Button onClick={wallet.connect} disabled={wallet.isPending}>Connect wallet</Button><p>Connect the company or HR wallet.</p></> : <p>Open this page in a browser with a crypto wallet.</p>}</div>
+        <ConnectPrompt>Connect the company or HR wallet to create payroll.</ConnectPrompt>
       ) : role.isLoading || cap.isPending ? (
         <p role="status" className="text-muted">Checking this wallet</p>
       ) : cap.isError ? (
@@ -57,13 +57,15 @@ function BudgetCap({ address }: { address: Address }) {
     });
   };
   return (
-    <form onSubmit={submit} noValidate className="max-w-sm">
+    <form onSubmit={submit} noValidate>
+      <Box className="max-w-xl py-6">
       <p className="text-muted">Set a budget cap first. It is encrypted, and each payroll is checked against it.</p>
       <label className="mt-6 block text-sm font-medium" htmlFor="cap">Budget cap for each payroll, cUSDC</label>
       <input id="cap" className={`${field} mt-1.5`} inputMode="decimal" autoComplete="off" value={value} aria-invalid={invalid} aria-describedby={invalid ? "cap-error" : undefined} onChange={(e) => setValue(e.target.value)} />
       {invalid && <FieldError id="cap-error">Enter an amount, like 20000</FieldError>}
       <Button type="submit" className="mt-5" disabled={busy}>{step ?? "Set budget cap"}</Button>
       {error && <div className="mt-4"><Problem>{error}</Problem></div>}
+      </Box>
     </form>
   );
 }
@@ -78,6 +80,7 @@ function RunForm({ address }: { address: Address }) {
   const { run, step, error, busy } = useAction();
   const { people, errors } = checkDraft(rows);
   const total = rows.reduce((sum, r) => sum + (parseAmount(r.gross) ?? 0n), 0n);
+  const tax = rows.reduce((sum, r) => sum + taxOf(parseAmount(r.gross) ?? 0n, parseRate(r.rate) ?? 0), 0n);
   const edit = (i: number, key: keyof Draft, value: string) => setRows(rows.map((r, n) => (n === i ? { ...r, [key]: value } : r)));
 
   const submit = async (e: FormEvent) => {
@@ -95,29 +98,31 @@ function RunForm({ address }: { address: Address }) {
   };
 
   return (
-    <form onSubmit={submit} noValidate>
-      <p className="max-w-xl text-muted">Pay is encrypted on this device before it is sent. The payroll name, wallets and tax rates are public.</p>
-      <fieldset disabled={busy}>
-        <label htmlFor="label" className="mt-7 block text-sm font-medium">Payroll name</label>
+    <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6">
+      <fieldset disabled={busy} className="min-w-0">
+        <Box className="py-5"><label htmlFor="label" className="block text-sm font-medium">Payroll name</label>
         <input id="label" className={`${field} mt-1.5 max-w-sm`} value={label} maxLength={80} autoComplete="off" aria-invalid={tried && !label.trim()} onChange={(e) => setLabel(e.target.value)} />
-        {tried && !label.trim() && <FieldError>Enter a name, like the month you are paying for</FieldError>}
-        <div className="mt-7 border-t border-line">
+        {tried && !label.trim() && <FieldError>Enter a name, like the month you are paying for</FieldError>}</Box>
+        <Box className="mt-5">
           {rows.map((row, i) => (
-            <div key={i} role="group" aria-label={`Person ${i + 1}`} className="grid grid-cols-[1fr_6.5rem] gap-3 border-t border-line py-5 first:border-0 sm:grid-cols-[1fr_11rem_6.5rem_4.5rem]">
+            <div key={i} role="group" aria-label={`Person ${i + 1}`} className="relative grid grid-cols-[1fr_6.5rem] gap-3 border-t border-line py-5 first:border-0 sm:grid-cols-[1fr_10rem_6.5rem]">
               <Cell i={i} name="wallet" label="Wallet address" row={row} error={tried ? errors[i] : undefined} edit={edit} className="col-span-2 sm:col-span-1" />
               <Cell i={i} name="gross" label="Gross pay, cUSDC" row={row} error={tried ? errors[i] : undefined} edit={edit} />
               <Cell i={i} name="rate" label="Tax rate, %" row={row} error={tried ? errors[i] : undefined} edit={edit} />
-              {rows.length > 1 && <button type="button" className="h-11 justify-self-start text-sm text-muted underline underline-offset-4 hover:text-ink sm:mt-7 sm:justify-self-end" aria-label={`Remove person ${i + 1}`} onClick={() => setRows(rows.filter((_, n) => n !== i))}>Remove</button>}
+              {rows.length > 1 && <button type="button" className="col-span-full -my-2 inline-flex h-11 items-center gap-1.5 justify-self-start text-sm font-medium text-muted hover:text-ink" aria-label={`Remove person ${i + 1}`} onClick={() => setRows(rows.filter((_, n) => n !== i))}><Trash2 className="size-4.5" aria-hidden="true" />Remove</button>}
             </div>
           ))}
-        </div>
-        <div className="pb-6">{rows.length < MAX_PEOPLE ? <Button kind="quiet" onClick={() => setRows([...rows, empty(rows[rows.length - 1]?.rate)])}>Add person</Button> : <p className="text-sm text-muted">One payroll holds {MAX_PEOPLE} people. Create another for the rest.</p>}</div>
-        <div className="border-t-2 border-ink pt-4 pb-3">
-          <p className="flex items-baseline gap-3"><span className="mr-auto font-semibold">Total gross</span><span className="font-display text-2xl font-semibold tracking-[-0.025em]"><Amount value={total} /></span><span className="text-sm text-muted">cUSDC</span></p>
-        </div>
+        <div className="border-t border-line py-5">{rows.length < MAX_PEOPLE ? <Button kind="quiet" onClick={() => setRows([...rows, empty(rows[rows.length - 1]?.rate)])}><UserPlus aria-hidden="true" />Add person</Button> : <p className="text-sm text-muted">One payroll holds {MAX_PEOPLE} people. Create another for the rest.</p>}</div>
+        </Box>
       </fieldset>
-      <Button type="submit" className="mt-2 w-full sm:w-auto" disabled={busy}>{step ?? "Encrypt and create payroll"}</Button>
-      {error && <div className="mt-4"><Problem>{error}</Problem></div>}
+      <div className="lg:sticky lg:top-6">
+        <Hero icon={Banknote} name="Total gross" parts={[{ name: "People", value: rows.length }, { name: "Tax", value: <Amount value={tax} /> }]}>
+          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span className="font-display text-[2.5rem] leading-none font-semibold tracking-[-0.04em]"><Amount value={total} /></span><span className="font-medium">cUSDC</span></p>
+        </Hero>
+        <Button type="submit" className="mt-4 h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create payroll"}</Button>
+        <p className="mt-3 text-sm text-muted">Pay is encrypted on this device before it is sent. The payroll name, wallets and tax rates are public.</p>
+        {error && <div className="mt-4"><Problem>{error}</Problem></div>}
+      </div>
     </form>
   );
 }
