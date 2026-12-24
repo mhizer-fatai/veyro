@@ -2,13 +2,13 @@ import { useDecryptPublicValues, useDecryptValues } from "@zama-fhe/react-sdk";
 import { useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { isHex, type Hex } from "viem";
-import { useConnection, useWriteContract } from "wagmi";
+import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
-import { budgetAnswer, checkMath, formatRate, RUN, runStatus, shorten } from "../lib/payroll";
-import { useCompanyRole, useReadable, useRun } from "../lib/runs";
+import { budgetAnswer, checkMath, formatAmount, formatRate, RUN, runStatus, shorten } from "../lib/payroll";
+import { useCompanyRole, useFunds, useReadable, useRun } from "../lib/runs";
 import { useSession } from "../lib/session";
-import { explain, useAction } from "../lib/tx";
+import { explain, useAction, useSend } from "../lib/tx";
 import { Amount, Button, Countdown, Line, Problem, Sheet, Status, Title, Wallet } from "../ui";
 import { useConnectWallet } from "../ui/Shell";
 
@@ -66,7 +66,7 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
   const rows = (onlyMine ? mine : slips).map((s) => ({ ...s, gross: read(s.gross), tax: read(s.tax), net: read(s.net) }));
   const opened = rows.flatMap(({ gross, tax, net, taxBps }) => (gross !== undefined && tax !== undefined && net !== undefined ? [{ gross, tax, net, taxBps }] : []));
   const correct = checkMath(opened);
-  const math = opened.length === 0 ? "Hidden" : correct === opened.length ? `Yes, ${opened.length === 1 ? "1 payslip" : `all ${opened.length} payslips`}` : `No, ${opened.length - correct} do not match`;
+  const math = opened.length === 0 ? "Hidden" : correct === opened.length ? "Yes" : `No, ${opened.length - correct} wrong`;
   const viewName = role.isOwner ? "Company view" : role.isAuditor || shared.handles.length > 0 ? "Auditor view" : mine.length > 0 ? "My payslip" : "Private view";
 
   return (
@@ -178,7 +178,7 @@ function Person({ slip }: { slip: { employee: string; taxBps: number; gross?: bi
 /** The company's next step for this run. One at a time, in the order the contract requires. */
 function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
   const { run: act, step, error, busy } = useAction();
-  const { mutateAsync: write } = useWriteContract();
+  const write = useSend();
   const { mutateAsync: decryptPublic } = useDecryptPublicValues();
   const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 
@@ -194,21 +194,41 @@ function OwnerActions({ id, run }: { id: Hex; run: RunData }) {
   const pay = () => act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "executePayrollRun", args: [id] }); });
   const cancel = () => window.confirm("Cancel this payroll? You cannot undo this.") && act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "cancelRun", args: [id] }); });
 
-  if (run.status !== RUN.CREATED && run.status !== RUN.CERTIFIED) return null;
-  const next = run.status === RUN.CERTIFIED
-    ? { title: "Approve and pay", note: "Sends net pay to everyone in one transaction. Make sure the payroll contract holds enough cUSDC. If it is short, people receive nothing and the chain does not say so.", go: pay }
-    : run.budgetCertified ? { title: null, note: "This run is over the budget cap. Cancel it and create a smaller one." }
+  const { address } = useConnection();
+  const session = useSession();
+  const ready = run.status === RUN.CERTIFIED;
+  const funds = useFunds(ready ? address : undefined, session.unlocked, ready ? run.totalNet : undefined);
+  const { left, needed } = funds;
+
+  if (run.status !== RUN.CREATED && !ready) return null;
+
+  // The token pays zero without an error when payroll is short, so check the money before offering to pay.
+  const payStep = (): NextStep => {
+    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock and check funds", note: "Veyro checks that payroll holds enough before you pay. If it is short, people receive nothing and the chain does not say so.", go: session.unlock, wait: session.isUnlocking };
+    if (funds.error) return { title: "Try again", note: "Could not check payroll funds. Nothing was sent.", go: funds.refetch };
+    if (left === undefined || needed === undefined) return { title: "Checking funds", note: "Adding up what payroll holds.", wait: true };
+    const sums = `Payroll holds ${formatAmount(left)} cUSDC. This run needs ${formatAmount(needed)}.`;
+    if (left >= needed) return { title: "Approve and pay", note: `${sums} This sends net pay to everyone in one transaction.`, go: pay };
+    if (funds.hiddenDeposits === 0) return { note: `${sums} Add funds before you pay.`, addFunds: true };
+    return { title: "Approve and pay", note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: () => window.confirm("Pay without a full funds check? If payroll is short, people receive nothing.") && pay(), addFunds: true };
+  };
+  const next: NextStep = ready ? payStep()
+    : run.budgetCertified ? { note: "This run is over the budget cap. Cancel it and create a smaller one." }
     : run.budgetCheckRequested ? { title: "Publish the answer", note: "Fetches the yes or no from the network and records it on chain.", go: certify }
     : { title: "Check budget", note: "Compares the encrypted total with your encrypted cap. The public sees only yes or no.", go: request };
+  const problem = error ?? (ready && session.error ? explain(session.error) : null) ?? (ready && session.unlocked && funds.error ? explain(funds.error) : null);
 
   return (
     <section className="mt-9" aria-label="Next step">
       <p className="max-w-xl text-muted">{next.note}</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {next.title && <Button onClick={next.go} disabled={busy}>{step ?? next.title}</Button>}
+        {next.title && <Button onClick={next.go} disabled={busy || next.wait}>{step ?? next.title}</Button>}
+        {next.addFunds && <Link to="/funds" className={`inline-flex h-11 items-center rounded-xl px-4.5 text-sm font-semibold ${next.title ? "border border-line bg-white hover:bg-warm" : "bg-brand text-white hover:bg-brand-dark"}`}>Add funds</Link>}
         <Button kind="quiet" onClick={cancel} disabled={busy}>Cancel payroll</Button>
       </div>
-      {error && <div className="mt-4"><Problem>{error}</Problem></div>}
+      {problem && <div className="mt-4"><Problem>{problem}</Problem></div>}
     </section>
   );
 }
+
+type NextStep = { title?: string; note: string; go?: () => unknown; wait?: boolean; addFunds?: boolean };

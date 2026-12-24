@@ -1,7 +1,7 @@
 import { useClearCredentials, useGrantPermit } from "@zama-fhe/react-sdk";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useConnection } from "wagmi";
-import { VAULT } from "./chain";
+import { CUSDC, VAULT } from "./chain";
 
 const MINUTES = 15;
 
@@ -35,7 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const unlock = async () => {
     if (!address) return;
     try {
-      await grant.mutateAsync([VAULT]);
+      await grant.mutateAsync([VAULT, CUSDC]);
       setOpen({ endsAt: Date.now() + MINUTES * 60_000, address });
     } catch {
       // shown through grant.error

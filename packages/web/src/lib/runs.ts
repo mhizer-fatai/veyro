@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { getAbiItem, type Address, type Hex, type PublicClient } from "viem";
+import { useDecryptValues } from "@zama-fhe/react-sdk";
+import { getAbiItem, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { complianceAbi, payrollVaultAbi } from "../generated/abi";
-import { CHAIN_ID, COMPLIANCE, DEPLOY_BLOCK, FHE_ACL, VAULT } from "./chain";
+import { CHAIN_ID, COMPLIANCE, CUSDC, DEPLOY_BLOCK, FHE_ACL, USDC, VAULT } from "./chain";
 import { RUN } from "./payroll";
 
 const vault = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
@@ -11,33 +12,46 @@ const PARALLEL = 6;
 
 export type RunListItem = { id: Hex; label: string; people: number; createdAt: number };
 
-/** Runs found so far in this tab, so a refresh only reads new blocks. */
-const seen = { next: DEPLOY_BLOCK, runs: [] as RunListItem[] };
+export type Deposit = { key: string; amount: Hex };
 
-/** Reads runs from chain events. Swap this for the backend's run list once that endpoint exists. */
-async function readRuns(client: PublicClient): Promise<RunListItem[]> {
+/** Events found so far in this tab, so a refresh only reads new blocks. */
+const seen = { next: DEPLOY_BLOCK, runs: new Map<string, RunListItem>(), deposits: new Map<string, Deposit>() };
+const RECHECK = 40n; // a public RPC can report a block before its events, so read the newest ones again
+
+/** Reads payroll runs and deposits from chain events. Swap this for the backend's list once that endpoint exists. */
+async function readActivity(client: PublicClient) {
   const tip = await client.getBlockNumber();
-  const event = getAbiItem({ abi: payrollVaultAbi, name: "RunCreated" });
+  const events = [getAbiItem({ abi: payrollVaultAbi, name: "RunCreated" }), getAbiItem({ abi: payrollVaultAbi, name: "VaultFunded" })] as const;
   while (seen.next <= tip) {
     const starts: bigint[] = [];
     for (let from = seen.next; from <= tip && starts.length < PARALLEL; from += SPAN) starts.push(from);
     const pages = await Promise.all(
       starts.map((from) => {
         const to = from + SPAN - 1n;
-        return client.getLogs({ address: VAULT, event, strict: true, fromBlock: from, toBlock: to > tip ? tip : to });
+        return client.getLogs({ address: VAULT, events, strict: true, fromBlock: from, toBlock: to > tip ? tip : to });
       }),
     );
-    for (const { args } of pages.flat())
-      seen.runs.unshift({ id: args.runId, label: args.label, people: Number(args.payslipCount), createdAt: Number(args.timestamp) });
+    for (const log of pages.flat()) {
+      const key = `${log.transactionHash}-${log.logIndex}`;
+      if (log.eventName === "RunCreated")
+        seen.runs.set(key, { id: log.args.runId, label: log.args.label, people: Number(log.args.payslipCount), createdAt: Number(log.args.timestamp) });
+      else seen.deposits.set(key, { key, amount: log.args.amountHandle });
+    }
     const end = starts[starts.length - 1]! + SPAN;
     seen.next = end > tip ? tip + 1n : end;
   }
-  return [...seen.runs];
+  if (seen.next > DEPLOY_BLOCK + RECHECK) seen.next -= RECHECK;
+  return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()] };
+}
+
+function useActivity() {
+  const client = usePublicClient({ chainId: CHAIN_ID });
+  return useQuery({ queryKey: ["activity"], queryFn: () => readActivity(client as PublicClient), enabled: !!client });
 }
 
 export function useRuns() {
-  const client = usePublicClient({ chainId: CHAIN_ID });
-  return useQuery({ queryKey: ["runs"], queryFn: () => readRuns(client as PublicClient), enabled: !!client });
+  const activity = useActivity();
+  return { ...activity, data: activity.data?.runs };
 }
 
 export function useRun(id: Hex) {
@@ -141,3 +155,64 @@ export function useBudgetCapSet() {
   const cap = useReadContract({ ...vault, functionName: "getBudgetCap" });
   return { ...cap, isSet: cap.data === undefined ? undefined : BigInt(cap.data) !== 0n };
 }
+
+export const erc20Abi = parseAbi([
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address, address) view returns (uint256)",
+  "function approve(address, uint256) returns (bool)",
+  "function mint(address, uint256)",
+]);
+export const cusdcAbi = parseAbi([
+  "function confidentialBalanceOf(address) view returns (bytes32)",
+  "function wrap(address, uint256) returns (bytes32)",
+  "function confidentialTransferAndCall(address, bytes32, bytes, bytes) returns (bytes32)",
+]);
+
+/**
+ * What payroll can still spend. The contract lets nobody read its balance,
+ * so this adds up the deposits this wallet made and takes off every run that was paid.
+ */
+export function useFunds(account: Address | undefined, unlocked: boolean, need?: Hex) {
+  const activity = useActivity();
+  const runs = activity.data?.runs ?? [];
+  const deposits = activity.data?.deposits ?? [];
+  const details = useReadContracts({
+    allowFailure: false,
+    contracts: runs.map((run) => ({ ...vault, functionName: "getRun" as const, args: [run.id] as const })),
+    query: { enabled: runs.length > 0 },
+  });
+  const wallet = useReadContract({ address: CUSDC, abi: cusdcAbi, chainId: CHAIN_ID, functionName: "confidentialBalanceOf", args: account && [account], query: { enabled: !!account } });
+  const usdc = useReadContract({ address: USDC, abi: erc20Abi, chainId: CHAIN_ID, functionName: "balanceOf", args: account && [account], query: { enabled: !!account } });
+  const readable = useReadable(deposits.map((d) => d.amount), account);
+
+  const paid = (details.data ?? []).filter((run) => run.status === RUN.EXECUTED).map((run) => run.totalNet);
+  const walletHandle = wallet.data && BigInt(wallet.data) !== 0n ? wallet.data : undefined;
+  const inputs = [
+    ...readable.handles.map((encryptedValue) => ({ encryptedValue, contractAddress: CUSDC })),
+    ...(walletHandle ? [{ encryptedValue: walletHandle, contractAddress: CUSDC }] : []),
+    ...[...paid, ...(need ? [need] : [])].map((encryptedValue) => ({ encryptedValue, contractAddress: VAULT })),
+  ];
+  const sources = [activity, details, wallet, usdc, readable];
+  const loaded = !!account && !activity.isPending && !wallet.isPending && !usdc.isPending && !details.isLoading && !readable.isLoading && !sources.some((q) => q.error);
+  // A new balance can take the network a few seconds to serve.
+  const clear = useDecryptValues(inputs, { enabled: unlocked && loaded && inputs.length > 0, gcTime: 0, retry: 3, retryDelay: 3000 });
+  const read = (handle: Hex) => (unlocked && typeof clear.data?.[handle] === "bigint" ? (clear.data[handle] as bigint) : undefined);
+  const sum = (handles: Hex[]) => handles.reduce<bigint | undefined>((total, h) => (total === undefined ? undefined : addOrUndefined(total, read(h))), unlocked && loaded ? 0n : undefined);
+
+  const added = sum(readable.handles);
+  const spent = sum(paid);
+  const failed = [...sources, clear].find((q) => q.error);
+  return {
+    added,
+    spent,
+    left: added === undefined || spent === undefined ? undefined : added > spent ? added - spent : 0n,
+    needed: need && read(need),
+    inWallet: walletHandle ? read(walletHandle) : unlocked && loaded ? 0n : undefined,
+    usdc: usdc.data,
+    hiddenDeposits: loaded ? deposits.length - readable.handles.length : 0,
+    error: failed?.error ?? null,
+    refetch: () => void failed?.refetch(),
+  };
+}
+
+const addOrUndefined = (a: bigint, b: bigint | undefined) => (b === undefined ? undefined : a + b);

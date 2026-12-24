@@ -39,7 +39,7 @@ export function Runs() {
       <div className="mt-6">
         {runs.isPending ? <p className="text-muted" role="status">Reading payroll from BNB testnet</p>
           : runs.isError ? <ReadError error={runs.error} retry={runs.refetch} />
-          : runs.data.length === 0 ? <Empty title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty>
+          : !runs.data?.length ? <Empty title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty>
           : <RunList runs={runs.data} />}
       </div>
     </main>

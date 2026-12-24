@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
 import type { Address, Hex } from "viem";
-import { useConnection, useWriteContract } from "wagmi";
+import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { addressUrl, CHAIN_ID, VAULT } from "../lib/chain";
 import { parseWallet, shorten } from "../lib/payroll";
 import { useAuditors, useCompanyRole, type Auditor, type RunListItem } from "../lib/runs";
-import { useAction } from "../lib/tx";
+import { useAction, useSend } from "../lib/tx";
 import { Button, Problem, Sheet, Title, Wallet } from "../ui";
 import { Empty, ReadError, RunList } from "./Runs";
 
@@ -55,7 +55,7 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
   const [wallet, setWallet] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
   const [target, setTarget] = useState("");
-  const { mutateAsync: write } = useWriteContract();
+  const write = useSend();
   const { run: act, step, error, busy } = useAction();
 
   const setAuditor = (auditor: Address, approved: boolean) =>

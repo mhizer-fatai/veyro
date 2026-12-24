@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { BaseError, UserRejectedRequestError, type Hex } from "viem";
-import { usePublicClient, useConnection, useSwitchChain } from "wagmi";
+import { usePublicClient, useConnection, useSwitchChain, useWriteContract } from "wagmi";
 import { CHAIN_ID } from "./chain";
 
 export function explain(error: unknown): string {
@@ -10,10 +10,26 @@ export function explain(error: unknown): string {
     return error.shortMessage;
   }
   const text = error instanceof Error ? error.message : String(error);
-  return /reject|denied/i.test(text) ? "You cancelled this in your wallet. Nothing was sent." : text;
+  return /user (rejected|denied|cancel)|rejected the request|SigningRejected/i.test(text) ? "You cancelled this in your wallet. Nothing was sent." : text;
 }
 
 export type Step = (text: string) => void;
+/** Waits for an earlier transaction of the same action. */
+export type Confirm = (hash: Hex) => Promise<void>;
+
+/**
+ * Sends a contract call with room in the gas limit. Encrypted calls cost a different amount
+ * each time, and a wallet's own estimate can run out part way.
+ */
+export function useSend() {
+  const client = usePublicClient({ chainId: CHAIN_ID });
+  const { address } = useConnection();
+  const { mutateAsync } = useWriteContract();
+  return (async (call: Parameters<typeof mutateAsync>[0]) => {
+    const gas = await client!.estimateContractGas({ ...call, account: address } as Parameters<NonNullable<typeof client>["estimateContractGas"]>[0]);
+    return mutateAsync({ ...call, gas: (gas * 13n) / 10n } as typeof call);
+  }) as typeof mutateAsync;
+}
 
 /** Runs one on-chain action and reports success only after the receipt confirms it. */
 export function useAction() {
@@ -24,17 +40,20 @@ export function useAction() {
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (send: (step: Step) => Promise<Hex>): Promise<Hex | null> => {
+  const run = async (send: (step: Step, confirm: Confirm) => Promise<Hex>): Promise<Hex | null> => {
     setError(null);
     try {
       if (chainId !== CHAIN_ID) {
         setStep("Switch to BNB testnet in your wallet");
         await switchChain({ chainId: CHAIN_ID });
       }
-      const hash = await send(setStep);
-      setStep("Waiting for the network");
-      const receipt = await client!.waitForTransactionReceipt({ hash });
-      if (receipt.status !== "success") throw new Error("The network rejected this transaction. Nothing changed.");
+      const confirm: Confirm = async (hash) => {
+        setStep("Waiting for the network");
+        const receipt = await client!.waitForTransactionReceipt({ hash });
+        if (receipt.status !== "success") throw new Error("The network rejected this transaction. Nothing changed.");
+      };
+      const hash = await send(setStep, confirm);
+      await confirm(hash);
       await queries.invalidateQueries();
       return hash;
     } catch (e) {

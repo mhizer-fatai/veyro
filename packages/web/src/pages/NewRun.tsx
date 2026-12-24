@@ -2,12 +2,12 @@ import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import type { Address } from "viem";
-import { useConnection, useWriteContract } from "wagmi";
+import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
 import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, type Draft, type DraftErrors } from "../lib/payroll";
 import { useBudgetCapSet, useCompanyRole } from "../lib/runs";
-import { useAction } from "../lib/tx";
+import { useAction, useSend } from "../lib/tx";
 import { Amount, Button, Problem, Sheet, Title } from "../ui";
 import { useConnectWallet } from "../ui/Shell";
 
@@ -44,7 +44,7 @@ function BudgetCap({ address }: { address: Address }) {
   const [value, setValue] = useState("");
   const [invalid, setInvalid] = useState(false);
   const encrypt = useEncrypt();
-  const { mutateAsync: write } = useWriteContract();
+  const write = useSend();
   const { run, step, error, busy } = useAction();
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -76,7 +76,7 @@ function RunForm({ address }: { address: Address }) {
   const [rows, setRows] = useState<Draft[]>([empty()]);
   const [tried, setTried] = useState(false);
   const encrypt = useEncrypt();
-  const { mutateAsync: write } = useWriteContract();
+  const write = useSend();
   const { run, step, error, busy } = useAction();
   const { people, errors } = checkDraft(rows);
   const total = rows.reduce((sum, r) => sum + (parseAmount(r.gross) ?? 0n), 0n);

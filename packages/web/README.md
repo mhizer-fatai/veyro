@@ -17,17 +17,20 @@ npm --workspace @veyro/web run build
 | `/run/:id` | Public view, and a private view for the owner, approved auditors and each paid person. The owner also runs the budget check, pays or cancels here |
 | `/payslips` | Runs that paid the connected wallet |
 | `/auditors` | The owner approves auditors and shares runs. An auditor sees the runs shared with them. Anyone sees who is approved |
+| `/funds` | The owner gets test USDC, converts it to cUSDC (public) and sends it to payroll (encrypted). Opened from Account |
 | `/account` | Connect or disconnect, wallet access, network and contract |
 | `/new` | Sets the first budget cap, then creates a run with pay encrypted in the browser |
 
 - Addresses come from `packages/contracts/deployments/97.json`, ABIs from `packages/contracts/abis`.
 - One signature unlocks amounts. The app clears the keys after 15 minutes, on wallet change, and when the tab closes. They are kept in memory only.
+- The contract lets nobody read its balance. `useFunds` adds up the owner's deposits and takes off paid runs. The owner cannot pay a run until this shows enough, because the token sends zero without an error when payroll is short.
+- There is no withdraw function. Money sent to payroll only leaves as pay.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
 Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and desktop. Only add a tab when its page works. `Sheet` is the only card: one per screen, never nested.
 
 ## Not built yet
 
-Treasury funding, sharing a payslip, vendor bills, people directory, sign-in with the backend.
+Sharing a payslip, vendor bills, people directory, sign-in with the backend.
 
 The run list reads events straight from the RPC, 9,999 blocks at a time. It gets slower as the chain grows. Replace `readRuns` in `src/lib/runs.ts` with the backend's run list when that endpoint exists.

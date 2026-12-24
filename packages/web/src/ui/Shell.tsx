@@ -32,7 +32,7 @@ const tabs = [
 
 function Dock() {
   const { pathname } = useLocation();
-  const active = Math.max(0, tabs.findIndex((tab) => tab.to === pathname)); // a run belongs to Payroll
+  const active = Math.max(0, tabs.findIndex((tab) => tab.to === (pathname === "/funds" ? "/account" : pathname))); // a run belongs to Payroll
   return (
     <nav className="dock" aria-label="Main">
       <ul>
@@ -52,7 +52,9 @@ function Dock() {
 
 export function Shell() {
   const { pathname } = useLocation();
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  useEffect(() => {
+    window.scrollTo(0, 0); // keep the braces: newer browsers return a promise here, which React would call as cleanup
+  }, [pathname]);
   return (
     <>
       <div className="mx-auto min-h-dvh max-w-3xl px-5 pt-[env(safe-area-inset-top,0px)] pb-[calc(8rem+env(safe-area-inset-bottom,0px))]">
