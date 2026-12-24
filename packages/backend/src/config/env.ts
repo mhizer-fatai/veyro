@@ -1,41 +1,71 @@
 import "dotenv/config";
 import { z } from "zod";
 
+/** Coerces "true"/"false" env strings properly (z.coerce.boolean() treats "false" as true). */
+const boolFromEnv = z
+  .preprocess((value) => {
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string") return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
+    return value;
+  }, z.boolean())
+  .default(false);
+
+const weiString = z.string().regex(/^\d+$/, "must be an unsigned integer string (wei)");
+
 /**
  * Validated environment configuration for the Veyro backend.
  */
-const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(4000),
-  HOST: z.string().default("0.0.0.0"),
-  CORS_ORIGIN: z.string().default("*"),
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    PORT: z.coerce.number().int().positive().default(4000),
+    HOST: z.string().default("0.0.0.0"),
+    CORS_ORIGIN: z.string().default("*"),
 
-  // Zero-plaintext PostgreSQL (Neon)
-  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+    // Zero-plaintext PostgreSQL (Neon)
+    DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
 
-  // Auth
-  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
-  JWT_TTL_SECONDS: z.coerce.number().int().positive().default(28_800),
-  SIWE_DOMAIN: z.string().default("localhost:5173"),
-  SIWE_URI: z.string().default("http://localhost:5173"),
-  SIWE_NONCE_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+    // Auth
+    JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+    JWT_TTL_SECONDS: z.coerce.number().int().positive().default(28_800),
+    SIWE_DOMAIN: z.string().default("localhost:5173"),
+    SIWE_URI: z.string().default("http://localhost:5173"),
+    SIWE_NONCE_TTL_SECONDS: z.coerce.number().int().positive().default(300),
 
-  // Chain
-  CHAIN_ID: z.coerce.number().int().positive().default(97),
-  BSC_TESTNET_RPC_URL: z.string().url().default("https://data-seed-prebsc-1-s1.bnbchain.org:8545"),
+    // Chain
+    CHAIN_ID: z.coerce.number().int().positive().default(97),
+    BSC_TESTNET_RPC_URL: z.string().url().default("https://data-seed-prebsc-2-s1.bnbchain.org:8545"),
 
-  // On-chain addresses (optional until deployed)
-  PAYROLL_VAULT_ADDRESS: z.string().optional().default(""),
-  INVOICE_PAY_ADDRESS: z.string().optional().default(""),
-  COMPLIANCE_ACL_ADDRESS: z.string().optional().default(""),
-  CONFIDENTIAL_TOKEN_ADDRESS: z.string().optional().default("0xbD875FBC6048461f703691793049Da082CeF9e78"),
-  WRAPPER_REGISTRY_ADDRESS: z.string().optional().default("0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43"),
+    // On-chain addresses
+    PAYROLL_VAULT_ADDRESS: z.string().optional().default(""),
+    INVOICE_PAY_ADDRESS: z.string().optional().default(""),
+    COMPLIANCE_ACL_ADDRESS: z.string().optional().default(""),
+    CONFIDENTIAL_TOKEN_ADDRESS: z.string().optional().default("0xbD875FBC6048461f703691793049Da082CeF9e78"),
+    WRAPPER_REGISTRY_ADDRESS: z.string().optional().default("0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43"),
+    UNDERLYING_TOKEN_ADDRESS: z.string().optional().default("0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"),
 
-  // Indexer
-  INDEXER_ENABLED: z.coerce.boolean().default(false),
-  INDEXER_POLL_MS: z.coerce.number().int().positive().default(4000),
-  INDEXER_START_BLOCK: z.coerce.number().int().nonnegative().default(0),
-});
+    // Gas Station relayer (testnet tBNB only — never holds user funds)
+    RELAYER_ENABLED: boolFromEnv,
+    RELAYER_PRIVATE_KEY: z.string().optional().default(""),
+    RELAYER_DRIP_WEI: weiString.default("20000000000000000"), // 0.02 tBNB
+    RELAYER_MIN_BALANCE_WEI: weiString.default("5000000000000000"), // 0.005 tBNB
+    RELAYER_DAILY_BUDGET_WEI: weiString.default("200000000000000000"), // 0.2 tBNB
+    RELAYER_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(86_400),
+
+    // Indexer
+    INDEXER_ENABLED: boolFromEnv,
+    INDEXER_POLL_MS: z.coerce.number().int().positive().default(4000),
+    INDEXER_START_BLOCK: z.coerce.number().int().nonnegative().default(0),
+  })
+  .superRefine((value, ctx) => {
+    if (value.RELAYER_ENABLED && !/^0x[0-9a-fA-F]{64}$/.test(value.RELAYER_PRIVATE_KEY)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["RELAYER_PRIVATE_KEY"],
+        message: "RELAYER_PRIVATE_KEY must be a 32-byte hex private key when RELAYER_ENABLED=true",
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 
