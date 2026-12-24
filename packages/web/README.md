@@ -16,6 +16,7 @@ npm --workspace @veyro/web run build
 | `/` | Lists payroll runs from chain events |
 | `/run/:id` | Public view, and a private view for the owner, approved auditors and each paid person. The owner also runs the budget check, pays or cancels here |
 | `/payslips` | Runs that paid the connected wallet |
+| `/auditors` | The owner approves auditors and shares runs. An auditor sees the runs shared with them. Anyone sees who is approved |
 | `/account` | Connect or disconnect, wallet access, network and contract |
 | `/new` | Sets the first budget cap, then creates a run with pay encrypted in the browser |
 
@@ -27,6 +28,6 @@ Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and 
 
 ## Not built yet
 
-Treasury funding, granting auditor access, sharing a payslip, vendor bills, people directory, sign-in with the backend.
+Treasury funding, sharing a payslip, vendor bills, people directory, sign-in with the backend.
 
 The run list reads events straight from the RPC, 9,999 blocks at a time. It gets slower as the chain grows. Replace `readRuns` in `src/lib/runs.ts` with the backend's run list when that endpoint exists.

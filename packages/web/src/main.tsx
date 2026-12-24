@@ -8,6 +8,7 @@ import "./index.css";
 import { wagmiConfig, zamaConfig } from "./lib/chain";
 import { SessionProvider } from "./lib/session";
 import { Account } from "./pages/Account";
+import { Auditors } from "./pages/Auditors";
 import { NewRun } from "./pages/NewRun";
 import { Payslips } from "./pages/Payslips";
 import { Run } from "./pages/Run";
@@ -29,6 +30,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="run/:id" element={<Run />} />
                   <Route path="new" element={<NewRun />} />
                   <Route path="payslips" element={<Payslips />} />
+                  <Route path="auditors" element={<Auditors />} />
                   <Route path="account" element={<Account />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>

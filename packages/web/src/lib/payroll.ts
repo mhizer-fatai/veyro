@@ -33,6 +33,12 @@ export function parseRate(input: string): number | null {
   return bps <= 10_000 ? bps : null;
 }
 
+/** Accepts a full address. Mixed case must match its checksum, so a typo is caught before money moves. */
+export function parseWallet(input: string): Address | null {
+  const text = input.trim();
+  return isAddress(text) ? getAddress(text) : null;
+}
+
 export const taxOf = (gross: bigint, bps: number) => (gross * BigInt(bps)) / BPS;
 
 export function checkDraft(rows: Draft[]): { people: Person[]; errors: DraftErrors[] } {
@@ -40,15 +46,15 @@ export function checkDraft(rows: Draft[]): { people: Person[]; errors: DraftErro
   const people: Person[] = [];
   const errors = rows.map((row) => {
     const error: DraftErrors = {};
-    const wallet = row.wallet.trim();
+    const wallet = parseWallet(row.wallet);
     const gross = parseAmount(row.gross);
     const taxBps = parseRate(row.rate);
-    if (!isAddress(wallet, { strict: false })) error.wallet = "Enter a full wallet address";
-    else if (seen.has(wallet.toLowerCase())) error.wallet = "This wallet is already in the run";
-    else seen.add(wallet.toLowerCase());
+    if (!wallet) error.wallet = row.wallet.trim().length === 42 ? "Check this address for a typo" : "Enter a full wallet address";
+    else if (seen.has(wallet)) error.wallet = "This wallet is already in the run";
+    else seen.add(wallet);
     if (gross === null) error.gross = "Enter an amount, like 1200.50";
     if (taxBps === null) error.rate = "Enter 0 to 100";
-    if (gross !== null && taxBps !== null && !error.wallet) people.push({ wallet: getAddress(wallet), gross, taxBps });
+    if (gross !== null && taxBps !== null && wallet && !error.wallet) people.push({ wallet, gross, taxBps });
     return error;
   });
   return { people, errors };

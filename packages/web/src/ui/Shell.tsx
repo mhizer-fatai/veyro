@@ -26,6 +26,7 @@ const tabs = [
   { to: "/", name: "Payroll", icon: <path d="M4 6.5h16M4 12h16M4 17.5h10" /> },
   { to: "/new", name: "New", icon: <path d="M12 5v14M5 12h14" /> },
   { to: "/payslips", name: "Payslips", icon: <path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2zM9.5 8.5h5M9.5 12.5h5" /> },
+  { to: "/auditors", name: "Auditors", icon: <><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></> },
   { to: "/account", name: "Account", icon: <><circle cx="12" cy="8.5" r="4" /><path d="M4.5 20c.9-3.6 3.8-5.5 7.5-5.5s6.6 1.9 7.5 5.5" /></> },
 ];
 

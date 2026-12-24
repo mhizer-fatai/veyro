@@ -47,7 +47,9 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
   const [view, setView] = useState<"public" | "private">(params.get("view") === "private" ? "private" : "public");
 
   // Only offer amounts to the company, its auditors and the person on the payslip.
-  const seesAll = role.isOwner || role.isAuditor;
+  // A removed auditor keeps the runs already shared, so the chain decides, not the auditor list.
+  const shared = useReadable([run.totalNet], address);
+  const seesAll = role.isOwner || role.isAuditor || shared.handles.length > 0;
   const mine = slips.filter((s) => seesAll || s.employee.toLowerCase() === address?.toLowerCase());
   const handles = [...mine.flatMap((s) => [s.gross, s.tax, s.net]), ...(seesAll ? [run.totalGross, run.totalTax, run.totalNet] : [])];
   const readable = useReadable(handles, address);
@@ -65,7 +67,7 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
   const opened = rows.flatMap(({ gross, tax, net, taxBps }) => (gross !== undefined && tax !== undefined && net !== undefined ? [{ gross, tax, net, taxBps }] : []));
   const correct = checkMath(opened);
   const math = opened.length === 0 ? "Hidden" : correct === opened.length ? `Yes, ${opened.length === 1 ? "1 payslip" : `all ${opened.length} payslips`}` : `No, ${opened.length - correct} do not match`;
-  const viewName = role.isOwner ? "Company view" : role.isAuditor ? "Auditor view" : mine.length > 0 ? "My payslip" : "Private view";
+  const viewName = role.isOwner ? "Company view" : role.isAuditor || shared.handles.length > 0 ? "Auditor view" : mine.length > 0 ? "My payslip" : "Private view";
 
   return (
     <main className="pt-4 sm:pt-8">
@@ -85,7 +87,7 @@ function RunView({ id, run, slips }: { id: Hex; run: RunData; slips: readonly Sl
           <p>What anyone can see on the blockchain. Amounts stay encrypted.</p>
         ) : !address ? (
           <div className="flex flex-wrap items-center gap-4">{wallet.hasWallet ? <><Button onClick={wallet.connect} disabled={wallet.isPending}>Connect wallet</Button><p>Connect the wallet the company paid or approved.</p></> : <p>Open this page in a browser with a crypto wallet to read amounts.</p>}</div>
-        ) : role.isLoading || (handles.length > 0 && readable.isLoading) ? (
+        ) : role.isLoading || shared.isLoading || (handles.length > 0 && readable.isLoading) ? (
           <p role="status">Checking what this wallet can read</p>
         ) : readable.error ? (
           <Problem>Could not check access. {explain(readable.error)}</Problem>

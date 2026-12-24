@@ -31,6 +31,7 @@
 
 /* The one glass surface in the app. It stays small and centered, so blur is cheap on phones. */
 .dock {
+  --tab: min(3.75rem, (100vw - 2.5rem) / 5); /* five tabs still fit a 320px phone */
   position: fixed;
   z-index: 10;
   left: 50%;
@@ -47,11 +48,11 @@
     0 0 0 1px rgb(23 19 15 / 0.07),
     0 12px 32px -8px rgb(23 19 15 / 0.22);
 }
-.dock ul { position: relative; display: grid; grid-template-columns: repeat(4, 4.5rem); }
+.dock ul { position: relative; display: grid; grid-template-columns: repeat(5, var(--tab)); }
 .dock-lens {
   position: absolute;
   inset: 0 auto 0 0;
-  width: 4.5rem;
+  width: var(--tab);
   border-radius: 1.4375rem;
   background: rgb(255 255 255 / 0.9);
   box-shadow: 0 0 0 1px rgb(23 19 15 / 0.05), 0 2px 8px -2px rgb(23 19 15 / 0.16);

@@ -38,7 +38,7 @@ export function Status({ children }: { children: ReactNode }) {
 }
 
 export function Wallet({ address }: { address: string }) {
-  return <a className="num underline-offset-4 hover:underline" href={addressUrl(address)} target="_blank" rel="noreferrer" title={address}>{shorten(address)}</a>;
+  return <a className="num whitespace-nowrap underline-offset-4 hover:underline" href={addressUrl(address)} target="_blank" rel="noreferrer" title={address}>{shorten(address)}</a>;
 }
 
 export function Problem({ children }: { children: ReactNode }) {

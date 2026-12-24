@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetAnswer, checkDraft, checkMath, formatAmount, newRunId, parseAmount, parseRate, RUN, runStatus, taxOf } from "../src/lib/payroll";
+import { budgetAnswer, checkDraft, checkMath, formatAmount, newRunId, parseAmount, parseRate, parseWallet, RUN, runStatus, taxOf } from "../src/lib/payroll";
 
 const A = "0x1111111111111111111111111111111111111111";
 const base = { status: RUN.CREATED as number, budgetCheckRequested: false, budgetCertified: false, budgetPassed: false };
@@ -30,6 +30,23 @@ describe("draft", () => {
     expect(people).toHaveLength(1);
     expect(errors[1]?.wallet).toMatch(/already/);
     expect(errors[2]?.wallet).toMatch(/full wallet/);
+  });
+});
+
+describe("wallets", () => {
+  const good = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+  it("accepts a checksummed or lowercase address", () => {
+    expect(parseWallet(` ${good} `)).toBe(good);
+    expect(parseWallet(good.toLowerCase())).toBe(good);
+  });
+  it("catches a typo in a checksummed address", () => {
+    const typo = good.replace("5aAeb", "5aAec");
+    expect(parseWallet(typo)).toBeNull();
+    expect(checkDraft([{ wallet: typo, gross: "10", rate: "5" }]).errors[0]?.wallet).toMatch(/typo/);
+  });
+  it("treats two spellings of one wallet as the same person", () => {
+    const rows = [good, good.toLowerCase()].map((wallet) => ({ wallet, gross: "10", rate: "5" }));
+    expect(checkDraft(rows).errors[1]?.wallet).toMatch(/already/);
   });
 });
 

@@ -95,6 +95,48 @@ export function useReadable(handles: Hex[], account?: Address) {
   return { ...query, handles: handles.filter((_, i) => query.data?.[i]) };
 }
 
+export type Auditor = { address: Address; approved: boolean; canRead: Set<Hex> };
+
+/** Every auditor the company approved, with the runs each one can read according to the chain. */
+export function useAuditors() {
+  const runs = useRuns();
+  const ids = (runs.data ?? []).map((run) => run.id);
+  const registry = { address: COMPLIANCE, abi: complianceAbi, chainId: CHAIN_ID } as const;
+  const list = useReadContract({ ...registry, functionName: "getAuditors", args: [VAULT] });
+  const wallets = [...new Set(list.data)]; // the contract repeats a wallet that was removed and added back
+  const approved = useReadContracts({
+    allowFailure: false,
+    contracts: wallets.map((wallet) => ({ ...registry, functionName: "isAuditor" as const, args: [VAULT, wallet] as const })),
+    query: { enabled: wallets.length > 0 },
+  });
+  const details = useReadContracts({
+    allowFailure: false,
+    contracts: ids.map((id) => ({ ...vault, functionName: "getRun" as const, args: [id] as const })),
+    query: { enabled: wallets.length > 0 && ids.length > 0 },
+  });
+  const pairs = wallets.flatMap((wallet) => (details.data ?? []).map((run) => ({ wallet, run })));
+  const access = useReadContracts({
+    allowFailure: false,
+    contracts: pairs.map(({ wallet, run }) => ({ address: FHE_ACL, abi: aclAbi, chainId: CHAIN_ID, functionName: "persistAllowed" as const, args: [run.totalNet, wallet] as const })),
+    query: { enabled: pairs.length > 0 },
+  });
+  const auditors: Auditor[] = wallets
+    .map((address, i) => ({
+      address,
+      approved: !!approved.data?.[i],
+      canRead: new Set(pairs.flatMap(({ wallet, run }, n) => (wallet === address && access.data?.[n] ? [run.id] : []))),
+    }))
+    .filter((auditor) => auditor.approved || auditor.canRead.size > 0);
+  const failed = [runs, list, approved, details, access].find((query) => query.error);
+  return {
+    auditors,
+    runs: runs.data ?? [],
+    isLoading: runs.isPending || list.isPending || approved.isLoading || details.isLoading || access.isLoading,
+    error: failed?.error ?? null,
+    refetch: () => void failed?.refetch(),
+  };
+}
+
 export function useBudgetCapSet() {
   const cap = useReadContract({ ...vault, functionName: "getBudgetCap" });
   return { ...cap, isSet: cap.data === undefined ? undefined : BigInt(cap.data) !== 0n };
