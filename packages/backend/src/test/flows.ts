@@ -220,3 +220,37 @@ export async function runExecutedPayroll(
     approvalId,
   };
 }
+
+/**
+ * Drives a fresh invoice (created by `fx.ops` unless overridden) through
+ * submit → approve and returns the invoice, approval id and decision payload.
+ */
+export async function approvedInvoice(
+  h: Harness,
+  fx: OrgFixture,
+  overrides: Record<string, unknown> = {},
+  maker: SignedIn = fx.ops,
+) {
+  const orgId = fx.org.id;
+  const createRes = await h.post(`/api/v1/orgs/${orgId}/invoices`, maker.token, invoiceBody(h, fx, overrides));
+  if (createRes.status !== 201) {
+    throw new Error(`approvedInvoice: create failed (${createRes.status}): ${JSON.stringify(createRes.body)}`);
+  }
+  const invoice = createRes.body.invoice;
+
+  const submitRes = await h.post(`/api/v1/orgs/${orgId}/invoices/${invoice.id}/submit`, maker.token);
+  if (submitRes.status !== 200) {
+    throw new Error(`approvedInvoice: submit failed (${submitRes.status}): ${JSON.stringify(submitRes.body)}`);
+  }
+  const approvalId = submitRes.body.approval.id;
+
+  const decided = await h.post(`/api/v1/orgs/${orgId}/approvals/${approvalId}/decision`, fx.approver.token, {
+    decision: "APPROVE",
+    note: "Invoice verified",
+  });
+  if (decided.status !== 200) {
+    throw new Error(`approvedInvoice: approve failed (${decided.status}): ${JSON.stringify(decided.body)}`);
+  }
+
+  return { invoice, approvalId, decided: decided.body };
+}
