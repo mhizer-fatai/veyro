@@ -40,8 +40,14 @@
 :root { --under-dock: max(1rem, env(safe-area-inset-bottom, 0px) - 0.5rem); }
 .page {
   --side: 1.25rem;
-  padding: max(0.5rem, env(safe-area-inset-top, 0px)) max(var(--side), env(safe-area-inset-right, 0px)) calc(7rem + var(--under-dock)) max(var(--side), env(safe-area-inset-left, 0px));
+  --top: max(0.5rem, env(safe-area-inset-top, 0px));
+  --end: max(var(--side), env(safe-area-inset-right, 0px));
+  position: relative;
+  padding: var(--top) var(--end) calc(7rem + var(--under-dock)) max(var(--side), env(safe-area-inset-left, 0px));
 }
+/* Veyro stands on the right, level with the title or the way back on the left. */
+.home { position: absolute; z-index: 1; top: calc(var(--top) + 0.55rem); right: calc(var(--end) - 0.125rem); padding: 0.5rem 0 0.5rem 1rem; }
+@media (min-width: 40rem) { .home { top: calc(var(--top) + 2.5rem); } }
 @media (min-width: 40rem) { .page { --side: 2rem; } }
 @media (max-width: 63.99rem) { .page { max-width: 40rem; } } /* a tablet gets the same single column, not a stretched one */
 /* What scrolls fades out under the time and battery, and behind the home bar, instead of running through them. */
@@ -83,49 +89,45 @@
 @media (pointer: coarse) { body:has(input:focus) .dock { display: none; } }
 
 /* The next step stays in reach on a phone, above the bar. On desktop, and on a phone held sideways, it sits under the statement. */
-.next-step { position: fixed; z-index: 9; inset: auto 0 0; padding: 0.625rem max(var(--side), env(safe-area-inset-right, 0px), 50% - 18rem) calc(4.75rem + var(--under-dock)) max(var(--side), env(safe-area-inset-left, 0px), 50% - 18rem); background: #fff; border-top: 1px solid var(--color-line); }
+.next-step { position: fixed; z-index: 9; inset: auto 0 0; padding: 0.625rem max(var(--end), 50% - 18rem) calc(4.75rem + var(--under-dock)) max(var(--side), env(safe-area-inset-left, 0px), 50% - 18rem); background: #fff; border-top: 1px solid var(--color-line); }
 .page:has(.next-step) { padding-bottom: calc(10rem + var(--under-dock)); }
 @media (min-width: 64rem), (max-height: 30rem) {
   .next-step { position: static; padding: 0; border: 0; }
   .page:has(.next-step) { padding-bottom: calc(7rem + var(--under-dock)); }
 }
 
-/* The one orange card on a screen, shaped like a bank card. Every corner holds something: the name and the main figure on top, its facts and a picture below. */
+/* The one orange card on a screen. It has the same size on every screen, so one card can turn into another. art.tsx prints a picture over all of it.
+   The words keep to the left, the picture's subject to the right. */
 .hero { position: relative; isolation: isolate; overflow: hidden; container-type: inline-size; border-radius: 1.75rem; background: var(--color-brand); color: #fff; }
 .hero :focus-visible { outline-color: #fff; }
-.hero-body { display: grid; grid-template-rows: auto 1fr auto; min-height: min(64.5cqw, 15rem); padding: 1.125rem 1.25rem 1.25rem; }
-.hero-figure { font: 600 min(2.75rem, 13.8cqw, (100cqw - 2.5rem) / (var(--length) * 0.49 + 0.01)) / 1 var(--font-display); letter-spacing: -0.04em; }
+.hero-body { display: grid; grid-template-rows: auto 1fr auto; min-height: 15.1875rem; padding: 1.125rem 1.25rem 1.25rem; }
+.hero-figure { font: 600 min(2.5rem, 11.4cqw, 52cqw / (var(--length) * 0.49 + 0.01)) / 1 var(--font-display); letter-spacing: -0.04em; }
 .hero-foot { width: 50%; }
-.hero-art { position: absolute; z-index: -1; right: 0; bottom: 0; width: min(48cqw, 11.5rem); aspect-ratio: 5 / 4; pointer-events: none; }
-.hero-still { position: absolute; inset: 0; width: 100%; border-end-end-radius: 1.75rem; }
-.hero-still:not([data-now]) { visibility: hidden; }
 @container (min-width: 28rem) { /* a tablet: the same card, larger */
   .hero-body { min-height: 18rem; padding: 1.5rem 1.75rem 1.75rem; }
-  .hero-figure { font-size: min(3.25rem, (100cqw - 3.5rem) / (var(--length) * 0.49 + 0.01)); }
-  .hero-art { width: 15rem; }
+  .hero-figure { font-size: min(3.25rem, 52cqw / (var(--length) * 0.49 + 0.01)); }
 }
+/* The newest payroll. Its name ends before the picture starts. */
+.latest-title { max-width: 60cqw; font-size: min(1.5rem, 6.8cqw); }
+@media (min-width: 64rem) {
+  .latest .hero-body { aspect-ratio: 3.2; min-height: 0; padding: 2rem 2.25rem 2.25rem; }
+  .latest-title { max-width: 34cqw; font-size: min(2.5rem, 3.7cqw); }
+}
+.art { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
-/* A film shows more than the picture does, so parts have room to fly in. art.tsx steps its sheet of frames, five by five, or four by four for a lid. */
-.fly { position: absolute; inset: 0; }
-.film { position: absolute; inset: -20%; overflow: hidden; }
-.film img { width: 500%; max-width: none; }
-.lid img { width: 400%; }
-.hero-art:not([data-lid]) > .lid, .hero-art[data-lid] > .hero-still, .hero-art:not([data-phase="still"]) > :is(.hero-still, .lid) { visibility: hidden; }
+/* A small copy of the card, for a list. It grows into the card of the page it opens. Its lines are as close as the lines in art.tsx. */
+.date-card { display: grid; place-items: center; flex: none; width: 4rem; height: 2.75rem; border-radius: 0.75rem; background: var(--color-brand) url("./ui/tint.svg"); color: #fff; font: 600 0.9375rem/1 var(--font-display); letter-spacing: -0.02em; }
 
-/* Crash zoom: the picture falls out of the lens into its corner. It comes in from the corner's side, clear of the text. */
-.fall { animation: fall var(--time) var(--wait) cubic-bezier(0.16, 1, 0.3, 1) both; }
-@keyframes fall { from { opacity: 0; translate: 3rem 3rem; scale: 3.4; filter: blur(8px); } 10% { opacity: 1; } 45% { filter: none; } to { translate: 0 0; scale: 1; } }
+/* A screen with nothing in it yet is a poster: the picture on paper, the words above it or, on a wide screen, beside it. It ends just above the bar. */
+main:has(> .blank) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--top) - 7rem - var(--under-dock)); }
+.blank { position: relative; isolation: isolate; overflow: hidden; flex: 1; min-height: 24rem; max-height: 38rem; padding-block: 1.5rem; }
+@media (min-width: 64rem) { .blank { padding: 2rem; } }
 
-/* And out again with a payment: over the card and past the lens. It uncovers the news on its way. The next one falls in behind the text. */
-.hero-art[data-phase="news"] { animation: over 620ms; }
-@keyframes over { from, to { z-index: 1; } }
-.fly { animation: fly 620ms both; }
-@keyframes fly { 0%, 48% { opacity: 1; translate: 0 0; scale: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.55); } 90% { opacity: 1; } to { opacity: 0; translate: -62cqw -30rem; scale: 4; } }
+/* News takes the card over: the words make way, and come back with the next picture. */
 .hero-news { position: absolute; inset: 0; display: grid; place-content: center; font: 600 2.5rem/1 var(--font-display); letter-spacing: -0.04em; text-align: center; animation: news 1200ms 430ms both; }
 @keyframes news { from { opacity: 0; scale: 0.9; animation-timing-function: var(--ease-out); } 25%, 82% { opacity: 1; scale: 1; } to { opacity: 0; scale: 1; } }
 [data-news] .hero-body { animation: aside 2000ms both; }
 @keyframes aside { 0% { opacity: 1; scale: 1; animation-timing-function: var(--ease-in-out); } 13% { opacity: 0; scale: 1.06; } 14%, 80% { opacity: 0; scale: 1; animation-timing-function: var(--ease-out); } to { opacity: 1; } }
-
 @media (prefers-reduced-motion: reduce) {
   .hero-news { animation-name: news-calm; }
   [data-news] .hero-body { animation-name: aside-calm; }
@@ -133,21 +135,12 @@
 @keyframes news-calm { 0%, 100% { opacity: 0; } 25%, 82% { opacity: 1; } }
 @keyframes aside-calm { 0%, 100% { opacity: 1; } 14%, 80% { opacity: 0; } }
 
-/* The payslip on an empty screen: a blank page, then five strokes that fall from the lens onto the paper. */
-.slip-art { position: relative; display: block; width: 15rem; margin-bottom: -2.5rem; justify-self: center; }
-.slip-art img { width: 100%; }
-.slip-art[data-phase="wait"] { visibility: hidden; }
-.slip-art[data-phase="play"] { animation: slip-in 420ms var(--ease-out) both, slip-hit 140ms 480ms ease-out 5; }
-.slip-art i { position: absolute; inset: 48.805% 0 auto; aspect-ratio: 640 / 181; background: url("/payslip-strokes.webp") 0 0 / 100% 500%; transform-origin: 50% 4.7%; animation: slip-fall 260ms calc(220ms + var(--n) * 140ms) cubic-bezier(0.55, 0.055, 0.675, 0.19) both; }
-.slip-art i:nth-of-type(1) { --n: 0; }
-.slip-art i:nth-of-type(2) { --n: 1; background-position-y: 25%; }
-.slip-art i:nth-of-type(3) { --n: 2; background-position-y: 50%; }
-.slip-art i:nth-of-type(4) { --n: 3; background-position-y: 75%; }
-.slip-art i:nth-of-type(5) { --n: 4; background-position-y: 100%; }
-@keyframes slip-in { from { opacity: 0; transform: translateY(1.5rem) scale(0.96); } }
-@keyframes slip-fall { from { opacity: 0; transform: scale(2.4); } 35% { opacity: 1; } }
-@keyframes slip-hit { 30% { translate: 0 3px; rotate: 0.35deg; } }
-@media (min-width: 40rem) { .slip-art { width: 100%; margin: 0; } }
+/* Steps of a payroll, one stroke each. Solid is done. */
+.strokes, .alert { flex: none; color: var(--color-brand); }
+.strokes { height: 0.8em; }
+.strokes path { fill: none; stroke: currentColor; stroke-width: 1.2; }
+.strokes [data-done] { fill: currentColor; }
+.hero :is(.strokes, .alert) { color: inherit; }
 
 /* A locked amount: the logo's broken stroke, always six blocks so the length says nothing. */
 .lock { display: inline-flex; gap: 0.2em; padding-inline: 0.18em; vertical-align: -0.06em; }
@@ -191,10 +184,10 @@
 :root[data-move="match"]::view-transition-old(root) { animation: leave 140ms ease both; }
 :root[data-move="match"]::view-transition-new(root) { animation: enter 260ms 140ms var(--ease-out) both; }
 ::view-transition-image-pair(block) { overflow: clip; background: var(--color-brand); animation: corner 420ms var(--ease-drawer) both; }
-::view-transition-old(block) { mix-blend-mode: normal; animation: leave 110ms ease both; }
-::view-transition-new(block) { mix-blend-mode: normal; animation: enter 220ms 70ms ease both; }
-::view-transition-old(mark) { animation: leave 120ms ease both; }
-::view-transition-new(mark) { animation: enter 200ms 60ms var(--ease-out) both; }
+/* A wide card and a narrow one share their right side, where the picture's subject stands. */
+::view-transition-old(block), ::view-transition-new(block) { height: 100%; object-fit: cover; object-position: right; }
+::view-transition-old(block) { mix-blend-mode: normal; animation: none; } /* stays solid under the new card, so the picture never drops out */
+::view-transition-new(block) { mix-blend-mode: normal; animation: enter 220ms ease both; }
 ::view-transition-group(title), ::view-transition-group(net) { z-index: 1; }
 @keyframes corner { from { border-radius: var(--corner-from); } to { border-radius: var(--corner-to); } }
 @keyframes leave { to { opacity: 0; } }

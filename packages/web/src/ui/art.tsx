@@ -1,121 +1,169 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
+import { print, type Inks, type Plate, type View } from "./engrave";
+import { BACK, ease, LENGTH } from "./morph";
 import { calm } from "./motion";
-import { BACK, LENGTH } from "./morph";
 
-const SLIP = ["/payslip-blank.webp", "/payslip-strokes.webp"];
-const WAIT = 900; // ms. If the pictures take longer than this, the finished one shows instead.
-
-/** What a screen is for, as a picture in its card. */
-export const pictures = ["payday", "envelope", "calculator", "wallet", "cashbox"] as const;
+/** What a screen is about, from real paydays of the 1940s. Sources are in the README. */
+export const pictures = ["queue", "slip", "queue-wide", "slip-wide", "typewriter", "badge", "vault", "ledger"] as const;
 export type ArtName = (typeof pictures)[number];
-/** These open when the amounts unlock. */
-const lids: readonly ArtName[] = ["envelope", "cashbox"];
-const PAYMENT = ["envelope-sent", "envelope-back", "envelope-in"];
-/** Every file the cards use. The films come from the same 3D scenes as the pictures, and end exactly on them. */
-export const files = [...pictures.flatMap((name) => (lids.includes(name) ? [name, `${name}-open`, `${name}-in`, `${name}-opens`] : [name, `${name}-in`])), ...PAYMENT.slice(0, 2)];
-const src = (file: string) => `/art/${file}.webp`;
 
-const kept = new Map<string, HTMLImageElement>(); // decoded pictures stay ready while the app is open
-function load(url: string) {
-  const img = kept.get(url) ?? new Image();
-  if (!kept.has(url)) img.src = url;
-  kept.set(url, img);
-  return img.decode().catch((error) => { kept.delete(url); throw error; });
+const onOrange: Inks = { dark: "#6b2304", light: "#ffd2b0", tint: 0.17 };
+const onPaper: Inks = { dark: "#c2470a", light: "#ffffff", tint: 0.07 };
+const details: Partial<Record<ArtName, Partial<Plate>>> = { vault: { wheel: { x: 365.3, y: 160, r: 114, hub: 57.5, arm: -0.131, half: 9, bar: { from: 348, to: 376, row: 61 } } }, ledger: { spare: 90 } };
+const WAIT = 900; // ms. A picture that takes longer than this fades in instead of zooming in
+const SWING = 230; // ms. By then a whip pan has the new page in place
+
+const plates = new Map<ArtName, Plate>();
+const loading = new Map<ArtName, Promise<Plate>>();
+function load(name: ArtName) {
+  const work = loading.get(name) ?? (async () => {
+    const img = new Image();
+    img.src = `/art/${name}.webp`;
+    await img.decode();
+    const { naturalWidth: width, naturalHeight: height } = img;
+    const canvas = Object.assign(document.createElement("canvas"), { width, height });
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, width, height);
+    const plate: Plate = { tones: new Uint8ClampedArray(width * height).map((_, i) => data[i * 4]!), width, height, ...details[name] };
+    plates.set(name, plate);
+    return plate;
+  })();
+  loading.set(name, work);
+  work.catch(() => loading.delete(name)); // try again next time
+  return work;
 }
-const soon = <T,>(work: Promise<T>) => Promise.race([work, new Promise<never>((_, late) => setTimeout(late, WAIT))]);
+/** All of them together are smaller than one photo, so every card has its picture ready. */
+if (typeof Image !== "undefined") pictures.forEach((name) => void load(name).catch(() => {}));
 
-/** Gets the payment films ready while the company still reads the figures, so they start the moment the chain confirms. */
-export const readyPayment = () => { if (!calm()) void Promise.allSettled(PAYMENT.map((file) => load(src(file)))); };
+/** Each picture zooms in once per visit. After that it is just there. */
+const seen = new Set<ArtName>();
 
-/** Each picture arrives once per visit. After that it is just there. */
-const seen = new Set<string>();
+const out = (t: number) => 1 - (1 - t) ** 4;
+const into = (t: number) => t * t;
+type Move = { key: keyof View; to: number; at: number; time: number; ease: (t: number) => number; from?: number };
 
-/** "wait" holds the space while the pictures load, "play" runs them, "still" is the finished picture. A match cut brings its own picture along. */
-function useEntrance(name: string, urls: string[]) {
-  const [phase, setPhase] = useState<"wait" | "play" | "still">(() => (seen.has(name) || calm() || document.documentElement.dataset.move === "match" ? "still" : "wait"));
-  useEffect(() => {
-    if (phase !== "wait") return void seen.add(name);
-    let here = true;
-    soon(Promise.all(urls.map(load))).then(() => "play" as const, () => "still" as const).then((next) => here && setPhase(next));
-    return () => { here = false; };
-  }, [phase, name, urls]);
-  return [phase, setPhase] as const;
+/** Prints on one canvas and moves the print. Every move starts from where the print is, so a new one can take over at any time. With words given, it prints on paper, below them. */
+function press(canvas: HTMLCanvasElement, words?: HTMLElement | null) {
+  const ctx = canvas.getContext("2d")!;
+  const view: View = { zoom: 0, ink: 1, relief: 1, light: 0, turn: 0 };
+  const born = performance.now(), landed = /next|back/.test(document.documentElement.dataset.move ?? "") ? born + SWING : born;
+  let plate: Plate | undefined, wanted: ArtName | undefined, lit = false, shown = false, moves: Move[] = [], cue: { at: number; run: () => void } | undefined, frame = 0, stale = true;
+
+  const measure = () => {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    const below = words && width < 640 ? height - words.offsetTop - words.offsetHeight : height; // on a wide screen the picture stands beside the words
+    return { width, height, tall: Math.min(below, width * 1.15), pixels: devicePixelRatio || 1 };
+  };
+  let size = measure();
+  /** While something moves, a print takes fewer pixels and follows the picture less closely, so a slow phone keeps up. The last print of a move is a full one. */
+  const draw = () => {
+    stale = false;
+    const { width, height, tall, pixels } = size, moving = moves.some((move) => move.from !== undefined), ratio = Math.min(moving ? 2 : 3, pixels);
+    const [w, h] = [Math.round(width * ratio), Math.round(height * ratio)];
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    print(ctx, width, height, tall, plate, words ? onPaper : onOrange, view, !words, moving ? 2 : 1);
+  };
+  const tick = (now: number) => {
+    frame = 0;
+    if (cue && now >= cue.at) { const { run } = cue; cue = undefined; run(); }
+    for (const move of moves) {
+      if (now < move.at) continue;
+      move.from ??= view[move.key];
+      view[move.key] = move.from + (move.to - move.from) * move.ease(Math.min(1, (now - move.at) / move.time));
+      stale = true;
+    }
+    moves = moves.filter((move) => now < move.at + move.time);
+    if (stale) draw();
+    if (moves.length || cue) frame ||= requestAnimationFrame(tick);
+    else if (wanted) seen.add(wanted);
+  };
+  const move = (key: keyof View, to: number, time: number, wait = 0, curve = ease) => {
+    moves = [...moves.filter((m) => m.key !== key), { key, to, at: performance.now() + wait, time, ease: curve }];
+    frame ||= requestAnimationFrame(tick);
+  };
+  const shine = (time = lit ? LENGTH : LENGTH / BACK, wait = 0) => {
+    if (calm()) time = 200;
+    move("light", lit ? 1 : 0, time, wait);
+    if (plate?.wheel && !calm()) move("turn", lit ? 1 : 0, time * 1.6, wait);
+  };
+
+  /** Puts a picture on the press. `arrive` says how it comes in: at once, out of the plain tint, or out of the lens. */
+  const put = (name: ArtName, next: Plate, arrive: "still" | "rise" | "zoom") => {
+    if (name !== wanted) return; // another picture was asked for while this one loaded
+    plate = next;
+    stale = true;
+    Object.assign(view, { zoom: 0, relief: 1, light: lit ? 1 : 0, turn: 0 });
+    if (arrive === "still") return void seen.add(name);
+    if (arrive === "rise") { view.relief = 0; return move("relief", 1, 300); }
+    // Crash zoom: the first strokes are as large as the ones that hide an amount. Then the light ink prints. After a whip pan it waits until the page is there.
+    const wait = Math.max(0, landed - performance.now());
+    Object.assign(view, { zoom: 4.4, light: 0 });
+    move("zoom", 0, 900, wait, out);
+    shine(420, wait + 440);
+  };
+  const ask = (name: ArtName, arrive: "still" | "rise" | "zoom") => {
+    const ready = plates.get(name);
+    if (ready) return void put(name, ready, arrive);
+    load(name).then((next) => { put(name, next, arrive === "zoom" && performance.now() - born < WAIT ? "zoom" : "rise"); frame ||= requestAnimationFrame(tick); }, () => {}); // no picture: the card keeps its plain tint
+  };
+
+  return {
+    /** A payment: the print rushes past the lens, "Payment sent" stands on plain orange, and the next picture comes back out of the strokes. useJustPaid in Run.tsx lasts as long as this. */
+    pay(name: ArtName) {
+      wanted = name;
+      moves = moves.filter((m) => m.key !== "relief");
+      view.relief = 1;
+      if (calm()) move("ink", 0, 200);
+      else { move("zoom", 6, 460, 0, into); move("ink", 0, 180, 280); }
+      cue = { at: performance.now() + 1500, run: () => {
+        ask(name, calm() ? "still" : "zoom");
+        move("ink", 1, 200);
+      } };
+    },
+    show(name: ArtName | undefined, open: boolean) {
+      const turned = lit !== open, late = shown;
+      lit = open;
+      shown = true;
+      if (name && name !== wanted) {
+        const before = wanted;
+        wanted = name;
+        if (before) { move("relief", 0, 160); cue = { at: performance.now() + 170, run: () => ask(name, "rise") }; }
+        else if (!calm() && !seen.has(name) && document.documentElement.dataset.move !== "match") ask(name, "zoom");
+        else ask(name, late ? "rise" : "still");
+      } else if (turned) shine();
+      draw();
+    },
+    /** For a new size or a new number of pixels. */
+    fit() {
+      const now = measure();
+      if (Object.keys(now).every((key) => now[key as keyof typeof now] === size[key as keyof typeof size])) return;
+      size = now;
+      draw();
+    },
+    stop: () => cancelAnimationFrame(frame),
+  };
 }
 
-/** A film is a sheet of frames, read like a page. One animation steps through them all, so no frame can come out of order. */
-function run(sheet: Element, side: number, timing: KeyframeAnimationOptions) {
-  const count = side * side;
-  const frame = (i: number, offset = i / count) => ({ offset, easing: "step-end", transform: `translate(${(i % side) * (-100 / side)}%, ${Math.floor(i / side) * (-100 / side)}%)` });
-  return sheet.animate([...Array.from({ length: count }, (_, i) => frame(i)), frame(count - 1, 1)], { fill: "both", ...timing });
-}
-
-/** Opens the envelope or the cash box in step with the figures, and shuts it when they lock. Changing direction half way carries on from there. */
-function useLid(box: RefObject<HTMLElement | null>, open: boolean) {
-  const before = useRef(open);
-  const film = useRef<Animation>(undefined);
+/** The picture on a card, printed over all of it in the strokes of the logo. While amounts are locked it prints in one ink. Unlocking brings the second. */
+export function Art({ name, open = true, news = false, words }: { name?: ArtName; open?: boolean; news?: boolean; words?: RefObject<HTMLElement | null> }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const machine = useRef<ReturnType<typeof press>>(undefined);
+  const told = useRef(false);
   useLayoutEffect(() => {
-    if (before.current === open) return;
-    before.current = open;
-    const el = box.current, sheet = el?.querySelector<HTMLImageElement>(".lid img");
-    if (!el || !sheet?.complete || !sheet.naturalWidth || calm()) return; // no film yet: the picture just changes
-    film.current ??= run(sheet, 4, { duration: LENGTH });
-    el.dataset.lid = "";
-    film.current.updatePlaybackRate(open ? 1 : -BACK);
-    film.current.play();
-    film.current.finished.then(() => { delete el.dataset.lid; }, () => {});
-  }, [box, open]);
-}
-
-/** Runs once. The move that goes with the frames, "fall" or "fly", is in index.css. */
-function Film({ file, move, time = 900, wait = 0, onEnd }: { file: string; move: "fall" | "fly"; time?: number; wait?: number; onEnd?: () => void }) {
-  const sheet = useRef<HTMLImageElement>(null);
+    const on = (machine.current = press(canvas.current!, words?.current));
+    const watch = new ResizeObserver(on.fit);
+    watch.observe(canvas.current!);
+    if (words?.current) watch.observe(words.current);
+    window.addEventListener("resize", on.fit); // zooming the page changes the pixels, not the size
+    return () => { on.stop(); watch.disconnect(); window.removeEventListener("resize", on.fit); };
+  }, [words]);
   useLayoutEffect(() => {
-    const film = run(sheet.current!, 5, { duration: time, delay: wait });
-    film.onfinish = () => onEnd?.();
-    return () => film.cancel();
-  }, []);
-  return <span className={`${move} film`} style={{ "--time": `${time}ms`, "--wait": `${wait}ms` } as CSSProperties}><img ref={sheet} src={src(file)} alt="" decoding="sync" /></span>;
-}
-
-const Still = ({ file, now }: { file: string; now: boolean }) => <img src={src(file)} alt="" width="560" height="448" className="hero-still" data-now={now ? "" : undefined} decoding="sync" />;
-
-/** A payment went through: the payslip slides in, the flap shuts, and the envelope flies out past the lens. The next one lands as the figures return.
-    useJustPaid in Run.tsx lasts as long as this does. */
-function Payment({ open }: { open: boolean }) {
-  const [wasOpen] = useState(open);
-  return (
-    <>
-      {wasOpen ? <Film file="envelope-sent" move="fly" time={620} /> : <span className="fly"><Still file="envelope" now /></span>}
-      <Film file={wasOpen ? "envelope-back" : "envelope-in"} move="fall" wait={1500} />
-    </>
-  );
-}
-
-/** The picture in the corner of a card. It crash zooms into place the first time, opens and shuts with the amounts, and carries the news of a payment. */
-export function Art({ name, open, news }: { name: ArtName; open: boolean; news: boolean }) {
-  const box = useRef<HTMLSpanElement>(null);
-  const [entrance] = useState(() => [src(`${name}-in`)]);
-  const [phase, setPhase] = useEntrance(name, entrance);
-  const hasLid = lids.includes(name), isOpen = hasLid && open;
-  useLid(box, isOpen);
-  useEffect(() => { if (hasLid && phase === "still" && !calm()) void load(src(`${name}-opens`)).catch(() => {}); }, [hasLid, phase, name]); // ready before the amounts unlock
-  const sending = news && !calm();
-  useEffect(() => { if (sending) setPhase("still"); }, [sending, setPhase]); // the news replaces an arrival that still runs
-  return (
-    <span ref={box} className="hero-art" data-part="mark" data-phase={sending ? "news" : phase} aria-hidden="true">
-      <Still file={name} now={!isOpen} />
-      {hasLid && <><Still file={`${name}-open`} now={isOpen} /><span className="film lid"><img src={src(`${name}-opens`)} alt="" decoding="sync" fetchPriority="low" /></span></>}
-      {sending ? <Payment open={isOpen} /> : phase === "play" && <Film file={`${name}-in`} move="fall" onEnd={() => setPhase("still")} />}
-    </span>
-  );
-}
-
-/** The payslip on empty screens. Its five strokes land on the paper one by one. */
-export function PayslipArt() {
-  const [phase] = useEntrance("slip", SLIP);
-  return (
-    <span className="slip-art" data-phase={phase} aria-hidden="true">
-      {phase === "play" ? <><img src={SLIP[0]} alt="" width="640" height="711" />{[0, 1, 2, 3, 4].map((i) => <i key={i} />)}</> : <img src="/payslip.webp" alt="" width="640" height="711" />}
-    </span>
-  );
+    if (news && !told.current && name) machine.current!.pay(name);
+    told.current = news;
+    machine.current!.show(name, open);
+  }, [name, open, news, words]);
+  return <canvas ref={canvas} className="art" aria-hidden="true" />;
 }

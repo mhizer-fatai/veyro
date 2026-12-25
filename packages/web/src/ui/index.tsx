@@ -1,21 +1,21 @@
-import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { LockKeyhole, LockOpen, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { addressUrl } from "../lib/chain";
 import { formatAmount, shorten } from "../lib/payroll";
-import { Art, PayslipArt, type ArtName } from "./art";
+import { Art, type ArtName } from "./art";
 import { useMorph } from "./morph";
 import { useGo } from "./motion";
 
-/** A screen's heading. The part name lets it travel from the list to the page it opens. */
+/** A screen's heading. When it opens the page it leaves room for the logo on its right. The part name lets it travel from the list to the page it opens. */
 export function Title({ part, children }: { part?: string; children: ReactNode }) {
-  return <h1 data-part={part} className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere sm:text-4xl">{children}</h1>;
+  return <h1 data-part={part} className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere first:pt-1 first:pr-28 sm:text-4xl sm:first:pt-0">{children}</h1>;
 }
 
 export function Back({ to, children }: { to: string; children: ReactNode }) {
   const { link } = useGo();
   return (
-    <Link to={to} onClick={link(to, "match")} className="-mt-3 mb-1 -ml-1.5 inline-flex h-11 items-center sm:mt-0 gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline">
+    <Link to={to} onClick={link(to, "match")} className="mb-1 -ml-1.5 inline-flex h-11 items-center gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline">
       <svg viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6" /></svg>
       {children}
     </Link>
@@ -27,7 +27,7 @@ export function Back({ to, children }: { to: string; children: ReactNode }) {
 export function Page({ head, aside, children }: { head: ReactNode; aside?: ReactNode; children?: ReactNode }) {
   return (
     <main>
-      <header className="pt-3 pb-5 sm:pt-0 sm:pb-7">{head}</header>
+      <header className="pt-2 pb-5 sm:pt-10 sm:pb-7">{head}</header>
       {aside ? <div className="grid items-start gap-5 lg:grid-cols-[calc(50%-10.75rem)_minmax(0,1fr)] lg:gap-6"><div className="min-w-0">{aside}</div><div className="min-w-0">{children}</div></div> : children}
     </main>
   );
@@ -40,15 +40,15 @@ export function Box({ className = "", ...props }: ComponentProps<"section">) {
 
 type Fact = { name: string; value: ReactNode };
 
-/** The orange card with a screen's main figure. Its facts sit under the figure on the left, a picture of what the screen is for on the right. News, like a sent payment, takes the card over for a moment. */
-export function Hero({ name, note, art, open = false, facts = [], action, news, children }: { name: string; note?: ReactNode; art: ArtName; open?: boolean; facts?: Fact[]; action?: ReactNode; news?: string; children: ReactNode }) {
+/** The orange card with a screen's main figure. Its picture is printed over all of it, its words stand on the left. News, like a sent payment, takes the card over for a moment. */
+export function Hero({ name, art, open, facts = [], action, news, children }: { name: ReactNode; art?: ArtName; open?: boolean; facts?: Fact[]; action?: ReactNode; news?: string; children: ReactNode }) {
   return (
     <div className="hero" data-part="block" data-news={news ? "" : undefined}>
       <Art name={art} open={open} news={!!news} />
       {news && <p className="hero-news" role="status">{news}</p>}
       <div className="hero-body">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 font-semibold"><p>{name}</p>{note}</div>
-        <div className="mt-2.5 mb-4">{children}</div>
+        <p className="font-semibold">{name}</p>
+        <div className="mt-2 mb-4">{children}</div>
         <div className="hero-foot">
           <dl className="grid gap-2">{facts.map((fact) => <div key={fact.name}><dt className="text-sm">{fact.name}</dt><dd className="num text-lg leading-6 font-semibold">{fact.value}</dd></div>)}</dl>
           {action}
@@ -58,29 +58,28 @@ export function Hero({ name, note, art, open = false, facts = [], action, news, 
   );
 }
 
-/** Where something stands, in an icon and a word or two. */
-export function State({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap"><Icon className="size-4.5 shrink-0" aria-hidden="true" />{children}</span>;
-}
-
-/** The total first, then the two parts it comes from. Strokes stand for a total that is locked. Long totals shrink to fit a small phone. */
-export function Statement({ art, facts, total, value, note, news }: { art: ArtName; facts: Fact[]; total: string; value?: bigint; note?: ReactNode; news?: string }) {
-  const unit = useRef<HTMLSpanElement>(null);
+/** The total first, then the two parts it comes from. Strokes stand for a total that is locked, and the picture prints in one ink. Long totals shrink, so they stay clear of it. */
+export function Statement({ art, facts, total, value, news }: { art?: ArtName; facts: Fact[]; total: string; value?: bigint; news?: string }) {
   const open = value !== undefined;
   return (
-    <Hero name={total} note={note ?? <State icon={open ? LockOpen : LockKeyhole}>{open ? "Unlocked" : "Locked"}</State>} art={art} open={open} facts={facts} news={news}>
-      <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1"><span data-part="net" className="hero-figure" style={{ "--length": open ? formatAmount(value).length : 0 } as CSSProperties}><Amount value={value} beside={unit} /></span><span ref={unit} className="font-medium">cUSDC</span></p>
+    <Hero name={`${total}, cUSDC`} art={art} open={open} facts={facts} news={news}>
+      <p data-part="net" className="hero-figure w-fit" style={{ "--length": open ? formatAmount(value).length : 0 } as CSSProperties}><Amount value={value} /></p>
     </Hero>
   );
 }
 
-/** What a screen shows before there is anything in it. */
-export function Blank({ children }: { children: ReactNode }) {
+/** What a screen shows before there is anything in it: the same kind of picture, printed on paper. */
+export function Blank({ art, action, children }: { art: ArtName; action?: ReactNode; children: ReactNode }) {
+  const words = useRef<HTMLDivElement>(null);
+  return <Box className="blank"><div ref={words}>{children}{action && <div className="mt-5">{action}</div>}</div><Art name={art} words={words} /></Box>;
+}
+
+/** Strokes of the logo, one for each step. A solid stroke is a step that is done. */
+export function Strokes({ steps }: { steps: boolean[] }) {
   return (
-    <Box className="grid items-center gap-2 overflow-hidden pt-7 sm:grid-cols-[minmax(0,1fr)_17rem] sm:gap-8 sm:py-8 sm:pl-8">
-      <div className="min-w-0">{children}</div>
-      <PayslipArt />
-    </Box>
+    <svg viewBox={`0 0 ${4.4 + steps.length * 6.6} 14`} className="strokes" aria-hidden="true">
+      {steps.map((done, i) => <path key={i} d={`M${6.1 + i * 6.6} 0.7h3.8L${4.6 + i * 6.6} 13.3h-3.8z`} data-done={done ? "" : undefined} />)}
+    </svg>
   );
 }
 
@@ -122,10 +121,10 @@ export function Lock() {
 }
 
 /** An amount, or six strokes while it is locked. Unlocking turns the strokes into the figures. */
-export function Amount({ value, beside }: { value?: bigint; beside?: RefObject<HTMLElement | null> }) {
+export function Amount({ value }: { value?: bigint }) {
   const box = useRef<HTMLSpanElement>(null);
   const text = value === undefined ? undefined : formatAmount(value);
-  useMorph(box, text, beside);
+  useMorph(box, text);
   return <span ref={box} className="amount num">{text === undefined ? <Lock /> : <span>{text}</span>}</span>;
 }
 
@@ -133,15 +132,15 @@ export function Wallet({ address }: { address: string }) {
   return <a className="whitespace-nowrap underline-offset-4 hover:underline" href={addressUrl(address)} target="_blank" rel="noreferrer" title={address}>{shorten(address)}</a>;
 }
 
-const Alert = () => <svg viewBox="0 0 16 16" className="mt-[0.1875rem] size-4 shrink-0 text-brand" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.75V8.5M8 11.2v.05" /></svg>;
+export const Alert = () => <svg viewBox="0 0 16 16" className="alert size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.75V8.5M8 11.2v.05" /></svg>;
 
 export function Problem({ children }: { children: ReactNode }) {
-  return <p role="alert" className="flex gap-2 text-sm font-medium text-ink"><Alert /><span className="min-w-0 wrap-anywhere">{children}</span></p>;
+  return <p role="alert" className="flex gap-2 text-sm font-medium text-ink [&>.alert]:mt-0.5"><Alert /><span className="min-w-0 wrap-anywhere">{children}</span></p>;
 }
 
 /** Says what is wrong with the field above it. */
 export function FieldError({ id, children }: { id?: string; children: ReactNode }) {
-  return <p id={id} className="mt-1.5 flex gap-1.5 text-sm font-medium"><Alert />{children}</p>;
+  return <p id={id} className="mt-1.5 flex gap-1.5 text-sm font-medium [&>.alert]:mt-0.5"><Alert />{children}</p>;
 }
 
 /** Every text field in the app. */

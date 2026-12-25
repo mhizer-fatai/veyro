@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDecryptValues } from "@zama-fhe/react-sdk";
+import { useEffect } from "react";
 import { getAbiItem, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { complianceAbi, payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, COMPLIANCE, CUSDC, DEPLOY_BLOCK, FHE_ACL, USDC, VAULT } from "./chain";
-import { RUN } from "./payroll";
+import { RUN, type RunState } from "./payroll";
 
 const vault = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 const SPAN = 9_999n; // public RPCs reject wider log ranges
@@ -54,18 +55,24 @@ export function useRuns() {
   return { ...activity, data: activity.data?.runs };
 }
 
-/** A run's name, if this tab already read the list. Its page can then show the name before the run itself loads. */
-export function useKnownName(id: Hex) {
-  return useQueryClient().getQueryData<Awaited<ReturnType<typeof readActivity>>>(["activity"])?.runs.find((run) => run.id === id)?.label;
+/** Where each run stood when this tab last read it. */
+const lastState = new Map<Hex, RunState>();
+
+/** A run's name and state, if this tab read them before. Its page can then open on the right name and picture before the run itself loads. */
+export function useKnownRun(id: Hex) {
+  const label = useQueryClient().getQueryData<Awaited<ReturnType<typeof readActivity>>>(["activity"])?.runs.find((run) => run.id === id)?.label;
+  return { label, state: lastState.get(id) };
 }
 
 /** Where each run stands, straight from the contract. */
 export function useRunStates(ids: Hex[]) {
-  return useReadContracts({
+  const { data } = useReadContracts({
     allowFailure: false,
     contracts: ids.map((id) => ({ ...vault, functionName: "getRun" as const, args: [id] as const })),
     query: { enabled: ids.length > 0 },
-  }).data;
+  });
+  useEffect(() => data?.forEach((run) => lastState.set(run.id, run)), [data]);
+  return data;
 }
 
 export function useRun(id: Hex) {

@@ -1,19 +1,19 @@
-import { CircleAlert, CircleCheck, CircleDashed, Globe, KeyRound, LockOpen, Plus, Scale, Send } from "lucide-react";
+import { Check, CircleAlert, Globe, KeyRound, LockOpen, Plus, Scale, Send } from "lucide-react";
 import { useDecryptPublicValues, useDecryptValues } from "@zama-fhe/react-sdk";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
-import { checkMath, formatAmount, formatRate, RUN, runSteps } from "../lib/payroll";
-import { useCompanyRole, useFunds, useKnownName, useReadable, useRun } from "../lib/runs";
+import { checkMath, formatAmount, formatRate, RUN, runSteps, type RunState } from "../lib/payroll";
+import { useCompanyRole, useFunds, useKnownRun, useReadable, useRun } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
-import { Amount, Back, Box, Button, buttonLook, Countdown, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
-import { readyPayment } from "../ui/art";
+import { Amount, Back, Box, Button, buttonLook, Countdown, Page, Problem, Statement, Strokes, Title, Wallet, WalletMark } from "../ui";
 import { calm, useGo } from "../ui/motion";
 import { useConnectWallet } from "../ui/Shell";
+import { pictureOf, ReadError } from "./Runs";
 
 type RunData = NonNullable<ReturnType<typeof useRun>["run"]>;
 type Slip = ReturnType<typeof useRun>["slips"][number];
@@ -34,33 +34,32 @@ function Missing() {
 
 function LoadedRun({ id }: { id: Hex }) {
   const { run, slips, missing, error, refetch } = useRun(id);
-  const known = useKnownName(id);
+  const known = useKnownRun(id);
+  const name = run?.label ?? known.label ?? "Payroll";
   if (missing) return <Missing />;
-  if (error) return <main className="grid justify-items-start gap-4 pt-4 sm:pt-2"><Problem>Could not read the network. {explain(error)}</Problem><Button kind="quiet" onClick={() => refetch()}>Try again</Button></main>;
-  return <RunView id={id} name={run?.label ?? known ?? "Payroll"} run={run} slips={slips} />;
+  if (error) return <Page head={<><Back to="/">Payroll</Back><Title part="title">{name}</Title></>}><ReadError error={error} retry={refetch} /></Page>;
+  return <RunView id={id} name={name} state={run ?? known.state} run={run} slips={slips} />;
 }
 
 /** True for a moment after a payment goes through on this page. A run that was already paid stays quiet. */
 function useJustPaid(status?: number) {
-  const before = useRef(status);
+  const [before, setBefore] = useState(status);
   const [paid, setPaid] = useState(false);
-  useEffect(() => {
-    const now = before.current === RUN.CERTIFIED && status === RUN.EXECUTED;
-    before.current = status;
-    if (!now) return;
-    setPaid(true);
-    document.querySelector(".hero")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
-  }, [status]);
+  if (status !== before) { // in one step with the new state, so the news starts before the next picture shows
+    setBefore(status);
+    if (before === RUN.CERTIFIED && status === RUN.EXECUTED) setPaid(true);
+  }
   useEffect(() => {
     if (!paid) return;
-    const timer = setTimeout(() => setPaid(false), 2450); // as long as Payment in art.tsx
+    document.querySelector(".hero")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
+    const timer = setTimeout(() => setPaid(false), 2450); // as long as pay() in art.tsx
     return () => clearTimeout(timer);
   }, [paid]);
   return paid;
 }
 
 /** The page stands right away with locked amounts, and fills in when the run arrives. */
-function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunData; slips: readonly Slip[] }) {
+function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state?: RunState; run?: RunData; slips: readonly Slip[] }) {
   const { address } = useConnection();
   const role = useCompanyRole(address);
   const session = useSession();
@@ -94,9 +93,8 @@ function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunDat
 
   const readyToPay = role.isOwner && run?.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
   const paying = role.isOwner && (run?.status === RUN.CREATED || run?.status === RUN.CERTIFIED);
-  useEffect(() => { if (readyToPay) readyPayment(); }, [readyToPay]);
 
-  const head = <><Back to={onlyMine ? "/payslips" : "/"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title part="title">{name}</Title>{run ? <Steps run={run} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
+  const head = <><Back to={onlyMine ? "/payslips" : "/"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title part="title">{name}</Title>{state ? <Steps run={state} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
   const summary = (
     <>
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-soft p-1" role="group" aria-label="Who is looking">
@@ -109,15 +107,15 @@ function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunDat
       </div>
       <div className="mt-3">
         {onlyMine ? rows.map((s, i) => (
-          <div key={i} className="not-first:mt-5"><Statement art="envelope" facts={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
+          <div key={i} className="not-first:mt-5"><Statement art={pictureOf(state)} facts={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
         )) : (
-          <Statement art="envelope" facts={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
+          <Statement art={pictureOf(state)} facts={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
         )}
       </div>
       {/* Under the card, so the card holds still and stays in view. Locked or open, this takes two lines. */}
       <div className="mt-4 grid min-h-12 content-start gap-2 text-sm text-muted">
         {opened.length > 0 && (correct === opened.length
-          ? <p className="flex items-start gap-2 font-medium text-ink"><CircleCheck className="size-5 shrink-0 text-brand" aria-hidden="true" /><span>Gross equals net plus tax{onlyMine ? "" : opened.length === 1 ? " for this person" : ` for all ${opened.length} people`}.</span></p>
+          ? <p className="flex items-start gap-2 font-medium text-ink"><Check className="size-5 shrink-0 text-brand" aria-hidden="true" /><span>Gross equals net plus tax{onlyMine ? "" : opened.length === 1 ? " for this person" : ` for all ${opened.length} people`}.</span></p>
           : <Problem>The figures do not add up for {opened.length - correct} of {opened.length}.</Problem>)}
         {view === "public" ? (
           <p>What anyone can see on the blockchain. Amounts stay encrypted.</p>
@@ -156,10 +154,10 @@ function RunView({ id, name, run, slips }: { id: Hex; name: string; run?: RunDat
 
 const Less = ({ value }: { value?: bigint }) => <>{!!value && "− "}<Amount value={value} /></>;
 
-function Steps({ run }: { run: RunData }) {
+function Steps({ run }: { run: RunState }) {
   return (
     <ol className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-      {runSteps(run).map((s) => <li key={s.name} className={`flex items-center gap-1.5 font-medium whitespace-nowrap ${s.done ? "" : "text-muted"}`}>{s.done ? <CircleCheck className="size-4.5 text-brand" aria-hidden="true" /> : <CircleDashed className="size-4.5" aria-hidden="true" />}{s.name}{!s.done && <span className="sr-only">, not done</span>}</li>)}
+      {runSteps(run).map((s) => <li key={s.name} className={`flex items-center gap-1.5 font-medium whitespace-nowrap ${s.done ? "" : "text-muted"}`}><Strokes steps={[s.done]} />{s.name}{!s.done && <span className="sr-only">, not done</span>}</li>)}
     </ol>
   );
 }

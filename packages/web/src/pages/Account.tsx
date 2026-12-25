@@ -1,9 +1,9 @@
-import { ChevronRight, CircleCheck, FileCode2, LogOut, PiggyBank } from "lucide-react";
+import { ChevronRight, FileCode2, LogOut, Vault } from "lucide-react";
 import { Link } from "react-router";
 import { useConnection, useDisconnect } from "wagmi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
 import { useCompanyRole } from "../lib/runs";
-import { Box, Button, Hero, Line, Page, State, Title, Wallet, WalletMark } from "../ui";
+import { Box, Button, Hero, Line, Page, Title, Wallet, WalletMark } from "../ui";
 import { useGo } from "../ui/motion";
 import { ConnectPrompt } from "../ui/Shell";
 
@@ -13,17 +13,17 @@ export function Account() {
   const role = useCompanyRole(address);
   const { link } = useGo();
   const head = <Title>Account</Title>;
-  if (!address) return <Page head={head}><ConnectPrompt>Connect a wallet to create payroll, read your payslips or audit a run.</ConnectPrompt></Page>;
+  if (!address) return <Page head={head}><ConnectPrompt art="badge">Connect a wallet to create payroll, read your payslips or audit a run.</ConnectPrompt></Page>;
   const access = role.isLoading ? "Checking" : role.isOwner ? "Company owner" : role.canCreate ? "Can create payroll" : role.isAuditor ? "Auditor" : "Own payslips only";
   return (
     <Page head={head} aside={
-      <Hero name="Your wallet" note={<State icon={CircleCheck}>Connected</State>} art="wallet" facts={[{ name: "Access", value: access }, { name: "Network", value: chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet" }]}>
+      <Hero name="Your wallet" art="badge" facts={[{ name: "Access", value: access }, { name: "Network", value: chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet" }]}>
         <p className="flex items-center gap-3 font-display text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]"><WalletMark address={address} className="size-10 ring-2 ring-white" /><Wallet address={address} /></p>
       </Hero>
     }>
       <Box className="py-1.5">
         <dl>
-          {role.isOwner && <Line icon={PiggyBank} name="Payroll funds"><Link to="/funds" onClick={link("/funds", "match")} className="-my-2.5 inline-flex h-12 items-center gap-1 font-semibold text-brand underline-offset-4 hover:underline">Manage<ChevronRight className="size-4.5" aria-hidden="true" /></Link></Line>}
+          {role.isOwner && <Line icon={Vault} name="Payroll funds"><Link to="/funds" onClick={link("/funds", "match")} className="-my-2.5 inline-flex h-12 items-center gap-1 font-semibold text-brand underline-offset-4 hover:underline">Manage<ChevronRight className="size-4.5" aria-hidden="true" /></Link></Line>}
           <Line icon={FileCode2} name="Payroll contract"><Wallet address={VAULT} /></Line>
         </dl>
       </Box>

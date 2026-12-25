@@ -1,34 +1,32 @@
-import type { ReactNode } from "react";
-import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock, Scale, type LucideIcon } from "lucide-react";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { ArrowRight, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
-import { runStatus } from "../lib/payroll";
+import { RUN, runStatus, runSteps, type RunState } from "../lib/payroll";
 import { useRuns, useRunStates, type RunListItem } from "../lib/runs";
 import { explain } from "../lib/tx";
-import { Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, State, Title } from "../ui";
+import { Alert, Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, Strokes, Title } from "../ui";
+import type { ArtName } from "../ui/art";
 import { useGo } from "../ui/motion";
 
 const part = (options: Intl.DateTimeFormatOptions) => { const format = new Intl.DateTimeFormat("en-GB", options); return (seconds: number) => format.format(seconds * 1000); };
-const month = part({ month: "short" });
-const day = part({ day: "numeric" });
+const shortDate = part({ day: "numeric", month: "short" });
 const fullDate = part({ day: "numeric", month: "short", year: "numeric" });
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
-const statusIcon = { "Payment sent": CircleCheck, "Ready to pay": Clock, "Budget check": Scale, "Over cap": CircleAlert, Cancelled: CircleX } as Record<string, LucideIcon>;
+/** Before a payment people wait in line. After it a man reads his payslip. */
+export const pictureOf = (run?: RunState): "slip" | "queue" | undefined => run && (run.status === RUN.EXECUTED ? "slip" : "queue");
 
-export function Status({ name }: { name?: string }) {
-  if (!name) return <span className="text-muted">–</span>;
-  const Icon = statusIcon[name] ?? Clock;
-  return <State icon={Icon}>{name}</State>;
+/** Where a run stands: created, under the cap, paid. One stroke for each, then the word for it. */
+function Status({ run }: { run?: RunState }) {
+  if (!run) return <span>–</span>;
+  const name = runStatus(run);
+  const done = run.status === RUN.CANCELLED ? 0 : runSteps(run).filter((step) => step.done).length;
+  return <span className="inline-flex items-center gap-2 whitespace-nowrap">{name === "Over cap" ? <Alert /> : <Strokes steps={[done > 0, done > 1, done > 2]} />}{name}</span>;
 }
 
-/** The day a run was created, as a calendar leaf. */
-function DateLeaf({ at }: { at: number }) {
-  return (
-    <time dateTime={new Date(at * 1000).toISOString()} title={fullDate(at)} data-part="block" className="block w-12 shrink-0 overflow-hidden rounded-xl bg-white text-center">
-      <span className="block bg-brand text-xs leading-5 font-semibold text-white">{month(at)}</span>
-      <span className="block font-display text-xl leading-8 font-semibold tracking-tight">{day(at)}</span>
-    </time>
-  );
+/** The day a run was created, on a small copy of its card. */
+function DateCard({ at }: { at: number }) {
+  return <time dateTime={new Date(at * 1000).toISOString()} title={fullDate(at)} data-part="block" className="date-card">{shortDate(at)}</time>;
 }
 
 export function RunList({ runs, query = "" }: { runs: RunListItem[]; query?: string }) {
@@ -40,13 +38,13 @@ export function RunList({ runs, query = "" }: { runs: RunListItem[]; query?: str
         {runs.map((run, i) => (
           <li key={run.id} className="border-t border-line first:border-0">
             <Link to={`/run/${run.id}${query}`} onClick={link(`/run/${run.id}${query}`, "match")} data-run={run.id} className="group flex min-h-21 items-center gap-3.5 py-3.5">
-              <DateLeaf at={run.createdAt} />
+              <DateCard at={run.createdAt} />
               <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
                 <span className="block min-w-0 flex-1">
                   <span data-part="title" className="block w-fit max-w-full truncate font-display text-[1.0625rem] font-semibold tracking-[-0.015em] underline-offset-4 group-hover:underline">{run.label}</span>
                   <span className="hidden text-sm text-muted sm:block">{people(run.people)}</span>
                 </span>
-                <Status name={states?.[i] && runStatus(states[i])} />
+                <span className="text-sm font-medium"><Status run={states?.[i]} /></span>
               </span>
               <ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" />
             </Link>
@@ -57,23 +55,28 @@ export function RunList({ runs, query = "" }: { runs: RunListItem[]; query?: str
   );
 }
 
-/** The newest run, up front. Its amount stays hidden here: this page is public. */
+const wideScreen = () => matchMedia("(min-width: 64rem)");
+const watchScreen = (tell: () => void) => { const screen = wideScreen(); screen.addEventListener("change", tell); return () => screen.removeEventListener("change", tell); };
+
+/** The newest run, up front. On a wide screen its card spans the page, with a wider picture. Its amount stays hidden here: this page is public. */
 function Latest({ run }: { run: RunListItem }) {
   const [state] = useRunStates([run.id]) ?? [];
   const { link } = useGo();
+  const wide = useSyncExternalStore(watchScreen, () => wideScreen().matches);
+  const picture = pictureOf(state);
   return (
-    <div data-run={run.id}><Hero name="Latest payroll" note={<Status name={state && runStatus(state)} />} art="payday" facts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }]} action={
+    <div data-run={run.id} className="latest"><Hero name={<Status run={state} />} art={picture && wide ? `${picture}-wide` : picture} facts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }]} action={
       // The link covers the whole card. Any scale would shrink its reach mid-tap and lose the tap.
       <Link to={`/run/${run.id}`} onClick={link(`/run/${run.id}`, "match")} className={`${buttonLook("light")} mt-3 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
     }>
-      <h2 data-part="title" className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere">{run.label}</h2>
+      <h2 data-part="title" className="latest-title w-fit leading-tight wrap-anywhere">{run.label}</h2>
       <p className="mt-0.5 text-sm">{fullDate(run.createdAt)}, {people(run.people)}</p>
     </Hero></div>
   );
 }
 
-export function Empty({ title, children }: { title: string; children: ReactNode }) {
-  return <Blank><p className="font-display text-2xl leading-tight font-semibold tracking-tight">{title}</p><p className="mt-2.5 max-w-sm text-muted">{children}</p></Blank>;
+export function Empty({ art, title, children }: { art: ArtName; title: string; children: ReactNode }) {
+  return <Blank art={art}><p className="font-display text-2xl leading-tight font-semibold tracking-tight lg:text-3xl">{title}</p><p className="mt-2.5 max-w-sm text-muted">{children}</p></Blank>;
 }
 
 export function ReadError({ error, retry }: { error: unknown; retry: () => void }) {
@@ -86,10 +89,11 @@ export function Runs() {
   if (runs.isPending) return <Page head={head}><p className="text-muted" role="status">Reading payroll from BNB testnet</p></Page>;
   if (runs.isError) return <Page head={head}><ReadError error={runs.error} retry={runs.refetch} /></Page>;
   const [latest, ...earlier] = runs.data ?? [];
-  if (!latest) return <Page head={head}><Empty title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty></Page>;
+  if (!latest) return <Page head={head}><Empty art="queue" title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty></Page>;
   return (
-    <Page head={head} aside={<Latest run={latest} />}>
-      {earlier.length > 0 && <><h2 className="mb-3 text-lg lg:sr-only">Earlier</h2><RunList runs={earlier} /></>}
+    <Page head={head}>
+      <Latest run={latest} />
+      {earlier.length > 0 && <><h2 className="mt-5 mb-3 text-lg lg:mt-8 lg:text-xl">Earlier</h2><RunList runs={earlier} /></>}
     </Page>
   );
 }

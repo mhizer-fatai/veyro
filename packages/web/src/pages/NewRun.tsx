@@ -1,4 +1,4 @@
-import { LockKeyhole, PencilLine, Trash2, UserPlus } from "lucide-react";
+import { LockKeyhole, Trash2, UserPlus } from "lucide-react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent } from "react";
 import type { Address } from "viem";
@@ -8,7 +8,7 @@ import { CHAIN_ID, VAULT } from "../lib/chain";
 import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, parseRate, taxOf, type Draft, type DraftErrors } from "../lib/payroll";
 import { useBudgetCapSet, useCompanyRole } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { Amount, Box, Button, field, FieldError, Page, Problem, State, Statement, Title } from "../ui";
+import { Amount, Box, Button, field, FieldError, Page, Problem, Statement, Title } from "../ui";
 import { useGo } from "../ui/motion";
 import { ConnectPrompt } from "../ui/Shell";
 
@@ -22,7 +22,7 @@ export function NewRun() {
   return (
     <Page head={<Title>New payroll</Title>}>
       {!address ? (
-        <ConnectPrompt>Connect the company or HR wallet to create payroll.</ConnectPrompt>
+        <ConnectPrompt art="typewriter">Connect the company or HR wallet to create payroll.</ConnectPrompt>
       ) : role.isLoading || cap.isPending ? (
         <p role="status" className="text-muted">Checking this wallet</p>
       ) : cap.isError ? (
@@ -117,7 +117,7 @@ function RunForm({ address }: { address: Address }) {
       </fieldset>
       {/* On a phone the card opens the page, like on every other screen, and the button ends it. On desktop they stand together. */}
       <div className="contents lg:sticky lg:top-6 lg:grid lg:gap-4">
-        <div className="order-first lg:order-none"><Statement total="Total gross" value={total} art="calculator" note={<State icon={PencilLine}>Draft</State>} facts={[{ name: "People", value: rows.length }, { name: "Tax", value: <Amount value={tax} /> }]} /></div>
+        <div className="order-first lg:order-none"><Statement total="Total gross" value={total} art="typewriter" facts={[{ name: "People", value: rows.length }, { name: "Tax", value: <Amount value={tax} /> }]} /></div>
         <div>
           <Button type="submit" className="h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create payroll"}</Button>
           <p className="mt-3 text-sm text-muted">Pay is encrypted on this device before it is sent. The payroll name, wallets and tax rates are public.</p>

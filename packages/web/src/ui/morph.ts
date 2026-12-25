@@ -88,7 +88,7 @@ export function pieces(family: string, layout: Layout, size: number, shift: { st
   ].flat();
 }
 
-const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (2 - 2 * t) ** 4 / 2); // the same curve as --ease-in-out
+export const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (2 - 2 * t) ** 4 / 2); // the same curve as --ease-in-out
 const TURN = 380, WAVE = 110; // ms
 export const LENGTH = TURN + WAVE;
 /** Locking is quicker than unlocking. */
@@ -105,8 +105,8 @@ function measure(box: HTMLElement, text: string): Layout | undefined {
   return { text, at, width, sign: before instanceof Text ? left - range.getBoundingClientRect().left : 0 };
 }
 
-/** Turns locked strokes into figures and back. Changing direction half way carries on from where the shapes are. What stands beside the amount, like its unit, moves along. */
-export function useMorph(ref: RefObject<HTMLElement | null>, text?: string, beside?: RefObject<HTMLElement | null>) {
+/** Turns locked strokes into figures and back. Changing direction half way carries on from where the shapes are. */
+export function useMorph(ref: RefObject<HTMLElement | null>, text?: string) {
   const state = useRef<{ text?: string; layout?: Layout; head: number }>({ text, head: text === undefined ? 0 : LENGTH });
   useLayoutEffect(() => {
     const box = ref.current!, now = state.current;
@@ -126,8 +126,6 @@ export function useMorph(ref: RefObject<HTMLElement | null>, text?: string, besi
     const spare = now.layout.width - LOCK_WIDTH * size;
     const shift = /right|end/.test(style.textAlign) ? spare : -now.layout.sign; // figures and strokes meet on the side the text is aligned to
     const parts = pieces(family, now.layout, size, open ? { strokes: shift, figures: 0 } : { strokes: 0, figures: -shift });
-    const unit = beside?.current;
-    const follows = !!unit && unit.getBoundingClientRect().left >= place.right; // not when it wrapped to the next line
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     svg.setAttribute("aria-hidden", "true");
     svg.append(path);
@@ -142,9 +140,8 @@ export function useMorph(ref: RefObject<HTMLElement | null>, text?: string, besi
         const point = () => { const [x, y] = between(from[n]!, to[n++]!, t); return `${x.toFixed(2)} ${y.toFixed(2)}`; };
         return `${ops.map((op) => op + (op === "Q" ? `${point()} ${point()}` : point())).join("")}Z`;
       }).join(""));
-      if (follows) unit.style.translate = `${(spare * (turn(1) - (open ? 1 : 0))).toFixed(2)}px`;
     };
-    const stop = () => { cancelAnimationFrame(frame); svg.remove(); delete box.dataset.morph; unit?.style.removeProperty("translate"); };
+    const stop = () => { cancelAnimationFrame(frame); svg.remove(); delete box.dataset.morph; };
     let before: number | undefined;
     const tick = (time: number) => {
       before ??= time + (open ? (place.top / innerHeight) * 160 : 0); // a list opens from the top down

@@ -26,7 +26,7 @@ if (typeof window !== "undefined") {
   });
 }
 
-const PARTS = ["block", "mark", "title", "net"];
+const PARTS = ["block", "title", "net"];
 const release = () => document.querySelectorAll<HTMLElement>("[data-part]").forEach((el) => el.style.removeProperty("view-transition-name"));
 
 /** Names the parts two screens share, so the browser carries each one across. Returns the names it found. */

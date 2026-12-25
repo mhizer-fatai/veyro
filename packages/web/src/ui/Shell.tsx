@@ -3,6 +3,7 @@ import { Banknote, CircleUserRound, Plus, ReceiptText, ShieldCheck, Wallet as Wa
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { useConnect, useConnectors } from "wagmi";
 import { explain } from "../lib/tx";
+import type { ArtName } from "./art";
 import { Blank, Button, Problem } from "./index";
 import { useGo } from "./motion";
 
@@ -13,15 +14,12 @@ export function useConnectWallet() {
   return { connect: () => connector && connect.mutate({ connector }), hasWallet, isPending: connect.isPending, error: connect.error };
 }
 
-export function ConnectPrompt({ children }: { children: ReactNode }) {
+export function ConnectPrompt({ art, children }: { art: ArtName; children: ReactNode }) {
   const wallet = useConnectWallet();
   return (
-    <Blank>
-      <div className="grid justify-items-start gap-5">
-      <p className="max-w-sm font-display text-xl leading-snug font-semibold tracking-tight">{wallet.hasWallet ? children : "Open this page in a browser with a crypto wallet."}</p>
-      {wallet.hasWallet && <Button onClick={wallet.connect} disabled={wallet.isPending}><WalletIcon aria-hidden="true" />{wallet.isPending ? "Check your wallet" : "Connect wallet"}</Button>}
-      {wallet.error && <Problem>{explain(wallet.error)}</Problem>}
-      </div>
+    <Blank art={art} action={wallet.hasWallet && <Button onClick={wallet.connect} disabled={wallet.isPending}><WalletIcon aria-hidden="true" />{wallet.isPending ? "Check your wallet" : "Connect wallet"}</Button>}>
+      <p className="max-w-sm font-display text-xl leading-snug font-semibold tracking-tight lg:max-w-md lg:text-3xl lg:leading-tight">{wallet.hasWallet ? children : "Open this page in a browser with a crypto wallet."}</p>
+      {wallet.error && <div className="mt-3"><Problem>{explain(wallet.error)}</Problem></div>}
     </Blank>
   );
 }
@@ -71,7 +69,7 @@ export function Shell() {
   return (
     <>
       <div className="page mx-auto min-h-dvh max-w-6xl">
-        <header className="flex h-16 items-center sm:h-24"><Link to="/" onClick={open(0)} aria-label="Veyro home"><img src="/logo.svg" alt="Veyro" className="logo -ml-0.5 h-7 sm:h-8" /></Link></header>
+        <Link to="/" onClick={open(0)} aria-label="Veyro home" className="home"><img src="/logo.svg" alt="Veyro" className="logo h-7 sm:h-8" /></Link>
         <Outlet />
       </div>
       <div className="status-bar" aria-hidden="true" />
