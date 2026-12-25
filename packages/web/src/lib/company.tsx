@@ -5,6 +5,7 @@ import { useConnection, usePublicClient, useSignMessage } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { server, ServerError, type Send } from "./api";
 import { CHAIN_ID, VAULT } from "./chain";
+import type { LogEntry } from "./dashboard";
 import { RUN, type RunState } from "./payroll";
 import { missingPosts, type RunRecord } from "./records";
 import { useCompanyRole, useRunTxs } from "./runs";
@@ -128,6 +129,9 @@ export const usePeople = () => useCompanyData("people", (send, path) => readAll<
 export const useTeam = () => useCompanyData("team", async (send, path) => (await send<{ members: Member[] }>("GET", `${path}/members`)).members.filter((m) => m.status === "ACTIVE" && runsPayroll(m.role)));
 /** `watch` looks again every 15 seconds, for a page that waits for somebody else. */
 export const useRecords = (watch = false) => useCompanyData("runs", async (send, path) => new Map((await readAll<RunRecord>(send, `${path}/payroll-runs`)).map((run) => [run.onchainRunId, run])), watch);
+
+/** The newest entries of the company's log. It never holds an amount. */
+export const useLog = () => useCompanyData("log", async (send, path) => (await send<{ items: LogEntry[] }>("GET", `${path}/audit-log?limit=60`)).items, true);
 
 /** The name behind a wallet, for the company only. Everyone else sees the address. */
 export function useNames() {

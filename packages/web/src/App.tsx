@@ -8,12 +8,12 @@ import { SignInProvider } from "./lib/company";
 import { SessionProvider } from "./lib/session";
 import { Account } from "./pages/Account";
 import { Auditors } from "./pages/Auditors";
+import { Dashboard } from "./pages/Dashboard";
 import { Funds } from "./pages/Funds";
 import { NewRun } from "./pages/NewRun";
 import { Payslips } from "./pages/Payslips";
 import { People } from "./pages/People";
 import { Run } from "./pages/Run";
-import { Runs } from "./pages/Runs";
 import { Team } from "./pages/Team";
 import { Shell } from "./ui/Shell";
 
@@ -29,7 +29,7 @@ export default function App() {
             <SignInProvider>
               <Routes>
                 <Route element={<Shell />}>
-                  <Route index element={<Runs />} />
+                  <Route index element={<Dashboard />} />
                   <Route path="run/:id" element={<Run />} />
                   <Route path="new" element={<NewRun />} />
                   <Route path="payslips" element={<Payslips />} />

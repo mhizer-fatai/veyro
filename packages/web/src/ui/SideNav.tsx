@@ -1,4 +1,4 @@
-import { Banknote, CircleUserRound, Menu, Plus, ReceiptText, ShieldCheck, UserCog, Users, Vault, X, type LucideIcon } from "lucide-react";
+import { CircleUserRound, LayoutDashboard, Menu, Plus, ReceiptText, ShieldCheck, UserCog, Users, Vault, X, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { useConnection } from "wagmi";
@@ -9,14 +9,14 @@ import { useCompanyRole, useRuns, useRunStates } from "../lib/runs";
 import { buttonLook, Step, WalletMark } from "./index";
 import { useGo } from "./motion";
 
-/** From top to bottom, so a page can come in from the side it stands on. A run belongs to Payroll. */
+/** From top to bottom, so a page can come in from the side it stands on. A run belongs to the dashboard. */
 const order = ["/app/new", "/app", "/app/payslips", "/app/auditors", "/app/people", "/app/team", "/app/funds", "/app/account"];
 const placeOf = (path: string) => order.indexOf(path.startsWith("/app/run/") ? "/app" : path);
 
 /** The page on screen, without a slash at the end. */
 const usePath = () => useLocation().pathname.replace(/\/$/, "");
 
-/** How to open a page from here. The payroll list and a run share a card, so one turns into the other. */
+/** How to open a page from here. The dashboard and a run share a card, so one turns into the other. */
 function useOpen() {
   const pathname = usePath();
   const { link } = useGo();
@@ -27,17 +27,17 @@ function useOpen() {
   };
 }
 
-function Item({ to, icon: Icon, children, end }: { to: string; icon: LucideIcon; children: ReactNode; end?: ReactNode }) {
+function Item({ to, icon: Icon, children }: { to: string; icon: LucideIcon; children: ReactNode }) {
   const pathname = usePath();
   const open = useOpen();
   return (
     <Link to={to} onClick={open(to)} aria-current={pathname === to ? "page" : undefined} className="side-item">
-      <Icon className="size-4.5 shrink-0" strokeWidth={1.75} aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{children}</span>{end}
+      <Icon className="size-4.5 shrink-0" strokeWidth={1.75} aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{children}</span>
     </Link>
   );
 }
 
-/** The newest runs, hanging from Payroll. A tick means it is paid. */
+/** The newest runs, hanging from the dashboard. A tick means it is paid. */
 function Recent() {
   const pathname = usePath();
   const open = useOpen();
@@ -60,7 +60,6 @@ function Panel({ close }: { close?: ReactNode }) {
   const { address } = useConnection();
   const { isOwner } = useCompanyRole(address);
   const { company } = useCompany();
-  const { data: runs } = useRuns();
   const pathname = usePath();
   const open = useOpen();
   return (
@@ -69,7 +68,7 @@ function Panel({ close }: { close?: ReactNode }) {
       <Link to="/app/new" onClick={open("/app/new")} aria-current={pathname === "/app/new" ? "page" : undefined} className={`${buttonLook()} side-new`}><Plus aria-hidden="true" />New payroll</Link>
       <div className="side-list">
         <ul>
-          <li><Item to="/app" icon={Banknote} end={!!runs?.length && <span className="num text-muted">{runs.length}</span>}>Payroll</Item><Recent /></li>
+          <li><Item to="/app" icon={LayoutDashboard}>Dashboard</Item><Recent /></li>
           <li><Item to="/app/payslips" icon={ReceiptText}>Payslips</Item></li>
           <li><Item to="/app/auditors" icon={ShieldCheck}>Auditors</Item></li>
         </ul>

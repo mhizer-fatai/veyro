@@ -5,7 +5,8 @@ import { parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { complianceAbi, payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, COMPLIANCE, CUSDC, DEPLOY_BLOCK, FHE_ACL, USDC, VAULT } from "./chain";
-import { RUN, type RunState } from "./payroll";
+import type { News } from "./dashboard";
+import { RUN, shorten, type RunState } from "./payroll";
 
 const vault = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 const SPAN = 9_999n; // public RPCs reject wider log ranges
@@ -20,13 +21,14 @@ export type RunTxs = Partial<Record<"created" | "checked" | "certified" | "paid"
 const stepOf = { RunCreated: "created", BudgetCheckRequested: "checked", BudgetCertified: "certified", RunExecuted: "paid", RunCancelled: "cancelled" } as const;
 
 /** Events found so far in this tab, so a refresh only reads new blocks. */
-const seen = { next: DEPLOY_BLOCK, runs: new Map<string, RunListItem>(), deposits: new Map<string, Deposit>(), txs: new Map<Hex, RunTxs>() };
+const seen = { next: DEPLOY_BLOCK, runs: new Map<string, RunListItem>(), deposits: new Map<string, Deposit>(), txs: new Map<Hex, RunTxs>(), news: new Map<string, News>() };
 const RECHECK = 40n; // a public RPC can report a block before its events, so read the newest ones again
+
+const names = ["RunCreated", "VaultFunded", "BudgetCheckRequested", "BudgetCertified", "RunExecuted", "RunCancelled", "BudgetCapSet", "AuditorUpdated", "AuditorAccessGranted"] as const;
 
 /** Reads payroll runs, their steps and deposits from chain events. The chain is the one source every visitor can read, with or without an account. */
 async function readActivity(client: PublicClient) {
   const tip = await client.getBlockNumber({ cacheTime: 0 }); // the block of a transaction that just confirmed must count
-  const names = ["RunCreated", "VaultFunded", "BudgetCheckRequested", "BudgetCertified", "RunExecuted", "RunCancelled"] as const;
   type Known = Extract<(typeof payrollVaultAbi)[number], { type: "event"; name: (typeof names)[number] }>;
   const events = payrollVaultAbi.filter((entry): entry is Known => entry.type === "event" && (names as readonly string[]).includes(entry.name));
   while (seen.next <= tip) {
@@ -40,16 +42,27 @@ async function readActivity(client: PublicClient) {
     );
     for (const log of pages.flat()) {
       const key = `${log.transactionHash}-${log.logIndex}`;
-      if (log.eventName !== "VaultFunded") seen.txs.set(log.args.runId, { ...seen.txs.get(log.args.runId), [stepOf[log.eventName]]: log.transactionHash });
+      if (log.eventName in stepOf && "runId" in log.args) seen.txs.set(log.args.runId, { ...seen.txs.get(log.args.runId), [stepOf[log.eventName as keyof typeof stepOf]]: log.transactionHash });
       if (log.eventName === "RunCreated")
         seen.runs.set(key, { id: log.args.runId, label: log.args.label, people: Number(log.args.payslipCount), createdAt: Number(log.args.timestamp) });
       if (log.eventName === "VaultFunded") seen.deposits.set(key, { key, amount: log.args.amountHandle });
+      // Events arrive in order, so a run's name is known before its steps.
+      const label = "runId" in log.args ? [...seen.runs.values()].find((run) => run.id === (log.args as { runId: Hex }).runId)?.label ?? "a payroll" : "";
+      const news = (text: string, who?: Address) => seen.news.set(key, { key, at: Number(log.args.timestamp) * 1000, who, text });
+      if (log.eventName === "RunCreated") news(`created ${label}`, log.args.creator);
+      if (log.eventName === "VaultFunded") news("added funds to payroll", log.args.from);
+      if (log.eventName === "BudgetCapSet") news("set the budget cap", log.args.setter);
+      if (log.eventName === "BudgetCertified") news(`${label} is ${log.args.passed ? "under" : "over"} the budget cap`);
+      if (log.eventName === "RunExecuted") news(`Payment sent for ${label}`);
+      if (log.eventName === "RunCancelled") news(`${label} was cancelled`);
+      if (log.eventName === "AuditorUpdated") news(`${shorten(log.args.auditor)} ${log.args.approved ? "was approved as an auditor" : "is no longer an auditor"}`);
+      if (log.eventName === "AuditorAccessGranted") news(`${label} was shared with auditor ${shorten(log.args.auditor)}`);
     }
     const end = starts[starts.length - 1]! + SPAN;
     seen.next = end > tip ? tip + 1n : end;
   }
   if (seen.next > DEPLOY_BLOCK + RECHECK) seen.next -= RECHECK;
-  return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs) };
+  return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs), news: [...seen.news.values()] };
 }
 
 function useActivity() {
@@ -61,6 +74,9 @@ export function useRuns() {
   const activity = useActivity();
   return { ...activity, data: activity.data?.runs };
 }
+
+/** What happened on the chain. Anyone can read it there. */
+export const useChainNews = () => useActivity().data?.news ?? [];
 
 export function useRunTxs(id: Hex): RunTxs {
   return useActivity().data?.txs.get(id) ?? {};
@@ -178,6 +194,24 @@ export function useAuditors() {
     auditors,
     runs: runs.data ?? [],
     isLoading: runs.isPending || list.isPending || approved.isLoading || details.isLoading || access.isLoading,
+    error: failed?.error ?? null,
+    refetch: () => void failed?.refetch(),
+  };
+}
+
+/** The company's figures over all payrolls: each run's net pay, the tax withheld in paid runs, and the budget cap. Only amounts this wallet may read. */
+export function useTotals(account: Address | undefined, unlocked: boolean, runs: readonly { totalNet: Hex; totalTax: Hex; status: number }[]) {
+  const cap = useBudgetCapSet();
+  const taxes = runs.filter((run) => run.status === RUN.EXECUTED).map((run) => run.totalTax);
+  const readable = useReadable([...runs.map((run) => run.totalNet), ...taxes, ...(cap.isSet ? [cap.data!] : [])], account);
+  const clear = useDecryptValues(readable.handles.map((encryptedValue) => ({ encryptedValue, contractAddress: VAULT })), { enabled: unlocked && readable.handles.length > 0, gcTime: 0, retry: 3, retryDelay: 3000 });
+  const read = (handle?: Hex) => (unlocked && handle && typeof clear.data?.[handle] === "bigint" ? (clear.data[handle] as bigint) : undefined);
+  const failed = [cap, readable, clear].find((query) => query.error);
+  return {
+    read,
+    tax: unlocked ? taxes.reduce<bigint | undefined>((sum, handle) => (sum === undefined ? undefined : addOrUndefined(sum, read(handle))), 0n) : undefined,
+    capSet: cap.isSet,
+    cap: read(cap.data),
     error: failed?.error ?? null,
     refetch: () => void failed?.refetch(),
   };

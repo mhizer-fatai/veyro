@@ -31,7 +31,7 @@ function Missing() {
   return (
     <Page head={<Title>Payroll not found</Title>}>
       <p className="text-muted">This link does not match a run on BNB testnet.</p>
-      <Link to="/app" className="mt-6 inline-block font-semibold text-brand underline-offset-4 hover:underline">See all payroll</Link>
+      <Link to="/app" className="mt-6 inline-block font-semibold text-brand underline-offset-4 hover:underline">Open the dashboard</Link>
     </Page>
   );
 }
@@ -41,7 +41,7 @@ function LoadedRun({ id }: { id: Hex }) {
   const known = useKnownRun(id);
   const name = run?.label ?? known.label ?? "Payroll";
   if (missing) return <Missing />;
-  if (error) return <Page head={<><Back to="/app">Payroll</Back><Title part="title">{name}</Title></>}><ReadError error={error} retry={refetch} /></Page>;
+  if (error) return <Page head={<><Back to="/app">Dashboard</Back><Title part="title">{name}</Title></>}><ReadError error={error} retry={refetch} /></Page>;
   return <RunView id={id} name={name} state={run ?? known.state} run={run} slips={slips} />;
 }
 
@@ -101,7 +101,7 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
   const readyToPay = role.isOwner && run?.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
   const paying = role.isOwner && (run?.status === RUN.CREATED || run?.status === RUN.CERTIFIED);
 
-  const head = <><Back to={onlyMine ? "/app/payslips" : "/app"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title part="title">{name}</Title>{state ? <Steps run={state} approval={approval} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
+  const head = <><Back to={onlyMine ? "/app/payslips" : "/app"}>{onlyMine ? "Payslips" : "Dashboard"}</Back><Title part="title">{name}</Title>{state ? <Steps run={state} approval={approval} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
   const summary = (
     <>
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-soft p-1" role="group" aria-label="Who is looking">
