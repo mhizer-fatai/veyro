@@ -30,8 +30,8 @@ const PARTS = ["block", "title", "net"];
 const release = () => document.querySelectorAll<HTMLElement>("[data-part]").forEach((el) => el.style.removeProperty("view-transition-name"));
 
 /** Names the parts two screens share, so the browser carries each one across. Returns the names it found. */
-function name(parts: string[], end: "from" | "to", runId?: string) {
-  const scope = (runId && document.querySelector(`[data-run="${runId}"]`)) || document.querySelector("main");
+function name(parts: string[], end: "from" | "to", runId?: string, cards: string[] = []) {
+  const scope = (runId && document.querySelector(`[data-run="${runId}"]`)) || cards.map((path) => document.querySelector(`[data-card="${path}"]`)).find(Boolean) || document.querySelector("main");
   return parts.filter((part) => {
     const el = scope?.querySelector<HTMLElement>(`[data-part="${part}"]`);
     if (!el) return false;
@@ -54,13 +54,13 @@ export function useGo() {
     const root = document.documentElement;
     const runId = `${to} ${pathname}`.match(/0x[0-9a-f]{64}/i)?.[0];
     release();
-    const parts = move === "match" && !calm() ? name(PARTS, "from", runId) : [];
+    const parts = move === "match" && !calm() ? name(PARTS, "from", runId, [to, pathname]) : [];
     root.dataset.move = calm() ? "fade" : move;
     pending = change;
     const transition = document.startViewTransition(() => {
       if (pending !== change) return; // a newer tap made this change, or replaced it
       change();
-      name(parts, "to", runId);
+      name(parts, "to", runId, [to, pathname]);
     });
     moving = transition;
     transition.ready.catch(() => {}); // ended early by a tap; the page still changed

@@ -25,18 +25,18 @@ export function ConnectPrompt({ art, children }: { art: ArtName; children: React
 }
 
 const tabs = [
-  { to: "/", name: "Payroll", icon: Banknote },
-  { to: "/new", name: "New", icon: Plus },
-  { to: "/payslips", name: "Payslips", icon: ReceiptText },
-  { to: "/auditors", name: "Auditors", icon: ShieldCheck },
-  { to: "/account", name: "Account", icon: CircleUserRound },
+  { to: "/app", name: "Payroll", icon: Banknote },
+  { to: "/app/new", name: "New", icon: Plus },
+  { to: "/app/payslips", name: "Payslips", icon: ReceiptText },
+  { to: "/app/auditors", name: "Auditors", icon: ShieldCheck },
+  { to: "/app/account", name: "Account", icon: CircleUserRound },
 ];
 
 /** Which tab a screen belongs to, and how to move to another tab from there. */
 function useTabs() {
   const { pathname } = useLocation();
   const { link } = useGo();
-  const active = Math.max(0, tabs.findIndex((tab) => tab.to === (pathname === "/funds" ? "/account" : pathname))); // a run belongs to Payroll
+  const active = Math.max(0, tabs.findIndex((tab) => tab.to === (pathname === "/app/funds" ? "/app/account" : pathname))); // a run belongs to Payroll
   const open = (i: number) => (pathname === tabs[i]!.to ? undefined : link(tabs[i]!.to, i === active ? "match" : i > active ? "next" : "back"));
   return { active, open };
 }
@@ -62,14 +62,13 @@ function Dock() {
 
 export function Shell() {
   const { pathname } = useLocation();
-  const { open } = useTabs();
   useEffect(() => {
     window.scrollTo(0, 0); // keep the braces: newer browsers return a promise here, which React would call as cleanup
   }, [pathname]);
   return (
     <>
       <div className="page mx-auto min-h-dvh max-w-6xl">
-        <Link to="/" onClick={open(0)} aria-label="Veyro home" className="home"><img src="/logo.svg" alt="Veyro" className="logo h-7 sm:h-8" /></Link>
+        <Link to="/" aria-label="Veyro website" className="home"><img src="/logo.svg" alt="Veyro" className="logo h-7 sm:h-8" /></Link>
         <Outlet />
       </div>
       <div className="status-bar" aria-hidden="true" />

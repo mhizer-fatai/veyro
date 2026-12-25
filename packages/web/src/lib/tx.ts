@@ -1,14 +1,19 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { BaseError, UserRejectedRequestError, type Hex } from "viem";
+import { BaseError, InsufficientFundsError, UserRejectedRequestError, type Hex } from "viem";
 import { usePublicClient, useConnection, useSwitchChain, useWriteContract } from "wagmi";
+import { hasServer } from "./api";
 import { CHAIN_ID } from "./chain";
+
+const NO_FEE = "This wallet needs test BNB for the network fee.";
 
 export function explain(error: unknown): string {
   if (error instanceof BaseError) {
     if (error.walk((e) => e instanceof UserRejectedRequestError)) return "You cancelled this in your wallet. Nothing was sent.";
+    if (error.walk((e) => e instanceof InsufficientFundsError) || /insufficient funds/i.test(error.message)) return hasServer ? `${NO_FEE} You can get some under Account.` : NO_FEE;
     return error.shortMessage;
   }
+  if (error instanceof Error && error.message === "Encryption failed") return "Could not encrypt the amounts. Nothing was sent. Try again in a moment.";
   const text = error instanceof Error ? error.message : String(error);
   return /user (rejected|denied|cancel)|rejected the request|SigningRejected/i.test(text) ? "You cancelled this in your wallet. Nothing was sent." : text;
 }
@@ -40,7 +45,8 @@ export function useAction() {
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (send: (step: Step, confirm: Confirm) => Promise<Hex>): Promise<Hex | null> => {
+  /** `after` runs once the network has confirmed. It cannot undo the transaction, so a problem there is left for the next page to show. */
+  const run = async (send: (step: Step, confirm: Confirm) => Promise<Hex>, after?: (step: Step, hash: Hex) => Promise<unknown>): Promise<Hex | null> => {
     setError(null);
     try {
       if (chainId !== CHAIN_ID) {
@@ -54,6 +60,7 @@ export function useAction() {
       };
       const hash = await send(setStep, confirm);
       await confirm(hash);
+      await after?.(setStep, hash).catch(() => {});
       await queries.invalidateQueries();
       return hash;
     } catch (e) {

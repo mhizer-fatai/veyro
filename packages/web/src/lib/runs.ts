@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDecryptValues } from "@zama-fhe/react-sdk";
 import { useEffect } from "react";
-import { getAbiItem, parseAbi, type Address, type Hex, type PublicClient } from "viem";
+import { parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { complianceAbi, payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, COMPLIANCE, CUSDC, DEPLOY_BLOCK, FHE_ACL, USDC, VAULT } from "./chain";
@@ -15,14 +15,20 @@ export type RunListItem = { id: Hex; label: string; people: number; createdAt: n
 
 export type Deposit = { key: string; amount: Hex };
 
+/** The transaction behind each step a run has taken. */
+export type RunTxs = Partial<Record<"created" | "checked" | "certified" | "paid" | "cancelled", Hex>>;
+const stepOf = { RunCreated: "created", BudgetCheckRequested: "checked", BudgetCertified: "certified", RunExecuted: "paid", RunCancelled: "cancelled" } as const;
+
 /** Events found so far in this tab, so a refresh only reads new blocks. */
-const seen = { next: DEPLOY_BLOCK, runs: new Map<string, RunListItem>(), deposits: new Map<string, Deposit>() };
+const seen = { next: DEPLOY_BLOCK, runs: new Map<string, RunListItem>(), deposits: new Map<string, Deposit>(), txs: new Map<Hex, RunTxs>() };
 const RECHECK = 40n; // a public RPC can report a block before its events, so read the newest ones again
 
-/** Reads payroll runs and deposits from chain events. Swap this for the backend's list once that endpoint exists. */
+/** Reads payroll runs, their steps and deposits from chain events. The chain is the one source every visitor can read, with or without an account. */
 async function readActivity(client: PublicClient) {
-  const tip = await client.getBlockNumber();
-  const events = [getAbiItem({ abi: payrollVaultAbi, name: "RunCreated" }), getAbiItem({ abi: payrollVaultAbi, name: "VaultFunded" })] as const;
+  const tip = await client.getBlockNumber({ cacheTime: 0 }); // the block of a transaction that just confirmed must count
+  const names = ["RunCreated", "VaultFunded", "BudgetCheckRequested", "BudgetCertified", "RunExecuted", "RunCancelled"] as const;
+  type Known = Extract<(typeof payrollVaultAbi)[number], { type: "event"; name: (typeof names)[number] }>;
+  const events = payrollVaultAbi.filter((entry): entry is Known => entry.type === "event" && (names as readonly string[]).includes(entry.name));
   while (seen.next <= tip) {
     const starts: bigint[] = [];
     for (let from = seen.next; from <= tip && starts.length < PARALLEL; from += SPAN) starts.push(from);
@@ -34,15 +40,16 @@ async function readActivity(client: PublicClient) {
     );
     for (const log of pages.flat()) {
       const key = `${log.transactionHash}-${log.logIndex}`;
+      if (log.eventName !== "VaultFunded") seen.txs.set(log.args.runId, { ...seen.txs.get(log.args.runId), [stepOf[log.eventName]]: log.transactionHash });
       if (log.eventName === "RunCreated")
         seen.runs.set(key, { id: log.args.runId, label: log.args.label, people: Number(log.args.payslipCount), createdAt: Number(log.args.timestamp) });
-      else seen.deposits.set(key, { key, amount: log.args.amountHandle });
+      if (log.eventName === "VaultFunded") seen.deposits.set(key, { key, amount: log.args.amountHandle });
     }
     const end = starts[starts.length - 1]! + SPAN;
     seen.next = end > tip ? tip + 1n : end;
   }
   if (seen.next > DEPLOY_BLOCK + RECHECK) seen.next -= RECHECK;
-  return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()] };
+  return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs) };
 }
 
 function useActivity() {
@@ -53,6 +60,10 @@ function useActivity() {
 export function useRuns() {
   const activity = useActivity();
   return { ...activity, data: activity.data?.runs };
+}
+
+export function useRunTxs(id: Hex): RunTxs {
+  return useActivity().data?.txs.get(id) ?? {};
 }
 
 /** Where each run stood when this tab last read it. */
@@ -113,7 +124,7 @@ export function useCompanyRole(account?: Address) {
     args: account && [VAULT, account], query: { enabled: !!account },
   });
   const isOwner = !!account && owner.data?.toLowerCase() === account.toLowerCase();
-  return { isOwner, canCreate: isOwner || !!operator.data, isAuditor: !!auditor.data, isLoading: !!account && (owner.isLoading || operator.isLoading || auditor.isLoading) };
+  return { owner: owner.data, isOwner, canCreate: isOwner || !!operator.data, isAuditor: !!auditor.data, isLoading: !!account && (owner.isLoading || operator.isLoading || auditor.isLoading) };
 }
 
 const aclAbi = [

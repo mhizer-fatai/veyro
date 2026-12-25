@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
-    "@fontsource-variable/public-sans": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.1",
     "@tanstack/react-query": "^5.108.9",
     "@zama-fhe/react-sdk": "^3.10.0",
     "@zama-fhe/sdk": "^3.10.0",

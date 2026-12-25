@@ -8,7 +8,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 web = Path(__file__).resolve().parents[1]
 files = web.parents[1] / "node_modules/@fontsource-variable"
-fonts = {"Geist": "geist/files/geist-latin-wght-normal.woff2", "Public Sans": "public-sans/files/public-sans-latin-wght-normal.woff2"}
+fonts = {"Geist": "geist/files/geist-latin-wght-normal.woff2", "Inter": "inter/files/inter-latin-wght-normal.woff2"}
 
 
 def outline(font, name):

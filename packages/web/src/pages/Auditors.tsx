@@ -3,11 +3,12 @@ import { useState, type FormEvent } from "react";
 import type { Address, Hex } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
-import { addressUrl, CHAIN_ID, VAULT } from "../lib/chain";
+import { CHAIN_ID, VAULT } from "../lib/chain";
+import { addressUrl } from "../lib/links";
 import { parseWallet, shorten } from "../lib/payroll";
 import { useAuditors, useCompanyRole, type Auditor, type RunListItem } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { Box, Button, field, FieldError, Page, Problem, Title, Wallet, WalletMark } from "../ui";
+import { Box, Button, field, FieldError, More, Page, Problem, Title, Wallet, WalletMark } from "../ui";
 import { Empty, ReadError, RunList } from "./Runs";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
@@ -82,7 +83,7 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
 
   return (
     <Page head={head} aside={
-      <Box className="py-6">
+      <Box data-part="block" className="py-6">
       <h2 className="flex items-center gap-2.5 text-xl"><ShieldCheck className="size-5.5 text-brand" aria-hidden="true" />Approve an auditor</h2>
       <p className="mt-1.5 text-muted">Add their wallet, then share the payrolls they need. They read everyone's pay and tax in it, plus your running tax total. You cannot take back a payroll once shared.</p>
       <form onSubmit={add} noValidate className="mt-6">
@@ -104,7 +105,7 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
                 <details className="group" open={auditors.length === 1 || undefined}>
                   <summary className="flex min-h-18 list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
                     <WalletMark address={a.address} /><span className="min-w-0 flex-1 sm:flex sm:items-center sm:justify-between sm:gap-4"><span className="block font-semibold">{shorten(a.address)}</span><span className="block text-sm text-muted">{summary(a)}</span></span>
-                    <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+                    <More />
                   </summary>
                   <div className="pb-4">
                     {runs.length === 0 && <p className="border-t border-line py-4 text-muted">Create a payroll first, then share it here.</p>}

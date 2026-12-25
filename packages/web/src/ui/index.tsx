@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Link } from "react-router";
-import { addressUrl } from "../lib/chain";
+import { addressUrl } from "../lib/links";
 import { formatAmount, shorten } from "../lib/payroll";
 import { Art, type ArtName } from "./art";
 import { useMorph } from "./morph";
@@ -133,6 +133,9 @@ export function Wallet({ address }: { address: string }) {
 }
 
 export const Alert = () => <svg viewBox="0 0 16 16" className="alert size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 4.75V8.5M8 11.2v.05" /></svg>;
+
+/** The arrow of a row that opens. */
+export const More = () => <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>;
 
 export function Problem({ children }: { children: ReactNode }) {
   return <p role="alert" className="flex gap-2 text-sm font-medium text-ink [&>.alert]:mt-0.5"><Alert /><span className="min-w-0 wrap-anywhere">{children}</span></p>;

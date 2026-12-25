@@ -1,10 +1,10 @@
 @import "tailwindcss";
 @import "@fontsource-variable/geist";
-@import "@fontsource-variable/public-sans";
+@import "@fontsource-variable/inter";
 
 @theme {
-  --font-sans: "Public Sans Variable", system-ui, sans-serif;
-  --font-display: "Geist Variable", "Public Sans Variable", sans-serif;
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-display: "Geist Variable", "Inter Variable", sans-serif;
   --color-brand: #c2470a;
   --color-brand-dark: #a33a06;
   --color-ink: #17130f;
@@ -28,7 +28,7 @@
   :focus-visible { @apply outline-2 outline-offset-2 outline-brand; }
 }
 
-/* Only for figures that stack in a column. Public Sans sets these wide, so pull them in. */
+/* For figures that stack in a column. */
 @utility num {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.03em;
@@ -115,6 +115,14 @@
 }
 .art { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
+/* The rest of the company under the newest payroll: one card of paper each, with its picture. The cards are as different as their pictures, so the grid can stay plain. */
+.deck { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.75rem; }
+.deck-card { position: relative; isolation: isolate; overflow: hidden; display: block; height: 11.5rem; padding: 0.9375rem 1rem; border-radius: 1.5rem; background: var(--color-soft); transition: background-color 150ms; }
+.deck-card:active { background: #ece8e4; }
+@media (hover: hover) and (pointer: fine) { .deck-card:hover { background: #efebe7; } }
+@media (min-width: 40rem) { .deck { gap: 1rem; margin-top: 1rem; } .deck-card { height: 13rem; } }
+@media (min-width: 64rem) { .deck { grid-template-columns: repeat(4, 1fr); } }
+
 /* A small copy of the card, for a list. It grows into the card of the page it opens. Its lines are as close as the lines in art.tsx. */
 .date-card { display: grid; place-items: center; flex: none; width: 4rem; height: 2.75rem; border-radius: 0.75rem; background: var(--color-brand) url("./ui/tint.svg"); color: #fff; font: 600 0.9375rem/1 var(--font-display); letter-spacing: -0.02em; }
 
@@ -192,3 +200,97 @@ main:has(> .blank) { display: flex; flex-direction: column; min-height: calc(100
 @keyframes corner { from { border-radius: var(--corner-from); } to { border-radius: var(--corner-to); } }
 @keyframes leave { to { opacity: 0; } }
 @keyframes enter { from { opacity: 0; } }
+
+/* The landing page. The app's parts, at the size of a poster. */
+.landing { --side: 1.25rem; overflow-x: clip; }
+.landing h2 { font-size: max(min(8.6vw, 2.125rem), min(5.2vw, 4.25rem)); line-height: 1.02; letter-spacing: -0.045em; text-wrap: balance; }
+.landing .band { max-width: 80rem; margin-inline: auto; padding: clamp(4.5rem, 10vw, 8.5rem) var(--side) 0; scroll-margin-top: -2rem; }
+@media (min-width: 40rem) { .landing { --side: 2.5rem; } }
+.skip { position: fixed; z-index: 20; top: 0.75rem; left: 0.75rem; padding: 0.75rem 1rem; border-radius: 0.75rem; background: var(--color-ink); color: #fff; font-weight: 600; }
+.skip:not(:focus) { translate: 0 -6rem; }
+
+.opening { --edge: max(var(--side), 50vw - 40rem + var(--side)); position: relative; isolation: isolate; overflow: hidden; min-height: max(100svh, 34rem); padding: max(1rem, env(safe-area-inset-top, 0px)) var(--edge) 0; background: var(--color-brand); color: #fff; }
+.opening :focus-visible { outline-color: #fff; }
+.opening-bar { display: flex; align-items: center; justify-content: space-between; height: 3rem; }
+.opening-bar nav { display: flex; gap: 1.75rem; }
+.opening-bar nav a { padding-block: 0.625rem; font-weight: 500; text-underline-offset: 4px; }
+.opening-logo { width: 6.6rem; height: 1.98rem; margin-left: auto; background: #fff; mask: url("/logo.svg") center / contain no-repeat; }
+.opening-words { position: absolute; inset: calc(max(1rem, env(safe-area-inset-top, 0px)) + 3rem + clamp(0.5rem, 3svh, 2.5rem)) var(--edge) auto; }
+.opening h1 { margin-left: -0.05em; font-size: min(10.9vw, 19svh, 9rem); line-height: 0.98; letter-spacing: -0.055em; white-space: nowrap; }
+.opening-offer { margin-top: 1.25rem; max-width: 23rem; }
+.opening-offer p { margin-bottom: 1.25rem; font-size: 1.0625rem; line-height: 1.45; text-wrap: pretty; }
+@media (max-width: 47.99rem) { .opening-bar nav { display: none; } }
+@media (min-width: 64rem) {
+  .opening h1 { margin-left: -0.05em; font-size: min(9.4vw, 21svh, 10rem); }
+  .opening-offer { margin-top: clamp(1.5rem, 5svh, 3.5rem); }
+  .opening-offer p { font-size: 1.25rem; }
+}
+/* The headline lands word by word. Then the logo's strokes cover the one word that stays private. */
+.word { display: inline-block; animation: land 520ms calc(var(--i) * 70ms + 120ms) var(--ease-out) both; }
+@keyframes land { from { opacity: 0; transform: translateY(0.35em); } }
+.covered { position: relative; display: inline-block; }
+.covered .word { animation: land 520ms 470ms var(--ease-out) both, hush 200ms 1750ms ease forwards; }
+@keyframes hush { to { opacity: 0; } }
+.cover { position: absolute; inset: 0.17em -0.06em 0.13em 0.04em; display: flex; gap: 6%; padding-inline: 0.17em; }
+.cover i { flex: 1; background: currentColor; transform: skewX(-23.6deg); clip-path: inset(0); animation: print 420ms calc(var(--i) * 65ms + 1350ms) var(--ease-in-out) both; }
+@keyframes print { from { clip-path: inset(0 0 100%); } }
+[data-leaving] .opening-words, [data-leaving] .opening-bar { opacity: 0; scale: 1.06; transition: opacity 180ms ease, scale 300ms var(--ease-in-out); }
+@media (prefers-reduced-motion: reduce) {
+  .word, .cover i { animation: none; }
+  .covered .word { animation: none; opacity: 0; }
+}
+
+.try { display: grid; gap: 2.5rem; }
+@media (min-width: 64rem) { .try { grid-template-columns: 1fr minmax(0, 30rem); gap: 4rem; align-items: start; } }
+.viewers > div { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 1rem; padding: 0.25rem; border-radius: 1.25rem; background: var(--color-soft); }
+.viewers-lens { position: absolute; inset: 0.25rem auto 0.25rem 0.25rem; width: calc((100% - 0.5rem) / 3); border-radius: 1rem; background: var(--color-ink); transition: transform 280ms var(--ease-out); }
+.viewers label { position: relative; display: grid; place-items: center; height: 2.875rem; border-radius: 1rem; font-weight: 600; cursor: pointer; transition: color 150ms; }
+.viewers label[data-on] { color: #fff; }
+.viewers label:has(:focus-visible) { outline: 2px solid var(--color-brand); outline-offset: 3px; }
+
+.stages { display: grid; gap: 0.625rem; margin-top: 2.5rem; }
+.stages li { position: relative; isolation: isolate; overflow: hidden; border-radius: 1.5rem; background: var(--color-soft); }
+.stages li[data-open] { min-height: 21rem; background: var(--color-brand); color: #fff; }
+.stages li[data-open] :focus-visible { outline-color: #fff; outline-offset: -6px; }
+.stages button { width: 100%; padding: 1.125rem 1.25rem; font: 600 1.25rem/1.2 var(--font-display); letter-spacing: -0.02em; text-align: left; }
+.stages button::after { content: ""; position: absolute; inset: 0; }
+.stage { width: 56%; padding: 0 0 1.25rem 1.25rem; }
+.stage dl { display: grid; gap: 0.75rem; margin-top: 1.25rem; }
+.stage dt { font-size: 0.875rem; }
+.stage dd { font-weight: 600; }
+@media (max-width: 63.99rem) { .stages li:not([data-open]) .art { display: none; } }
+@media (hover: hover) and (pointer: fine) { .stages li:not([data-open]):hover { background: #efebe7; } }
+@media (min-width: 64rem) {
+  .stages { display: flex; height: 25rem; }
+  .stages li { flex: 1; min-width: 0; }
+  .stages li[data-open] { flex: 0 0 43%; display: flex; flex-direction: column; }
+  .stages button { padding: 1.5rem; }
+  .stages li[data-open] button { font-size: 2rem; }
+  .stage { flex: 1; display: flex; flex-direction: column; justify-content: space-between; width: 50%; padding: 0 0 1.5rem 1.5rem; font-size: 1.0625rem; }
+}
+:root[data-move="cards"]::view-transition-old(root), :root[data-move="cards"]::view-transition-new(root) { animation: none; }
+:root[data-move="cards"]::view-transition-old(root) { display: none; }
+:root[data-move="cards"] { --corner-from: 1.5rem; }
+:root[data-move="cards"]::view-transition-image-pair(*) { overflow: clip; border-radius: 1.5rem; }
+:root[data-move="cards"]::view-transition-old(*), :root[data-move="cards"]::view-transition-new(*) { height: 100%; object-fit: cover; object-position: left top; }
+
+.contracts { display: grid; gap: 2rem; }
+.contracts li { border-top: 1px solid var(--color-line); }
+.contracts li:last-child { border-bottom: 1px solid var(--color-line); }
+.contracts li a { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding-block: 1.125rem; }
+@media (hover: hover) and (pointer: fine) { .contracts li a:hover { color: var(--color-brand); } }
+.questions { display: grid; gap: 2rem; }
+.questions details { border-top: 1px solid var(--color-line); }
+.questions summary { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; min-height: 4rem; padding-block: 1rem; font-size: 1.125rem; font-weight: 600; cursor: pointer; }
+.questions summary::-webkit-details-marker { display: none; }
+.questions details p { max-width: 38rem; padding: 0 2.5rem 1.5rem 0; font-size: 1.0625rem; color: var(--color-muted); }
+@media (min-width: 64rem) { .contracts, .questions { grid-template-columns: 1fr minmax(0, 42rem); gap: 4rem; } }
+
+.ending { position: relative; max-width: 80rem; margin-inline: auto; padding: clamp(6rem, 14vw, 11rem) var(--side) 0; text-align: center; }
+.ending p { margin-inline: auto; }
+/* The page ends on the logo, cut by the bottom edge. */
+.ending-mark { width: 100%; margin-top: clamp(3rem, 8vw, 6rem); margin-bottom: -7.5%; }
+
+.landing-dock { display: flex; align-items: center; transition: translate 320ms var(--ease-out), opacity 200ms ease; }
+.landing-dock > a:not(:last-child) { padding: 0.75rem 1rem; font-weight: 500; white-space: nowrap; }
+.landing-dock:not([data-shown]) { translate: -50% 1.5rem; opacity: 0; }

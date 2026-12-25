@@ -43,8 +43,8 @@ const out = (t: number) => 1 - (1 - t) ** 4;
 const into = (t: number) => t * t;
 type Move = { key: keyof View; to: number; at: number; time: number; ease: (t: number) => number; from?: number };
 
-/** Prints on one canvas and moves the print. Every move starts from where the print is, so a new one can take over at any time. With words given, it prints on paper, below them. */
-function press(canvas: HTMLCanvasElement, words?: HTMLElement | null) {
+/** Prints on one canvas and moves the print. Every move starts from where the print is, so a new one can take over at any time. With words given, it prints on paper, below them. A poster is as large as the screen: it prints on orange, in thicker strokes, and on a wide screen it stands beside the words and below their first line. */
+function press(canvas: HTMLCanvasElement, words?: HTMLElement | null, poster = false) {
   const ctx = canvas.getContext("2d")!;
   const view: View = { zoom: 0, ink: 1, relief: 1, light: 0, turn: 0 };
   const born = performance.now(), landed = /next|back/.test(document.documentElement.dataset.move ?? "") ? born + SWING : born;
@@ -52,6 +52,11 @@ function press(canvas: HTMLCanvasElement, words?: HTMLElement | null) {
 
   const measure = () => {
     const { clientWidth: width, clientHeight: height } = canvas;
+    if (poster && words) {
+      const wide = width >= 1024, above = (wide ? words.firstElementChild : words) as HTMLElement, unit = wide ? width / 900 : 1;
+      const room = height - above.offsetTop - above.offsetHeight - 24;
+      return { width: width / unit, height: height / unit, tall: Math.min(room, width * (wide ? 0.28 : 1.15)) / unit, pixels: (devicePixelRatio || 1) * unit };
+    }
     const below = words && width < 640 ? height - words.offsetTop - words.offsetHeight : height; // on a wide screen the picture stands beside the words
     return { width, height, tall: Math.min(below, width * 1.15), pixels: devicePixelRatio || 1 };
   };
@@ -64,7 +69,7 @@ function press(canvas: HTMLCanvasElement, words?: HTMLElement | null) {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    print(ctx, width, height, tall, plate, words ? onPaper : onOrange, view, !words, moving ? 2 : 1);
+    print(ctx, width, height, tall, plate, words && !poster ? onPaper : onOrange, view, !words, moving ? 2 : 1);
   };
   const tick = (now: number) => {
     frame = 0;
@@ -111,6 +116,12 @@ function press(canvas: HTMLCanvasElement, words?: HTMLElement | null) {
   };
 
   return {
+    /** The camera rushes at the picture until only plain orange is left. */
+    leave() {
+      if (calm()) return;
+      move("zoom", 6, 460, 0, into);
+      move("ink", 0, 180, 280);
+    },
     /** A payment: the print rushes past the lens, "Payment sent" stands on plain orange, and the next picture comes back out of the strokes. useJustPaid in Run.tsx lasts as long as this. */
     pay(name: ArtName) {
       wanted = name;
@@ -148,22 +159,23 @@ function press(canvas: HTMLCanvasElement, words?: HTMLElement | null) {
 }
 
 /** The picture on a card, printed over all of it in the strokes of the logo. While amounts are locked it prints in one ink. Unlocking brings the second. */
-export function Art({ name, open = true, news = false, words }: { name?: ArtName; open?: boolean; news?: boolean; words?: RefObject<HTMLElement | null> }) {
+export function Art({ name, open = true, news = false, words, poster = false, leaving = false }: { name?: ArtName; open?: boolean; news?: boolean; words?: RefObject<HTMLElement | null>; poster?: boolean; leaving?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const machine = useRef<ReturnType<typeof press>>(undefined);
   const told = useRef(false);
   useLayoutEffect(() => {
-    const on = (machine.current = press(canvas.current!, words?.current));
+    const on = (machine.current = press(canvas.current!, words?.current, poster));
     const watch = new ResizeObserver(on.fit);
     watch.observe(canvas.current!);
     if (words?.current) watch.observe(words.current);
     window.addEventListener("resize", on.fit); // zooming the page changes the pixels, not the size
     return () => { on.stop(); watch.disconnect(); window.removeEventListener("resize", on.fit); };
-  }, [words]);
+  }, [words, poster]);
   useLayoutEffect(() => {
     if (news && !told.current && name) machine.current!.pay(name);
     told.current = news;
     machine.current!.show(name, open);
-  }, [name, open, news, words]);
+  }, [name, open, news, words, poster]);
+  useLayoutEffect(() => { if (leaving) machine.current!.leave(); }, [leaving]);
   return <canvas ref={canvas} className="art" aria-hidden="true" />;
 }

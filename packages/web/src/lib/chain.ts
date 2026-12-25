@@ -10,10 +10,7 @@ import deployment from "../../../contracts/deployments/97.json";
 const rpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
 
 export const CHAIN_ID = bscTestnet.id;
-export const VAULT = deployment.payrollVault as Address;
-export const COMPLIANCE = deployment.complianceACL as Address;
-export const USDC = deployment.underlyingToken as Address;
-export const CUSDC = deployment.confidentialToken as Address;
+export { COMPLIANCE, CUSDC, USDC, VAULT } from "./links";
 export const DEPLOY_BLOCK = BigInt(deployment.blocks.payrollVault);
 export const FHE_ACL = fheChain.aclContractAddress as Address;
 
@@ -38,7 +35,3 @@ declare module "wagmi" {
     config: typeof wagmiConfig;
   }
 }
-
-const explorer = bscTestnet.blockExplorers.default.url;
-export const txUrl = (hash: string) => `${explorer}/tx/${hash}`;
-export const addressUrl = (address: string) => `${explorer}/address/${address}`;

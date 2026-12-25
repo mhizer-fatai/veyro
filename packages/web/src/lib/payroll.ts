@@ -65,26 +65,30 @@ export function checkMath(slips: { gross: bigint; tax: bigint; net: bigint; taxB
   return slips.filter((s) => s.gross === s.net + s.tax && s.tax === taxOf(s.gross, s.taxBps)).length;
 }
 
+/** Where a run stands with its approver. "none" when there is no company record to ask. */
+export type Approval = "none" | "draft" | "waiting" | "approved";
+
 export const RUN = { NONE: 0, CREATED: 1, CERTIFIED: 2, EXECUTED: 3, CANCELLED: 4 } as const;
 export type RunState = { status: number; budgetCheckRequested: boolean; budgetCertified: boolean; budgetPassed: boolean };
 
 /** How far a run has got. "Payment sent", not "Paid": the token does not report a short payment. */
-export function runSteps(run: RunState): { name: string; done: boolean }[] {
+export function runSteps(run: RunState, approval: Approval = "none"): { name: string; done: boolean }[] {
   if (run.status === RUN.CANCELLED) return [{ name: "Created", done: true }, { name: "Cancelled", done: true }];
   const inBudget = run.budgetCertified && run.budgetPassed;
   const sent = run.status === RUN.EXECUTED;
   return [
     { name: "Created", done: true },
+    ...(approval === "none" ? [] : [{ name: approval === "approved" ? "Approved" : approval === "waiting" ? "Waiting for approval" : "Needs approval", done: approval === "approved" }]),
     { name: inBudget ? "Under cap" : run.budgetCertified ? "Over cap" : run.budgetCheckRequested ? "Checking budget" : "Budget check", done: inBudget },
     { name: sent ? "Payment sent" : "Payment", done: sent },
   ];
 }
 
 /** One phrase for a list row: where the run stands now. */
-export function runStatus(run: RunState) {
-  if (run.status === RUN.CERTIFIED) return "Ready to pay";
-  const steps = runSteps(run);
-  return run.status === RUN.CREATED ? steps[1]!.name : steps[steps.length - 1]!.name;
+export function runStatus(run: RunState, approval: Approval = "none") {
+  if (run.status === RUN.CERTIFIED && (approval === "none" || approval === "approved")) return "Ready to pay";
+  const steps = runSteps(run, approval);
+  return run.status === RUN.CREATED || run.status === RUN.CERTIFIED ? steps.find((step) => !step.done)!.name : steps[steps.length - 1]!.name;
 }
 
 export function newRunId(): Hex {
