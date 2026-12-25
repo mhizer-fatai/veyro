@@ -75,12 +75,12 @@ export function invoiceTasks(items: Item[], { isOwner, role, left }: Viewer): Ta
   const lacks = left !== undefined && need !== undefined && need > left ? need - left : 0n;
   const [first] = ready;
   return [
-    ...(!first ? [] : lacks ? [{ key: "invoice-funds", title: "Add funds for invoices", note: `Short by ${formatAmount(lacks)} cUSDC`, to: "/app/funds?for=invoices" }]
-      : ready.length === 1 ? [{ key: first.id, title: `Pay ${first.name}`, note: note(first), to: page(first) }]
+    ...(!first ? [] : lacks ? [{ key: "invoice-funds", title: "Add funds for invoices", note: `Short by ${formatAmount(lacks)} cUSDC`, to: "/app/funds?for=invoices", verb: "Add funds" }]
+      : ready.length === 1 ? [{ key: first.id, title: `Pay ${first.name}`, note: note(first), to: page(first), verb: "Pay" }]
       : [{ key: "invoice-pay", title: `Pay ${ready.length} invoices`, note: "Approved, and ready to pay together", to: "/app/invoices" }]),
     ...open.flatMap((item): Task[] => {
-      if (item.approval === "waiting" && !item.isMine && (role === "OWNER" || role === "APPROVER")) return [{ key: item.id, title: `Approve ${item.name}`, note: note(item), to: page(item) }];
-      if ((item.approval === "none" || item.approval === "draft") && (isOwner || item.isMine)) return [{ key: item.id, title: `Ask for approval of ${item.name}`, note: "Nobody has approved it yet", to: page(item) }];
+      if (item.approval === "waiting" && !item.isMine && (role === "OWNER" || role === "APPROVER")) return [{ key: item.id, title: `Approve ${item.name}`, note: note(item), to: page(item), verb: "Approve" }];
+      if ((item.approval === "none" || item.approval === "draft") && (isOwner || item.isMine)) return [{ key: item.id, title: `Ask for approval of ${item.name}`, note: "Nobody has approved it yet", to: page(item), verb: "Ask approval" }];
       return [];
     }),
   ];

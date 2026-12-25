@@ -39,7 +39,7 @@ function LoadedRun({ id }: { id: Hex }) {
   const known = useKnownRun(id);
   const name = run?.label ?? known.label ?? "Payroll";
   if (missing) return <Missing />;
-  if (error) return <Page head={<><Back to="/app">Dashboard</Back><Title part="title">{name}</Title></>}><ReadError error={error} retry={refetch} /></Page>;
+  if (error) return <Page head={<><Back to="/app/payroll">Payroll</Back><Title part="title">{name}</Title></>}><ReadError error={error} retry={refetch} /></Page>;
   return <RunView id={id} name={name} state={run ?? known.state} run={run} slips={slips} />;
 }
 
@@ -77,7 +77,7 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
   const readyToPay = role.isOwner && run?.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
   const paying = role.isOwner && (run?.status === RUN.CREATED || run?.status === RUN.CERTIFIED);
 
-  const head = <><Back to={onlyMine ? "/app/payslips" : "/app"}>{onlyMine ? "Payslips" : "Dashboard"}</Back><Title part="title">{name}</Title>{state ? <Steps steps={runSteps(state, approval)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
+  const head = <><Back to={onlyMine ? "/app/payslips" : "/app/payroll"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title part="title">{name}</Title>{state ? <Steps steps={runSteps(state, approval)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
   const summary = (
     <>
       <ViewSwitch view={view} setView={setView} name={viewName} />

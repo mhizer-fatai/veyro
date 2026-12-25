@@ -65,7 +65,7 @@ export function RecentActivity() {
   const { link } = useGo();
   if (news.length === 0) return null;
   return (
-    <Group className="order-1" title="Activity" action={<Link to="/app/activity" onClick={link("/app/activity", "next")} className={`text-[0.9375rem] ${linkLook}`}>See all</Link>}>
+    <Group title="Activity" action={<Link to="/app/activity" onClick={link("/app/activity", "next")} className={`text-[0.9375rem] ${linkLook}`}>See all</Link>}>
       <ul>{news.map((item) => <Item key={item.key} item={item} time={(isToday(item.at) ? clock : shortDay).format(item.at)} />)}</ul>
     </Group>
   );

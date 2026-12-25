@@ -32,9 +32,9 @@ export type View = "public" | "private";
 /** Turns a page between what anyone sees and what this wallet sees. */
 export function ViewSwitch({ view, setView, name }: { view: View; setView: (view: View) => void; name: string }) {
   return (
-    <div className="grid grid-cols-2 gap-1 rounded-2xl bg-soft p-1" role="group" aria-label="Who is looking">
+    <div className="grid grid-cols-2 gap-1 rounded-xl bg-well p-1" role="group" aria-label="Who is looking">
       {(["public", "private"] as const).map((one) => (
-        <button key={one} type="button" aria-pressed={view === one} onClick={() => setView(one)} className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium whitespace-nowrap transition-colors ${view === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>
+        <button key={one} type="button" aria-pressed={view === one} onClick={() => setView(one)} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${view === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>
           {one === "public" ? <Globe className="size-4.5" aria-hidden="true" /> : <KeyRound className="size-4.5" aria-hidden="true" />}
           {one === "public" ? "Public view" : name}
         </button>

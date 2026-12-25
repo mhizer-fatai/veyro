@@ -17,6 +17,7 @@ import { NewInvoice } from "./pages/NewInvoice";
 import { NewRun } from "./pages/NewRun";
 import { Payslips } from "./pages/Payslips";
 import { People, Vendors } from "./pages/People";
+import { Payroll } from "./pages/Runs";
 import { Run } from "./pages/Run";
 import { Team } from "./pages/Team";
 import { Shell } from "./ui/Shell";
@@ -34,6 +35,7 @@ export default function App() {
               <Routes>
                 <Route element={<Shell />}>
                   <Route index element={<Dashboard />} />
+                  <Route path="payroll" element={<Payroll />} />
                   <Route path="run/:id" element={<Run />} />
                   <Route path="new" element={<NewRun />} />
                   <Route path="invoices" element={<Invoices />} />

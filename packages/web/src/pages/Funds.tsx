@@ -71,8 +71,8 @@ function OwnerFunds({ address }: { address: Address }) {
   return (
     <Page head={head} aside={
       <>
-      <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-soft p-1" role="group" aria-label="Which money">
-        {(["payroll", "invoices"] as const).map((one) => <button key={one} type="button" aria-pressed={pot === one} disabled={busy} onClick={() => setParams(one === "invoices" ? { for: one } : {}, { replace: true })} className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium transition-colors ${pot === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>{one === "payroll" ? <Users className="size-4.5" aria-hidden="true" /> : <FileText className="size-4.5" aria-hidden="true" />}{one === "payroll" ? "Payroll" : "Invoices"}</button>)}
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-well p-1" role="group" aria-label="Which money">
+        {(["payroll", "invoices"] as const).map((one) => <button key={one} type="button" aria-pressed={pot === one} disabled={busy} onClick={() => setParams(one === "invoices" ? { for: one } : {}, { replace: true })} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors ${pot === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>{one === "payroll" ? <Users className="size-4.5" aria-hidden="true" /> : <FileText className="size-4.5" aria-hidden="true" />}{one === "payroll" ? "Payroll" : "Invoices"}</button>)}
       </div>
       <Statement facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: pot === "payroll" ? "Paid to people" : "Paid to vendors", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total={`Left for ${pot}`} value={funds.left} />
       <div className="mt-4 min-h-11 text-sm text-muted">

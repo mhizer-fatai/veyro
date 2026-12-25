@@ -1,12 +1,15 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { Link } from "react-router";
+import { useConnection } from "wagmi";
 import { runStatus, toneOf, type Approval, type RunState } from "../lib/payroll";
 import { useRecords } from "../lib/company";
 import { approvalOf } from "../lib/records";
-import { useRunStates, type RunListItem } from "../lib/runs";
+import { useCompanyRole, useRuns, useRunStates, useTotals, type RunListItem } from "../lib/runs";
+import { useSession } from "../lib/session";
 import { explain } from "../lib/tx";
-import { Amount, Blank, Button, buttonLook, Chip, Group, Hero, Problem } from "../ui";
+import { Amount, Blank, Button, buttonLook, Chip, Group, Page, Problem } from "../ui";
+import { LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
 
 const part = (options: Intl.DateTimeFormatOptions) => { const format = new Intl.DateTimeFormat("en-GB", options); return (seconds: number) => format.format(seconds * 1000); };
@@ -55,20 +58,29 @@ export function RunList({ runs, query = "", title = "Payroll", net, action }: { 
   );
 }
 
-/** The newest run, up front, with its amount still locked. */
-export function Latest({ run, query = "" }: { run: RunListItem; query?: string }) {
-  const [state] = useRunStates([run.id]) ?? [];
-  const { data: records } = useRecords();
-  const { link } = useGo();
+/** Every payroll, newest first. */
+export function Payroll() {
+  const { address } = useConnection();
+  const { isOwner, canCreate } = useCompanyRole(address);
+  const session = useSession();
+  const list = useRuns();
+  const runs = list.data ?? [];
+  const states = useRunStates(runs.map((run) => run.id)) ?? [];
+  const totals = useTotals(address, isOwner && session.unlocked, states);
+  const nets = new Map(states.map((state) => [state.id as string, totals.read(state.totalNet)]));
   return (
-    <div data-run={run.id} className="latest"><Hero name={<Status run={state} approval={approvalOf(records?.get(run.id))} />} facts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }]} action={
-      // The link covers the whole card. Any scale would shrink its reach mid-tap and lose the tap.
-      <Link to={`/app/run/${run.id}${query}`} onClick={link(`/app/run/${run.id}${query}`, "match")} className={`${buttonLook("light")} mt-3 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
-    }>
-      <h2 data-part="title" className="latest-title w-fit leading-tight wrap-anywhere">{run.label}</h2>
-      <p className="mt-0.5 text-sm">{fullDate(run.createdAt)}, {people(run.people)}</p>
-    </Hero></div>
+    <Page head={<LockHead title="Payroll" canUnlock={isOwner && runs.length > 0} action={canCreate && <NewPayrollLink />} />}>
+      {list.isError ? <ReadError error={list.error} retry={list.refetch} />
+        : list.isPending ? <p className="text-muted" role="status">Reading payroll from BNB testnet</p>
+        : runs.length === 0 ? <Empty title="No payroll yet">{canCreate ? "Create the first one. Pay is encrypted in this browser before it is sent." : "Runs appear here once the company creates one."}</Empty>
+        : <RunList title={`${runs.length} ${runs.length === 1 ? "payroll" : "payrolls"}`} runs={runs} {...(isOwner && { query: "?view=private", net: (id: string) => nets.get(id) })} />}
+    </Page>
   );
+}
+
+export function NewPayrollLink() {
+  const { link } = useGo();
+  return <Link to="/app/new" onClick={link("/app/new", "match")} className={buttonLook()}><Plus aria-hidden="true" />New payroll</Link>;
 }
 
 export function Empty({ title, children }: { title: string; children: ReactNode }) {

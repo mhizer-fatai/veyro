@@ -1,6 +1,6 @@
 import type { Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { joinNews, logNews, runTask, type LogEntry } from "../src/lib/dashboard";
+import { byMonth, joinNews, logNews, runTask, type LogEntry } from "../src/lib/dashboard";
 import { RUN, type RunState } from "../src/lib/payroll";
 
 const run = { id: `0x${"ab".repeat(32)}` as Hex, label: "December payroll", people: 4 };
@@ -47,5 +47,18 @@ describe("recent activity", () => {
     const added = (id: string) => entry(id, "EMPLOYEE_CREATED", { metadata: { walletAddress: "0xb" } });
     expect(news([added("1")]).map((n) => n.text)).toEqual(["added Ada Obi"]);
     expect(news([added("1"), added("2"), added("3"), entry("4", "APPROVAL_REJECTED")]).map((n) => n.text)).toEqual(["sent back December payroll", "added 3 people"]);
+  });
+});
+
+describe("byMonth", () => {
+  const at = (month: number, day: number) => new Date(2026, month - 1, day, 12).getTime();
+  it("adds payments up by month, newest first", () => {
+    expect(byMonth([{ at: at(11, 30), to: "people", net: 90n, tax: 10n }, { at: at(12, 1), to: "vendors", net: 95n, tax: 5n }, { at: at(12, 31), to: "people", net: 180n, tax: 20n }])).toEqual([
+      { key: "2026-12", people: 180n, vendors: 95n, tax: 25n },
+      { key: "2026-11", people: 90n, vendors: 0n, tax: 10n },
+    ]);
+  });
+  it("keeps a month locked when one of its amounts is", () => {
+    expect(byMonth([{ at: at(12, 1), to: "people", net: 90n, tax: 10n }, { at: at(12, 2), to: "people" }])).toEqual([{ key: "2026-12", people: undefined, vendors: 0n, tax: undefined }]);
   });
 });

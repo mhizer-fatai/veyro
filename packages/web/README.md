@@ -14,7 +14,8 @@ npm --workspace @veyro/web run build
 | Page | What it does |
 |---|---|
 | `/` | The public page. It loads no wallet or encryption code. "Open the app" fetches that first, then moves |
-| `/app` | The dashboard. The owner sees the money, what waits for them, where money went, open invoices, every payroll and recent activity. Approvers and makers see the same without amounts. Auditors see what was shared with them, paid people their payslips, and everyone else the public list |
+| `/app` | The dashboard. The owner sees four figures (available, open to pay, after payment, tax withheld), each split by account, then the active payroll, one table of payrolls and invoices with the next action for this person, what was paid by month and recent activity. Approvers and makers see the same without amounts. Auditors see what was shared with them, paid people their payslips, and everyone else the public list |
+| `/app/payroll` | Every payroll, newest first. The owner can unlock the net pay |
 | `/app/run/:id` | Public view, and a private view for the owner, approved auditors and each paid person. The company approves here, and the owner checks the budget, pays or cancels. Links each step to its transaction |
 | `/app/new` | Sets the first budget cap, then creates a run with pay encrypted in the browser. People from the company's list are filled in |
 | `/app/invoices` | The owner ticks approved invoices and pays up to 10 in one transaction. A vendor sees their own invoices, others see what was shared with them, and everyone else the public list |
@@ -53,16 +54,16 @@ Set `VITE_API_URL` to use `packages/backend`. Without it the app works from the 
 - There is no withdraw function. Money sent to payroll only leaves as pay, and money sent to invoices only as payments to vendors.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
-The app's navigation is one plain panel, `src/ui/SideNav.tsx`: the newest payrolls, invoices, and the company's pages for the people who run payroll. From 80rem it stands beside the page. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. Pages are white. Nothing in the app is see-through or blurred at rest. Each screen has at most one photo card (`Hero`) for its main figure. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. A list is a `Group`: its name on a pale frame, its rows on white. Forms sit in a `Box`. Main buttons and the open page in the navigation are orange. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Roboto sets everything.
+The app's navigation is one navy panel, `src/ui/SideNav.tsx`, in groups: money, company, records. From 80rem it stands beside the page, and a white bar on top names the company, the page and your role. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. App pages are pale, and everything that holds something is a white sheet with one thin edge. The public page is white. Nothing in the app is see-through or blurred at rest. Each screen has at most one photo card (`Hero`) for its main figure. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. A list is a `Group`: its name on top, its rows below. Forms sit in a `Box`. The dashboard is a work screen, so it has no photo card. Main buttons are orange, and an orange line marks the open page in the navigation. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Roboto sets everything.
 
-Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bar on the dashboard orange is people, blue is vendors and gold is tax. While amounts are locked that bar has no parts.
+Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bars by month orange is people, blue is vendors and gold is tax. While amounts are locked those bars have no parts and the same length. "After payment" turns red when an account is short.
 
 ## On a phone
 
 - The top bar, the menu and the pay button leave room for the phone's own parts through `env(safe-area-inset-*)`: the time, signal and battery on top, the home bar below, the camera at the side when the phone lies flat. On an iPhone 16 that is 59 px on top and 34 px below.
 - The top bar stays in reach while the page scrolls under it. A line shows under it once the page has moved.
 - The photo card opens the page, right under the title or the view switch. Unlock, notes and checks go below it. The whole card then fits above the pay button in Safari on an iPhone 16, about 393 by 659 px.
-- Tablets get the same single column with a larger card. From 64rem most pages have two columns, and on `/app` what waits for you stands beside the money.
+- Tablets get the same single column with a larger card. From 64rem most pages have two columns, and the payables table on `/app` gets its columns.
 
 ## Motion
 
@@ -70,7 +71,7 @@ Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts
 |---|---|---|
 | Crash zoom | The camera pulls back from the rock the first time a card shows. When a payment goes through, the camera rushes in, "Payment sent" stands on the photo, and the camera comes back | `Hero` in `src/ui/index.tsx`, `src/index.css` |
 | Whip pan | Between pages, up and down in the order of the navigation. An open menu slides away while the page swings | `src/ui/motion.ts` |
-| Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. Same from the funds card on the dashboard to Funds. An invoice's row turns into its page the same way | `src/ui/motion.ts` |
+| Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. An invoice's row turns into its page the same way | `src/ui/motion.ts` |
 | Opening | On the public page the words land one by one, then the logo's strokes cover "salary". "Open the app" rushes the camera into the dunes, and the app opens out of them | `src/pages/Landing.tsx`, `src/index.css` |
 | Shape morph | Locked strokes turn into figures on unlock, and back on lock | `src/ui/morph.ts` |
 

@@ -8,7 +8,7 @@ import { calm, useGo } from "./motion";
 
 /** A screen's heading. The part name lets it travel from the list to the page it opens. */
 export function Title({ part, children }: { part?: string; children: ReactNode }) {
-  return <h1 data-part={part} className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere sm:text-4xl">{children}</h1>;
+  return <h1 data-part={part} className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere sm:text-[2rem]">{children}</h1>;
 }
 
 /** The way back from a page the navigation does not list. */
@@ -26,7 +26,7 @@ export function Back({ to, children }: { to: string; children: ReactNode }) {
 export function Page({ head, aside, children }: { head: ReactNode; aside?: ReactNode; children?: ReactNode }) {
   return (
     <main>
-      <header className="pt-2 pb-5 sm:pt-5 sm:pb-7 xl:pt-10">{head}</header>
+      <header className="pt-2 pb-5 sm:pt-5 sm:pb-7 xl:pt-7">{head}</header>
       {aside ? <div className="grid items-start gap-5 lg:grid-cols-[20.5rem_minmax(0,1fr)] lg:gap-6"><div className="min-w-0">{aside}</div><div className="min-w-0">{children}</div></div> : children}
     </main>
   );
@@ -34,7 +34,7 @@ export function Page({ head, aside, children }: { head: ReactNode; aside?: React
 
 /** A filled block that holds one group of related things. */
 export function Box({ className = "", ...props }: ComponentProps<"section">) {
-  return <section {...props} className={`rounded-[1.25rem] bg-soft px-5 sm:px-6 ${className}`} />;
+  return <section {...props} className={`box px-5 sm:px-6 ${className}`} />;
 }
 
 type Fact = { name: string; value: ReactNode };

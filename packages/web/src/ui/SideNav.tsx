@@ -1,4 +1,4 @@
-import { CircleUserRound, FileText, History, LayoutDashboard, Menu, ReceiptText, ShieldCheck, Store, UserCog, Users, Vault, X, type LucideIcon } from "lucide-react";
+import { Banknote, ChevronRight, CircleUserRound, FileText, History, LayoutDashboard, Menu, ReceiptText, ShieldCheck, Store, UserCog, Users, Vault, X, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { useConnection } from "wagmi";
@@ -9,14 +9,15 @@ import { useCompanyRole, useRuns, useRunStates } from "../lib/runs";
 import { Step, WalletMark } from "./index";
 import { useGo } from "./motion";
 
-/** From top to bottom, so a page can come in from the side it stands on. A payroll belongs to the dashboard, an invoice to the invoices. */
-const order = ["/app", "/app/invoices", "/app/payslips", "/app/auditors", "/app/people", "/app/vendors", "/app/team", "/app/funds", "/app/activity", "/app/account"];
-const placeOf = (path: string) => order.indexOf(path === "/app/new" || path.startsWith("/app/run/") ? "/app" : path.startsWith("/app/invoices/") ? "/app/invoices" : path);
+/** From top to bottom, so a page can come in from the side it stands on. A payroll belongs to payroll, an invoice to the invoices. */
+const pages = [["/app", "Dashboard"], ["/app/payroll", "Payroll"], ["/app/invoices", "Invoices"], ["/app/funds", "Funds"], ["/app/people", "People"], ["/app/vendors", "Vendors"], ["/app/team", "Team"], ["/app/payslips", "Payslips"], ["/app/auditors", "Auditors"], ["/app/activity", "Activity"], ["/app/account", "Account"]] as const;
+const homeOf = (path: string) => (path === "/app/new" || path.startsWith("/app/run/") ? "/app/payroll" : path.startsWith("/app/invoices/") ? "/app/invoices" : path);
+const placeOf = (path: string) => pages.findIndex(([to]) => to === homeOf(path));
 
 /** The page on screen, without a slash at the end. */
 const usePath = () => useLocation().pathname.replace(/\/$/, "");
 
-/** How to open a page from here. The dashboard and a run share a card, so one turns into the other. */
+/** How to open a page from here. Payroll and a run share a card, so one turns into the other. */
 function useOpen() {
   const pathname = usePath();
   const { link } = useGo();
@@ -30,7 +31,7 @@ function useOpen() {
 function Item({ to, icon: Icon, children }: { to: string; icon: LucideIcon; children: ReactNode }) {
   const pathname = usePath();
   const open = useOpen();
-  const inside = to === "/app" ? pathname === "/app/new" : pathname.startsWith(`${to}/`); // a page that belongs to this one
+  const inside = to === "/app/payroll" ? pathname === "/app/new" : to !== "/app" && pathname.startsWith(`${to}/`); // a page that belongs to this one
   return (
     <Link to={to} onClick={open(to)} aria-current={pathname === to ? "page" : inside ? "true" : undefined} className="side-item">
       <Icon className="size-4.5 shrink-0" strokeWidth={1.75} aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{children}</span>
@@ -38,7 +39,7 @@ function Item({ to, icon: Icon, children }: { to: string; icon: LucideIcon; chil
   );
 }
 
-/** The newest runs, hanging from the dashboard. A tick means it is paid. */
+/** The newest runs, hanging from payroll. A tick means it is paid. */
 function Recent() {
   const pathname = usePath();
   const open = useOpen();
@@ -65,32 +66,56 @@ function Panel({ close }: { close?: ReactNode }) {
   const open = useOpen();
   return (
     <>
-      <div className="side-top"><Link to="/" aria-label="Veyro website" className="side-logo"><img src="/logo.svg" alt="Veyro" className="h-7" /></Link>{close}</div>
+      <div className="side-top"><Link to="/" aria-label="Veyro website" className="side-logo"><img src="/logo-light.svg" alt="Veyro" className="h-7" /></Link>{close}</div>
+      {close && company && <p className="side-company">{company.name}</p>}
       <div className="side-list">
+        <ul><li><Item to="/app" icon={LayoutDashboard}>Dashboard</Item></li></ul>
+        <h2 className="side-head">Money</h2>
         <ul>
-          <li><Item to="/app" icon={LayoutDashboard}>Dashboard</Item><Recent /></li>
+          <li><Item to="/app/payroll" icon={Banknote}>Payroll</Item><Recent /></li>
           <li><Item to="/app/invoices" icon={FileText}>Invoices</Item></li>
-          <li><Item to="/app/payslips" icon={ReceiptText}>Payslips</Item></li>
-          <li><Item to="/app/auditors" icon={ShieldCheck}>Auditors</Item></li>
+          {isOwner && <li><Item to="/app/funds" icon={Vault}>Funds</Item></li>}
         </ul>
-        {(isOwner || company) && (hasServer || isOwner) && (
+        {hasServer && (isOwner || company) && (
           <>
-            <h2 className="side-head">{company?.name ?? "Company"}</h2>
+            <h2 className="side-head">Company</h2>
             <ul>
-              {hasServer && <li><Item to="/app/people" icon={Users}>People</Item></li>}
-              {hasServer && <li><Item to="/app/vendors" icon={Store}>Vendors</Item></li>}
-              {hasServer && <li><Item to="/app/team" icon={UserCog}>Team</Item></li>}
-              {isOwner && <li><Item to="/app/funds" icon={Vault}>Funds</Item></li>}
-              <li><Item to="/app/activity" icon={History}>Activity</Item></li>
+              <li><Item to="/app/people" icon={Users}>People</Item></li>
+              <li><Item to="/app/vendors" icon={Store}>Vendors</Item></li>
+              <li><Item to="/app/team" icon={UserCog}>Team</Item></li>
             </ul>
           </>
         )}
+        <h2 className="side-head">Records</h2>
+        <ul>
+          <li><Item to="/app/payslips" icon={ReceiptText}>Payslips</Item></li>
+          <li><Item to="/app/auditors" icon={ShieldCheck}>Auditors</Item></li>
+          {(isOwner || company) && <li><Item to="/app/activity" icon={History}>Activity</Item></li>}
+        </ul>
       </div>
       <Link to="/app/account" onClick={open("/app/account")} aria-current={pathname === "/app/account" ? "page" : undefined} className="side-item side-account">
         {address ? <WalletMark address={address} className="size-9" /> : <CircleUserRound className="size-9 shrink-0" strokeWidth={1.25} aria-hidden="true" />}
-        <span className="min-w-0"><span className="block font-semibold text-ink">Account</span><span className="block text-muted">{address ? shorten(address) : "No wallet connected"}</span></span>
+        <span className="min-w-0"><span className="block font-medium">Account</span><span className="block side-quiet">{address ? shorten(address) : "No wallet connected"}</span></span>
       </Link>
     </>
+  );
+}
+
+const roles: Record<string, string> = { OWNER: "Owner", APPROVER: "Approver", OPS_ADMIN: "Maker" };
+
+/** Above the page on a desktop: whose books these are, where you are in them, and what you may do. */
+function TopBar() {
+  const path = usePath();
+  const { address } = useConnection();
+  const { isOwner, isAuditor } = useCompanyRole(address);
+  const { company } = useCompany();
+  const role = isOwner ? "Owner" : company ? roles[company.role] : isAuditor ? "Auditor" : undefined;
+  const page = pages[placeOf(path)]?.[1];
+  return (
+    <div className="top">
+      <p className="flex min-w-0 items-center gap-1.5">{company && <><span className="truncate font-medium">{company.name}</span><ChevronRight className="size-4 shrink-0 text-muted" aria-hidden="true" /><span className="text-muted">{page}</span></>}</p>
+      <p className="flex shrink-0 items-center gap-4 text-sm"><span className="text-muted">BNB testnet</span>{role && <span className="top-role">{role}</span>}</p>
+    </div>
   );
 }
 
@@ -112,6 +137,7 @@ export function SideNav() {
   return (
     <>
       <nav className="side" aria-label="Main"><Panel /></nav>
+      <TopBar />
       <header className="bar">
         <button type="button" onClick={() => drawer.current?.showModal()} aria-label="Menu" aria-haspopup="dialog" className="bar-button -ml-2.5"><Menu aria-hidden="true" /></button>
         <Link to="/" aria-label="Veyro website" className="py-2 pl-4"><img src="/logo.svg" alt="Veyro" className="h-7" /></Link>
