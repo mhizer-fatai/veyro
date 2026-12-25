@@ -4,21 +4,20 @@ import { useConnection } from "wagmi";
 import { useCompany, useCreateCompany, useSignIn, type Company } from "../lib/company";
 import { useCompanyRole } from "../lib/runs";
 import { explain } from "../lib/tx";
-import type { ArtName } from "./art";
 import { Blank, Box, Button, field, FieldError, Page, Problem } from "./index";
 import { ConnectPrompt } from "./Shell";
 
 /** A screen that only the people who run a company's payroll can open. It asks for what is still missing: a wallet, a sign-in, a company. `frame` is the page heading while it asks. */
-export function WithCompany({ art, frame, children }: { art: ArtName; frame: ReactNode; children: (company: Company) => ReactNode }) {
+export function WithCompany({ frame, children }: { frame: ReactNode; children: (company: Company) => ReactNode }) {
   const { address } = useConnection();
   const { login, signIn, isPending, error } = useSignIn();
   const role = useCompanyRole(address);
   const { company, isLoading, error: failed, refetch } = useCompany();
 
   const show = (body: ReactNode) => <Page head={frame}>{body}</Page>;
-  if (!address) return show(<ConnectPrompt art={art}>Connect the wallet you run payroll with.</ConnectPrompt>);
+  if (!address) return show(<ConnectPrompt>Connect the wallet you run payroll with.</ConnectPrompt>);
   if (!login) return show(
-    <Blank art={art} action={<Button onClick={signIn} disabled={isPending}><KeyRound aria-hidden="true" />{isPending ? "Sign in your wallet" : "Sign in"}</Button>}>
+    <Blank action={<Button onClick={signIn} disabled={isPending}><KeyRound aria-hidden="true" />{isPending ? "Sign in your wallet" : "Sign in"}</Button>}>
       <p className="max-w-sm font-display text-xl leading-snug font-semibold tracking-tight lg:max-w-md lg:text-3xl lg:leading-tight">Sign in to open your company.</p>
       <p className="mt-2.5 max-w-xs text-muted">One free signature. It cannot move money or read an amount.</p>
       {error && <div className="mt-3"><Problem>{explain(error)}</Problem></div>}

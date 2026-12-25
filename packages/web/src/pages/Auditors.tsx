@@ -31,12 +31,12 @@ const head = <Title>Auditors</Title>;
 
 function SharedWithMe({ me, runs }: { me: Auditor; runs: RunListItem[] }) {
   const mine = runs.filter((run) => me.canRead.has(run.id));
-  if (mine.length === 0) return <Empty art="ledger" title="Nothing shared with you yet">The company approved this wallet. Ask it to share the payroll you need to check.</Empty>;
+  if (mine.length === 0) return <Empty title="Nothing shared with you yet">The company approved this wallet. Ask it to share the payroll you need to check.</Empty>;
   return <><p className="mb-6 max-w-lg text-muted">The company shared these with you. Open one to read the amounts and check the tax.</p><RunList runs={mine} query="?view=private" /></>;
 }
 
 function PublicList({ auditors }: { auditors: Auditor[] }) {
-  if (auditors.length === 0) return <Empty art="ledger" title="No auditors yet">An auditor can read the payrolls a company shares with them. Everyone else sees only that the payroll happened.</Empty>;
+  if (auditors.length === 0) return <Empty title="No auditors yet">An auditor can read the payrolls a company shares with them. Everyone else sees only that the payroll happened.</Empty>;
   return (
     <>
       <p className="mb-6 max-w-lg text-muted">Wallets the company trusts to read payroll. The list is public. The amounts are not.</p>

@@ -14,10 +14,10 @@ import { approvalOf } from "../lib/records";
 import { useCompanyRole, useFunds, useKnownRun, useReadable, useRun, useRunTxs, type RunTxs } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
-import { Amount, Back, Box, Button, buttonLook, Countdown, Page, Problem, Statement, Strokes, Title, Wallet, WalletMark } from "../ui";
+import { Amount, Back, Box, Button, buttonLook, Countdown, Page, Problem, Statement, Step, Title, Wallet, WalletMark } from "../ui";
 import { calm, useGo } from "../ui/motion";
 import { useConnectWallet } from "../ui/Shell";
-import { pictureOf, ReadError } from "./Runs";
+import { ReadError } from "./Runs";
 
 type RunData = NonNullable<ReturnType<typeof useRun>["run"]>;
 type Slip = ReturnType<typeof useRun>["slips"][number];
@@ -56,7 +56,7 @@ function useJustPaid(status?: number) {
   useEffect(() => {
     if (!paid) return;
     document.querySelector(".hero")?.scrollIntoView({ block: "nearest", behavior: calm() ? "auto" : "smooth" });
-    const timer = setTimeout(() => setPaid(false), 2450); // as long as pay() in art.tsx
+    const timer = setTimeout(() => setPaid(false), 2450); // as long as the news on the card in index.css
     return () => clearTimeout(timer);
   }, [paid]);
   return paid;
@@ -114,9 +114,9 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
       </div>
       <div className="mt-3">
         {onlyMine ? rows.map((s, i) => (
-          <div key={i} className="not-first:mt-5"><Statement art={pictureOf(state)} facts={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
+          <div key={i} className="not-first:mt-5"><Statement facts={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
         )) : (
-          <Statement art={pictureOf(state)} facts={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
+          <Statement facts={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
         )}
       </div>
       {/* Under the card, so the card holds still and stays in view. Locked or open, this takes two lines. */}
@@ -165,7 +165,7 @@ const Less = ({ value }: { value?: bigint }) => <>{!!value && "− "}<Amount val
 function Steps({ run, approval }: { run: RunState; approval: Approval }) {
   return (
     <ol className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-      {runSteps(run, approval).map((s) => <li key={s.name} className={`flex items-center gap-1.5 font-medium whitespace-nowrap ${s.done ? "" : "text-muted"}`}><Strokes steps={[s.done]} />{s.name}{!s.done && <span className="sr-only">, not done</span>}</li>)}
+      {runSteps(run, approval).map((s) => <li key={s.name} className={`flex items-center gap-1.5 font-medium whitespace-nowrap ${s.done ? "" : "text-muted"}`}><Step done={s.done} />{s.name}{!s.done && <span className="sr-only">, not done</span>}</li>)}
     </ol>
   );
 }

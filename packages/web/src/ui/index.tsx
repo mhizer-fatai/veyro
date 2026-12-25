@@ -3,9 +3,8 @@ import type { LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { addressUrl } from "../lib/links";
 import { formatAmount, shorten } from "../lib/payroll";
-import { Art, type ArtName } from "./art";
 import { useMorph } from "./morph";
-import { useGo } from "./motion";
+import { calm, useGo } from "./motion";
 
 /** A screen's heading. When it opens the page it leaves room for the logo on its right. The part name lets it travel from the list to the page it opens. */
 export function Title({ part, children }: { part?: string; children: ReactNode }) {
@@ -35,16 +34,21 @@ export function Page({ head, aside, children }: { head: ReactNode; aside?: React
 
 /** A filled block that holds one group of related things. */
 export function Box({ className = "", ...props }: ComponentProps<"section">) {
-  return <section {...props} className={`rounded-3xl bg-soft px-5 sm:px-6 ${className}`} />;
+  return <section {...props} className={`rounded-[1.25rem] bg-soft px-5 sm:px-6 ${className}`} />;
 }
 
 type Fact = { name: string; value: ReactNode };
 
-/** The orange card with a screen's main figure. Its picture is printed over all of it, its words stand on the left. News, like a sent payment, takes the card over for a moment. */
-export function Hero({ name, art, open, facts = [], action, news, children }: { name: ReactNode; art?: ArtName; open?: boolean; facts?: Fact[]; action?: ReactNode; news?: string; children: ReactNode }) {
+/** The camera pulls back from the rock the first time a card shows. After that the picture is just there. */
+let arrived = false;
+
+/** The card with a screen's main figure, on a photo in Veyro's orange. News, like a sent payment, takes the card over for a moment. */
+export function Hero({ name, facts = [], action, news, children }: { name: ReactNode; facts?: Fact[]; action?: ReactNode; news?: string; children: ReactNode }) {
+  const [arrive] = useState(() => !arrived && !calm() && !document.documentElement.dataset.move);
+  useEffect(() => { arrived = true; }, []);
   return (
     <div className="hero" data-part="block" data-news={news ? "" : undefined}>
-      <Art name={art} open={open} news={!!news} />
+      <img src="/photo/canyon.webp" alt="" className="hero-photo" data-arrive={arrive ? "" : undefined} />
       {news && <p className="hero-news" role="status">{news}</p>}
       <div className="hero-body">
         <p className="font-semibold">{name}</p>
@@ -58,30 +62,27 @@ export function Hero({ name, art, open, facts = [], action, news, children }: { 
   );
 }
 
-/** The total first, then the two parts it comes from. Strokes stand for a total that is locked, and the picture prints in one ink. Long totals shrink, so they stay clear of it. */
-export function Statement({ art, facts, total, value, news }: { art?: ArtName; facts: Fact[]; total: string; value?: bigint; news?: string }) {
+/** The total first, then the two parts it comes from. Strokes stand for a total that is locked. Long totals shrink. */
+export function Statement({ facts, total, value, news }: { facts: Fact[]; total: string; value?: bigint; news?: string }) {
   const open = value !== undefined;
   return (
-    <Hero name={`${total}, cUSDC`} art={art} open={open} facts={facts} news={news}>
+    <Hero name={`${total}, cUSDC`} facts={facts} news={news}>
       <p data-part="net" className="hero-figure w-fit" style={{ "--length": open ? formatAmount(value).length : 0 } as CSSProperties}><Amount value={value} /></p>
     </Hero>
   );
 }
 
-/** What a screen shows before there is anything in it: the same kind of picture, printed on paper. */
-export function Blank({ art, action, children }: { art: ArtName; action?: ReactNode; children: ReactNode }) {
-  const words = useRef<HTMLDivElement>(null);
-  return <Box className="blank"><div ref={words}>{children}{action && <div className="mt-5">{action}</div>}</div><Art name={art} words={words} /></Box>;
+/** What a screen shows before there is anything in it: a landscape under the words. */
+export function Blank({ action, children }: { action?: ReactNode; children: ReactNode }) {
+  return <section className="blank">{children}{action && <div className="mt-5">{action}</div>}</section>;
 }
 
-/** Strokes of the logo, one for each step. A solid stroke is a step that is done. */
-export function Strokes({ steps }: { steps: boolean[] }) {
-  return (
-    <svg viewBox={`0 0 ${4.4 + steps.length * 6.6} 14`} className="strokes" aria-hidden="true">
-      {steps.map((done, i) => <path key={i} d={`M${6.1 + i * 6.6} 0.7h3.8L${4.6 + i * 6.6} 13.3h-3.8z`} data-done={done ? "" : undefined} />)}
-    </svg>
-  );
-}
+/** One step of a payroll: ticked, or still open. */
+export const Step = ({ done }: { done: boolean }) => (
+  <svg viewBox="0 0 16 16" className="step size-4 shrink-0" fill="none" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {done ? <><circle cx="8" cy="8" r="7" fill="currentColor" /><path d="m5.2 8.2 2 2 3.6-4" stroke="var(--step-tick, #fff)" /></> : <circle cx="8" cy="8" r="6.1" stroke="currentColor" />}
+  </svg>
+);
 
 /** One line of a list: name on the left, value on the right. */
 export function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: string; children: ReactNode }) {
@@ -105,7 +106,7 @@ export function WalletMark({ address, className = "size-10" }: { address: string
   hash = (hash ^ (hash >>> 13)) >>> 0;
   const [back, front] = inks[hash % inks.length]!;
   return (
-    <svg viewBox="0 0 40 40" className={`shrink-0 rounded-xl ${className}`} aria-hidden="true">
+    <svg viewBox="0 0 40 40" className={`shrink-0 rounded-full ${className}`} aria-hidden="true">
       <rect width="40" height="40" fill={back} />
       {[0, 1, 2, 3].map((i) => { const h = 8 + ((hash >>> (i * 5 + 3)) % 5) * 4; const x = 7.5 + i * 6.6, y = 20 - h / 2; return <path key={i} d={`M${x + h * 0.22} ${y}h4.6l${-h * 0.44} ${h}h-4.6z`} fill={front} />; })}
     </svg>

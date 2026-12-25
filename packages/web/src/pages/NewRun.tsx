@@ -28,11 +28,11 @@ export function NewRun() {
   const role = useCompanyRole(address);
   const cap = useBudgetCapSet();
   if (address && role.canCreate && cap.isSet)
-    return hasServer ? <WithCompany art="typewriter" frame={head}>{() => <Page head={head}><FromPeople address={address} /></Page>}</WithCompany> : <Page head={head}><RunForm address={address} /></Page>;
+    return hasServer ? <WithCompany frame={head}>{() => <Page head={head}><FromPeople address={address} /></Page>}</WithCompany> : <Page head={head}><RunForm address={address} /></Page>;
   return (
     <Page head={head}>
       {!address ? (
-        <ConnectPrompt art="typewriter">Connect the company or HR wallet to create payroll.</ConnectPrompt>
+        <ConnectPrompt>Connect the company or HR wallet to create payroll.</ConnectPrompt>
       ) : role.isLoading || cap.isPending ? (
         <p role="status" className="text-muted">Checking this wallet</p>
       ) : cap.isError ? (
@@ -144,7 +144,7 @@ function RunForm({ address, people: team = [] }: { address: Address; people?: Em
       </fieldset>
       {/* On a phone the card opens the page, like on every other screen, and the button ends it. On desktop they stand together. */}
       <div className="contents lg:sticky lg:top-6 lg:grid lg:gap-4">
-        <div className="order-first lg:order-none"><Statement total="Total gross" value={total} art="typewriter" facts={[{ name: "People", value: paid.length }, { name: "Tax", value: <Amount value={tax} /> }]} /></div>
+        <div className="order-first lg:order-none"><Statement total="Total gross" value={total} facts={[{ name: "People", value: paid.length }, { name: "Tax", value: <Amount value={tax} /> }]} /></div>
         <div>
           <Button type="submit" className="h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create payroll"}</Button>
           <p className="mt-3 text-sm text-muted">Pay is encrypted on this device before it is sent. The payroll name, wallets and tax rates are public.{team.length > 0 && " People's names are not."}</p>

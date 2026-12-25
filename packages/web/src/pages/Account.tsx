@@ -18,11 +18,11 @@ export function Account() {
   const { login, signIn, signOut, isPending, error } = useSignIn();
   const { company } = useCompany();
   const head = <Title>Account</Title>;
-  if (!address) return <Page head={head}><ConnectPrompt art="badge">Connect a wallet to create payroll, read your payslips or audit a run.</ConnectPrompt></Page>;
+  if (!address) return <Page head={head}><ConnectPrompt>Connect a wallet to create payroll, read your payslips or audit a run.</ConnectPrompt></Page>;
   const access = role.isLoading ? "Checking" : role.isOwner ? "Company owner" : company ? roleNames[company.role] : role.canCreate ? "Can create payroll" : role.isAuditor ? "Auditor" : "Own payslips only";
   return (
     <Page head={head} aside={
-      <Hero name="Your wallet" art="badge" facts={[{ name: "Access", value: access }, { name: "Network", value: chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet" }]}>
+      <Hero name="Your wallet" facts={[{ name: "Access", value: access }, { name: "Network", value: chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet" }]}>
         <p className="flex items-center gap-3 font-display text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]"><WalletMark address={address} className="size-10 ring-2 ring-white" /><Wallet address={address} /></p>
       </Hero>
     }>

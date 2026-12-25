@@ -11,7 +11,7 @@ const head = <><Back to="/app">Payroll</Back><Title>People</Title></>;
 export const walletProblem = (text: string) => (text.trim().length === 42 ? "Check this address for a typo" : "Enter a wallet address");
 
 export function People() {
-  return <WithCompany art="queue" frame={head}>{(company) => <List canEdit={company.role !== "APPROVER"} />}</WithCompany>;
+  return <WithCompany frame={head}>{(company) => <List canEdit={company.role !== "APPROVER"} />}</WithCompany>;
 }
 
 function List({ canEdit }: { canEdit: boolean }) {

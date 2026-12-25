@@ -18,7 +18,7 @@ export function Funds() {
   const { address } = useConnection();
   const role = useCompanyRole(address);
   return (
-    !address ? <Page head={head}><ConnectPrompt art="vault">Connect the company wallet to add money to payroll.</ConnectPrompt></Page>
+    !address ? <Page head={head}><ConnectPrompt>Connect the company wallet to add money to payroll.</ConnectPrompt></Page>
       : role.isLoading ? <Page head={head}><p className="text-muted" role="status">Checking this wallet</p></Page>
       : !role.isOwner ? <Page head={head}><p className="max-w-lg text-muted">Only the company owner manages payroll funds. Switch to the company wallet.</p></Page>
       : <OwnerFunds address={address} />
@@ -66,7 +66,7 @@ function OwnerFunds({ address }: { address: Address }) {
   return (
     <Page head={head} aside={
       <>
-      <Statement art="vault" facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: "Paid to people", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total="Left for payroll" value={funds.left} />
+      <Statement facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: "Paid to people", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total="Left for payroll" value={funds.left} />
       <div className="mt-4 min-h-11 text-sm text-muted">
         {funds.error ? <ReadError error={funds.error} retry={funds.refetch} />
           : !session.unlocked ? (

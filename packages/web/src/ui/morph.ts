@@ -88,11 +88,11 @@ export function pieces(family: string, layout: Layout, size: number, shift: { st
   ].flat();
 }
 
-export const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (2 - 2 * t) ** 4 / 2); // the same curve as --ease-in-out
+const ease = (t: number) => (t < 0.5 ? 8 * t ** 4 : 1 - (2 - 2 * t) ** 4 / 2); // the same curve as --ease-in-out
 const TURN = 380, WAVE = 110; // ms
-export const LENGTH = TURN + WAVE;
+const LENGTH = TURN + WAVE;
 /** Locking is quicker than unlocking. */
-export const BACK = 1.8;
+const BACK = 1.8;
 
 function measure(box: HTMLElement, text: string): Layout | undefined {
   const node = box.querySelector("span")?.firstChild;

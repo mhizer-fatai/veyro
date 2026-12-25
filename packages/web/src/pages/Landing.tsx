@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { flushSync } from "react-dom";
 import { hasServer } from "../lib/api";
 import { addressUrl, COMPLIANCE, CUSDC, USDC, VAULT } from "../lib/links";
 import { loadApp } from "../lib/load";
 import { parseAmount, parseRate, shorten, taxOf } from "../lib/payroll";
-import { Amount, Box, buttonLook, field, FieldError, More, Statement } from "../ui";
-import { Art, type ArtName } from "../ui/art";
+import { Amount, buttonLook, field, FieldError, More } from "../ui";
 import { calm, useGo } from "../ui/motion";
 
 const sections = [["try", "Try it"], ["how", "How it works"], ["questions", "Questions"]] as const;
@@ -26,7 +24,7 @@ export function Landing() {
     return () => watch.disconnect();
   }, []);
 
-  /** From the first screen the camera rushes into the picture, and the app opens out of the orange. */
+  /** From the first screen the camera rushes into the dunes, and the app opens out of them. */
   const enter = async (e: MouseEvent) => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
@@ -44,7 +42,7 @@ export function Landing() {
   return (
     <div className="landing" data-leaving={leaving ? "" : undefined}>
       <a href="#try" className="skip">Skip to content</a>
-      <Opening place={top} leaving={leaving}>{open("light", "h-12 px-6 text-base!")}</Opening>
+      <Opening place={top}>{open("primary", "h-12 px-6 text-base!")}</Opening>
       <main>
         <div className="status-bar" aria-hidden="true" />
         <TryIt />
@@ -52,10 +50,11 @@ export function Landing() {
         <Contracts />
         <Questions />
         <section ref={end} className="ending">
+          <Dunes />
           <h2>Run your first payroll<br />on testnet</h2>
-          <p className="mt-4 max-w-md text-lg text-muted">You need a browser wallet. The test money is free and has no value.</p>
+          <p className="mt-4 max-w-md text-muted">You need a browser wallet. The test money is free and has no value.</p>
           {open("primary", "mt-7 h-12 px-6 text-base!")}
-          <img src="/logo.svg" alt="" className="ending-mark" loading="lazy" />
+          <span className="ending-mark" aria-hidden="true" />
         </section>
       </main>
       <nav className="dock landing-dock" aria-label="Page" inert={!past} data-shown={past ? "" : undefined}>
@@ -68,22 +67,26 @@ export function Landing() {
 
 const Words = ({ children, from = 0 }: { children: string; from?: number }) => children.split(" ").map((word, i) => <span key={i}><span className="word" style={{ "--i": from + i } as CSSProperties}>{word}</span> </span>);
 
-function Opening({ place, leaving, children }: { place: RefObject<HTMLElement | null>; leaving: boolean; children: ReactNode }) {
-  const words = useRef<HTMLDivElement>(null);
+const Dunes = ({ now }: { now?: boolean }) => <picture><source media="(max-width: 47.99rem)" srcSet="/photo/dunes-tall.webp" /><img src="/photo/dunes.webp" alt="" className="land" loading={now ? "eager" : "lazy"} /></picture>;
+
+function Opening({ place, children }: { place: RefObject<HTMLElement | null>; children: ReactNode }) {
   return (
-    <header ref={place} className="opening" data-part="block">
+    <header ref={place} className="opening">
       <div className="opening-bar">
         <nav aria-label="On this page">{sections.map(([id, name]) => <a key={id} href={`#${id}`}>{name}</a>)}</nav>
-        <span className="opening-logo" role="img" aria-label="Veyro" />
+        <img src="/logo.svg" alt="Veyro" />
       </div>
-      <div ref={words} className="opening-words">
+      <div className="opening-words">
         <h1><span className="block"><Words>Prove the tax.</Words></span><span className="block"><Words from={3}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 5 } as CSSProperties}>salary.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
         <div className="opening-offer">
           <p>Pay your team on BNB Chain with every salary encrypted. Your auditor can still check the figures.</p>
           {children}
         </div>
       </div>
-      <Art name="slip-wide" words={words} poster leaving={leaving} />
+      <div className="scene" data-part="block">
+        <Dunes now />
+        <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/run.webp" alt="A payroll in Veyro, unlocked by the company: net pay, tax withheld and each person's figures. Test data." className="screen" /></picture>
+      </div>
     </header>
   );
 }
@@ -106,10 +109,10 @@ function TryIt() {
   const net = valid ? pay - tax : 0n;
   return (
     <section id="try" className="band">
+      <div className="lead"><h2>Type a salary.<br />See who can read it.</h2><p>On chain, a payslip is public and its amounts are not. Who can open them depends on who is asking.</p></div>
       <div className="try">
         <div>
-          <h2>Type a salary.<br />See who can read it.</h2>
-          <div className="mt-7 grid max-w-md grid-cols-[1fr_7rem] gap-3">
+          <div className="grid max-w-md grid-cols-[1fr_7rem] gap-3">
             <div><label htmlFor="try-gross" className="text-sm font-medium">Your gross pay, cUSDC</label><input id="try-gross" className={`${field} mt-1 h-13 text-lg`} value={gross} inputMode="decimal" autoComplete="off" aria-invalid={pay === null} aria-describedby={pay === null ? "try-gross-error" : undefined} onChange={(e) => setGross(e.target.value)} />{pay === null && <FieldError id="try-gross-error">Enter an amount</FieldError>}</div>
             <div><label htmlFor="try-rate" className="text-sm font-medium">Tax rate, %</label><input id="try-rate" className={`${field} mt-1 h-13 text-lg`} value={rate} inputMode="decimal" autoComplete="off" aria-invalid={bps === null} aria-describedby={bps === null ? "try-rate-error" : undefined} onChange={(e) => setRate(e.target.value)} />{bps === null && <FieldError id="try-rate-error">Enter 0 to 100</FieldError>}</div>
           </div>
@@ -120,67 +123,54 @@ function TryIt() {
             <div><span className="viewers-lens" style={{ transform: `translateX(${viewer * 100}%)` }} aria-hidden="true" />
             {viewers.map(({ name }, i) => <label key={name} data-on={i === viewer ? "" : undefined}><input type="radio" name="viewer" className="sr-only" checked={i === viewer} onChange={() => setViewer(i)} />{name}</label>)}</div>
           </fieldset>
-            <p className="min-h-20 text-lg" aria-live="polite">{viewers[viewer]!.sees}</p>
+            <p className="min-h-18 text-[1.0625rem]" aria-live="polite">{viewers[viewer]!.sees}</p>
           </div>
         </div>
-        <div>
-          <Statement art="slip" total="Your net pay" value={mine ? net : undefined} facts={[{ name: "Gross pay", value: <Amount value={mine ? pay : undefined} /> }, { name: "Tax withheld", value: <Amount value={mine ? tax : undefined} /> }]} />
-          <Box className="mt-3 py-1.5"><dl>
-            <Row name="A colleague's net pay" value={all ? theirs : undefined} />
-            <Row name="Total tax withheld" value={all ? tax + taxOf(COLLEAGUE.gross, COLLEAGUE.bps) : undefined} />
-          </dl></Box>
+        <div className="scene">
+          <Dunes />
+          <div className="screen payslip">
+            <p className="font-medium">Your net pay, cUSDC</p>
+            <p className="mt-2 font-display text-4xl font-semibold tracking-[-0.04em] sm:text-5xl"><Amount value={mine ? net : undefined} /></p>
+            <dl className="mt-6">
+              <Row name="Your gross pay" value={mine ? pay : undefined} />
+              <Row name="Your tax withheld" value={mine ? tax : undefined} />
+              <Row name="A colleague's net pay" value={all ? theirs : undefined} />
+              <Row name="Total tax withheld" value={all ? tax + taxOf(COLLEAGUE.gross, COLLEAGUE.bps) : undefined} />
+            </dl>
+          </div>
         </div>
       </div>
     </section>
   );
 }
-const Row = ({ name, value }: { name: string; value?: bigint }) => <div className="flex min-h-14 items-center justify-between gap-4 border-t border-line first:border-0"><dt className="text-muted">{name}</dt><dd className="font-display text-lg font-semibold"><Amount value={value} /></dd></div>;
+const Row = ({ name, value }: { name: string; value?: bigint }) => <div className="flex min-h-14 items-center justify-between gap-4 border-t border-line"><dt className="text-muted">{name}</dt><dd className="font-display text-lg font-semibold"><Amount value={value} /></dd></div>;
 
-type Stage = { name: string; art: ArtName; does: string; seen: string; hidden: string };
+type Stage = { name: string; shot: string; does: string; seen: string; hidden: string };
 const stages: Stage[] = [
-  { name: "Create", art: "typewriter", does: "Pick who to pay and type the amounts. Your browser encrypts them before anything is sent.", seen: "Payroll name, wallets, tax rates", hidden: "Every amount" },
-  ...(hasServer ? [{ name: "Approve", art: "badge", does: "A second person signs off. Whoever made the payroll cannot approve it.", seen: "Nothing", hidden: "Who signed off, and when" } satisfies Stage] : []),
-  { name: "Check the budget", art: "vault", does: "The contract compares the encrypted total with your encrypted cap, without opening either.", seen: "Yes or no", hidden: "The total and the cap" },
-  { name: "Pay", art: "queue", does: "One transaction sends net pay to everyone, up to 12 people, and books the tax.", seen: "Who was paid and when", hidden: "How much" },
-  { name: "Audit", art: "ledger", does: "Share a payroll with an auditor you approve. They read each figure and check that the tax adds up.", seen: "Which auditor, which payroll", hidden: "The figures, from everyone else" },
+  { name: "Create", shot: "create", does: "Pick who to pay and type the amounts. Your browser encrypts them before anything is sent.", seen: "Payroll name, wallets, tax rates", hidden: "Every amount" },
+  ...(hasServer ? [{ name: "Approve", shot: "approve", does: "A second person signs off. Whoever made the payroll cannot approve it.", seen: "Nothing", hidden: "Who signed off, and when" } satisfies Stage] : []),
+  { name: "Check the budget", shot: "budget", does: "The contract compares the encrypted total with your encrypted cap, without opening either.", seen: "Yes or no", hidden: "The total and the cap" },
+  { name: "Pay", shot: "pay", does: "One transaction sends net pay to everyone, up to 12 people, and books the tax.", seen: "Who was paid and when", hidden: "How much" },
+  { name: "Audit", shot: "audit", does: "Share a payroll with an auditor you approve. They read each figure and check that the tax adds up.", seen: "Which auditor, which payroll", hidden: "The figures, from everyone else" },
 ];
 
-function Card({ stage, open, onOpen }: { stage: Stage; open: boolean; onOpen: () => void }) {
-  const words = useRef<HTMLHeadingElement>(null);
-  return (
-    <li data-open={open ? "" : undefined}>
-      <h3 ref={words}><button type="button" aria-expanded={open} onClick={onOpen}>{stage.name}</button></h3>
-      {open && <div className="stage"><p>{stage.does}</p><dl><div><dt>Public</dt><dd>{stage.seen}</dd></div><div><dt>Private</dt><dd>{stage.hidden}</dd></div></dl></div>}
-      <Art key={open ? "open" : "shut"} name={stage.art} words={open ? undefined : words} />
-    </li>
-  );
-}
-
-/** A row of cards. The open one is orange and shows its picture. The others wait as paper, and grow in place when they are picked. */
 function How() {
   const [at, setAt] = useState(0);
-  const list = useRef<HTMLUListElement>(null);
-  const show = (i: number) => {
-    if (i === at) return;
-    if (!document.startViewTransition || calm()) return setAt(i);
-    const root = document.documentElement, cards = [...list.current!.children] as HTMLElement[];
-    root.dataset.move = "cards";
-    cards.forEach((card, n) => card.style.setProperty("view-transition-name", `card-${n}`));
-    const change = document.startViewTransition(() => flushSync(() => setAt(i)));
-    change.ready.catch(() => {});
-    change.finished.finally(() => {
-      cards.forEach((card) => card.style.removeProperty("view-transition-name"));
-      if (root.dataset.move === "cards") delete root.dataset.move;
-    });
-  };
+  const { name, shot } = stages[at]!;
   return (
     <section id="how" className="band">
-      <h2>From typed salary<br />to checked tax</h2>
-      <ul ref={list} className="stages">
-        {stages.map((stage, i) => (
-          <Card key={stage.name} stage={stage} open={i === at} onOpen={() => show(i)} />
-        ))}
-      </ul>
+      <div className="lead"><h2>From typed salary<br />to checked tax</h2><p>{stages.length} steps, with what the public sees and what stays private at each one.</p></div>
+      <div className="how">
+        <ol className="stages">
+          {stages.map((stage, i) => (
+            <li key={stage.name} data-open={i === at ? "" : undefined}>
+              <h3><button type="button" aria-expanded={i === at} onClick={() => setAt(i)}>{stage.name}</button></h3>
+              {i === at && <div className="stage"><p>{stage.does}</p><dl><div><dt>Public</dt><dd>{stage.seen}</dd></div><div><dt>Private</dt><dd>{stage.hidden}</dd></div></dl></div>}
+            </li>
+          ))}
+        </ol>
+        <div className="scene"><Dunes /><img key={shot} src={`/shots/${shot}.webp`} alt={`The ${name.toLowerCase()} step in the app. Test data.`} className="screen" loading="lazy" /></div>
+      </div>
     </section>
   );
 }
@@ -195,8 +185,8 @@ const contracts = [
 function Contracts() {
   return (
     <section className="band contracts">
-      <div><h2>Read it on chain</h2><p className="mt-4 max-w-sm text-lg text-muted">Veyro runs on BNB Smart Chain testnet. Zama's encryption lets the contract do the math on amounts it cannot read.</p></div>
-      <ul>{contracts.map(([name, does, address]) => <li key={name}><a href={addressUrl(address)} target="_blank" rel="noreferrer"><span><span className="block text-lg font-semibold">{name}</span><span className="block text-muted">{does}</span></span><span className="num whitespace-nowrap underline decoration-field underline-offset-4">{shorten(address)}</span></a></li>)}</ul>
+      <div className="lead"><h2>Read it on chain</h2><p>Veyro runs on BNB Smart Chain testnet. Zama's encryption lets the contract do the math on amounts it cannot read.</p></div>
+      <ul>{contracts.map(([name, does, address]) => <li key={name}><a href={addressUrl(address)} target="_blank" rel="noreferrer"><span><span className="block font-semibold">{name}</span><span className="block text-muted">{does}</span></span><span className="num whitespace-nowrap underline decoration-field underline-offset-4">{shorten(address)}</span></a></li>)}</ul>
     </section>
   );
 }

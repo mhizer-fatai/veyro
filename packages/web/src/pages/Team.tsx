@@ -22,7 +22,7 @@ const jobs = [
 ] as const satisfies { role: Role; does: string }[];
 
 export function Team() {
-  return <WithCompany art="badge" frame={head}>{() => <List />}</WithCompany>;
+  return <WithCompany frame={head}>{() => <List />}</WithCompany>;
 }
 
 function List() {

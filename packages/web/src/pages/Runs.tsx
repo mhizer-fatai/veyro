@@ -1,13 +1,12 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
-import { RUN, runStatus, runSteps, type Approval, type RunState } from "../lib/payroll";
+import { RUN, runStatus, type Approval, type RunState } from "../lib/payroll";
 import { useRecords } from "../lib/company";
 import { approvalOf } from "../lib/records";
 import { useRuns, useRunStates, type RunListItem } from "../lib/runs";
 import { explain } from "../lib/tx";
-import { Alert, Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, Strokes, Title } from "../ui";
-import type { ArtName } from "../ui/art";
+import { Alert, Amount, Blank, Box, Button, buttonLook, Hero, Page, Problem, Step, Title } from "../ui";
 import { Deck } from "../ui/Deck";
 import { useGo } from "../ui/motion";
 
@@ -16,15 +15,11 @@ const shortDate = part({ day: "numeric", month: "short" });
 const fullDate = part({ day: "numeric", month: "short", year: "numeric" });
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
-/** Before a payment people wait in line. After it a man reads his payslip. */
-export const pictureOf = (run?: RunState): "slip" | "queue" | undefined => run && (run.status === RUN.EXECUTED ? "slip" : "queue");
-
-/** Where a run stands: created, approved, under the cap, paid. One stroke for each, then the word for it. Only the company sees the approval. */
+/** Where a run stands: the word for it, ticked once it is paid. Only the company sees the approval. */
 function Status({ run, approval }: { run?: RunState; approval: Approval }) {
   if (!run) return <span>–</span>;
   const name = runStatus(run, approval);
-  const steps = runSteps(run, approval).map((step) => step.done && run.status !== RUN.CANCELLED);
-  return <span className="inline-flex items-center gap-2 whitespace-nowrap">{name === "Over cap" ? <Alert /> : <Strokes steps={steps} />}{name}</span>;
+  return <span className="inline-flex items-center gap-2 whitespace-nowrap">{name === "Over cap" ? <Alert /> : <Step done={run.status === RUN.EXECUTED} />}{name}</span>;
 }
 
 /** The day a run was created, on a small copy of its card. */
@@ -59,18 +54,13 @@ export function RunList({ runs, query = "" }: { runs: RunListItem[]; query?: str
   );
 }
 
-const wideScreen = () => matchMedia("(min-width: 64rem)");
-const watchScreen = (tell: () => void) => { const screen = wideScreen(); screen.addEventListener("change", tell); return () => screen.removeEventListener("change", tell); };
-
-/** The newest run, up front. On a wide screen its card spans the page, with a wider picture. Its amount stays hidden here: this page is public. */
+/** The newest run, up front. Its amount stays hidden here: this page is public. */
 function Latest({ run }: { run: RunListItem }) {
   const [state] = useRunStates([run.id]) ?? [];
   const { data: records } = useRecords();
   const { link } = useGo();
-  const wide = useSyncExternalStore(watchScreen, () => wideScreen().matches);
-  const picture = pictureOf(state);
   return (
-    <div data-run={run.id} className="latest"><Hero name={<Status run={state} approval={approvalOf(records?.get(run.id))} />} art={picture && wide ? `${picture}-wide` : picture} facts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }]} action={
+    <div data-run={run.id} className="latest"><Hero name={<Status run={state} approval={approvalOf(records?.get(run.id))} />} facts={[{ name: "Net pay", value: <span data-part="net"><Amount /></span> }]} action={
       // The link covers the whole card. Any scale would shrink its reach mid-tap and lose the tap.
       <Link to={`/app/run/${run.id}`} onClick={link(`/app/run/${run.id}`, "match")} className={`${buttonLook("light")} mt-3 after:absolute after:inset-0 active:[scale:none]!`}>Open payroll<ArrowRight aria-hidden="true" /></Link>
     }>
@@ -80,8 +70,8 @@ function Latest({ run }: { run: RunListItem }) {
   );
 }
 
-export function Empty({ art, title, children }: { art: ArtName; title: string; children: ReactNode }) {
-  return <Blank art={art}><p className="font-display text-2xl leading-tight font-semibold tracking-tight lg:text-3xl">{title}</p><p className="mt-2.5 max-w-sm text-muted">{children}</p></Blank>;
+export function Empty({ title, children }: { title: string; children: ReactNode }) {
+  return <Blank><p className="font-display text-2xl leading-tight font-semibold tracking-tight lg:text-3xl">{title}</p><p className="mt-2.5 max-w-sm text-muted">{children}</p></Blank>;
 }
 
 export function ReadError({ error, retry }: { error: unknown; retry: () => void }) {
@@ -94,11 +84,10 @@ export function Runs() {
   if (runs.isPending) return <Page head={head}><div className="latest"><Hero name={<span role="status">Reading payroll from BNB testnet</span>}>{null}</Hero></div></Page>;
   if (runs.isError) return <Page head={head}><ReadError error={runs.error} retry={runs.refetch} /></Page>;
   const [latest, ...earlier] = runs.data ?? [];
-  if (!latest) return <Page head={head}><Deck /><Empty art="queue" title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty></Page>;
+  if (!latest) return <Page head={head}><Deck /><Empty title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty></Page>;
   return (
     <Page head={head}>
-      <Latest run={latest} />
-      <Deck />
+      <div className="front"><Latest run={latest} /><Deck /></div>
       {earlier.length > 0 && <><h2 className="mt-5 mb-3 text-lg lg:mt-8 lg:text-xl">Earlier</h2><RunList runs={earlier} /></>}
     </Page>
   );

@@ -2,7 +2,7 @@ import type { MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 
-/** "next" and "back" whip the page sideways between tabs. "match" turns the orange card of one screen into the card of the other. */
+/** "next" and "back" whip the page sideways between tabs. "match" turns the photo card of one screen into the card of the other. */
 export type Move = "next" | "back" | "match";
 
 /** True when the person asked their device for less motion. */

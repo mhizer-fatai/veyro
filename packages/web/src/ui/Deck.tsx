@@ -1,23 +1,25 @@
-import { useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { useConnection } from "wagmi";
 import { hasServer } from "../lib/api";
 import { useCompany, usePeople, useTeam } from "../lib/company";
 import { useAuditors, useCompanyRole, useFunds } from "../lib/runs";
 import { useSession } from "../lib/session";
-import { Amount } from "./index";
-import { Art, type ArtName } from "./art";
+import { Amount, WalletMark } from "./index";
 import { useGo } from "./motion";
 
-/** A part of the company on a card of paper: its name, where it stands now, and its picture. The whole card is the link, and it grows into the page it opens. */
-function Card({ to, art, name, children }: { to: string; art: ArtName; name: string; children: ReactNode }) {
-  const words = useRef<HTMLDivElement>(null);
+/** A part of the company: its name, where it stands now, and the wallets in it. The whole card is the link, and it grows into the page it opens. */
+function Card({ to, name, wallets = [], children }: { to: string; name: string; wallets?: string[]; children: ReactNode }) {
   const { link } = useGo();
   return (
     <li data-card={to}>
       <Link to={to} onClick={link(to, "match")} data-part="block" className="deck-card">
-        <div ref={words}><h2 className="text-[1.0625rem] leading-tight tracking-[-0.015em]">{name}</h2><p className="mt-0.5 text-sm text-muted">{children}</p></div>
-        <Art name={art} words={words} />
+        <span className="flex items-center justify-between"><h2 className="text-base leading-tight tracking-[-0.015em]">{name}</h2><ChevronRight className="-mr-1 size-4.5 text-muted" aria-hidden="true" /></span>
+        <span>
+          {wallets.length > 0 && <span className="deck-wallets">{wallets.slice(0, 4).map((wallet) => <WalletMark key={wallet} address={wallet} className="size-8" />)}</span>}
+          <span className="block text-sm text-muted">{children}</span>
+        </span>
       </Link>
     </li>
   );
@@ -44,22 +46,23 @@ const count = (n: number | undefined, one: string, many: string, none: string) =
 function PeopleCard() {
   const { company, isSuccess } = useCompany();
   const { data } = usePeople();
-  return <Card to="/app/people" art="queue" name="People">{company ? count(data?.length, "person", "people", "Add who you pay") : isSuccess ? "Set up your company" : "Sign in to open"}</Card>;
+  return <Card to="/app/people" name="People" wallets={data?.map((p) => p.walletAddress)}>{company ? count(data?.length, "person", "people", "Add who you pay") : isSuccess ? "Set up your company" : "Sign in to open"}</Card>;
 }
 
 function TeamCard() {
   const { company, isSuccess } = useCompany();
   const { data } = useTeam();
-  return <Card to="/app/team" art="badge" name="Team">{company ? data && data.length < 2 ? "Add an approver" : count(data?.length, "member", "members", "") : isSuccess ? "Set up your company" : "Sign in to open"}</Card>;
+  return <Card to="/app/team" name="Team" wallets={data?.map((m) => m.walletAddress)}>{company ? data && data.length < 2 ? "Add an approver" : count(data?.length, "member", "members", "") : isSuccess ? "Set up your company" : "Sign in to open"}</Card>;
 }
 
 function FundsCard({ address }: { address: `0x${string}` }) {
   const { unlocked } = useSession();
   const { left } = useFunds(address, unlocked);
-  return <Card to="/app/funds" art="vault" name="Payroll funds"><span className="text-ink"><Amount value={left} /></span></Card>;
+  return <Card to="/app/funds" name="Payroll funds"><span className="deck-figure"><Amount value={left} /></span>cUSDC</Card>;
 }
 
 function AuditorsCard() {
   const { auditors, isLoading } = useAuditors();
-  return <Card to="/app/auditors" art="ledger" name="Auditors">{count(isLoading ? undefined : auditors.filter((a) => a.approved).length, "approved", "approved", "None yet")}</Card>;
+  const approved = auditors.filter((a) => a.approved);
+  return <Card to="/app/auditors" name="Auditors" wallets={approved.map((a) => a.address)}>{count(isLoading ? undefined : approved.length, "approved", "approved", "None yet")}</Card>;
 }
