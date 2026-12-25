@@ -48,9 +48,9 @@ export function Hero({ name, facts = [], action, news, children }: { name: React
   useEffect(() => { arrived = true; }, []);
   return (
     <div className="hero" data-part="block" data-news={news ? "" : undefined}>
-      <img src="/photo/canyon.webp" alt="" className="hero-photo" data-arrive={arrive ? "" : undefined} />
+      <img src="/photo/sand.webp" alt="" className="hero-photo" data-arrive={arrive ? "" : undefined} />
       {news && <p className="hero-news" role="status">{news}</p>}
-      <div className="hero-body">
+      <div className="hero-body glass">
         <p className="font-semibold">{name}</p>
         <div className="mt-2 mb-4">{children}</div>
         <div className="hero-foot">
@@ -100,7 +100,7 @@ export function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: s
   return <div className="flex min-h-15 items-center justify-between gap-5 border-t border-line py-2.5 first:border-0"><dt className="flex items-center gap-3 text-muted"><Icon className="size-5 shrink-0 text-ink" aria-hidden="true" />{name}</dt><dd className="text-right font-medium">{children}</dd></div>;
 }
 
-const buttons = { primary: "bg-brand text-white hover:bg-brand-dark", quiet: "border border-field bg-white text-ink hover:bg-soft", light: "bg-white text-ink hover:bg-[#fbe9df]" };
+const buttons = { primary: "bg-brand text-white hover:bg-brand-dark", quiet: "border border-field bg-white text-ink hover:bg-soft", light: "bg-white text-ink hover:bg-tint" };
 export const buttonLook = (kind: keyof typeof buttons = "primary") => `inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4.5 text-[0.9375rem] font-medium whitespace-nowrap transition-[background-color,scale] duration-150 active:scale-[0.97] disabled:opacity-55 [&_svg]:size-4.5 [&_svg]:shrink-0 ${buttons[kind]}`;
 
 export function Button({ kind = "primary", className = "", ...props }: ComponentProps<"button"> & { kind?: keyof typeof buttons }) {

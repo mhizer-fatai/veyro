@@ -66,7 +66,7 @@ function Panel({ close }: { close?: ReactNode }) {
   const open = useOpen();
   return (
     <>
-      <div className="side-top"><Link to="/" aria-label="Veyro website" className="side-logo"><img src="/logo-light.svg" alt="Veyro" className="h-7" /></Link>{close}</div>
+      <div className="side-top"><Link to="/" aria-label="Veyro website" className="side-logo"><img src="/logo.svg" alt="Veyro" className="h-7" /></Link>{close}</div>
       {close && company && <p className="side-company">{company.name}</p>}
       <div className="side-list">
         <ul><li><Item to="/app" icon={LayoutDashboard}>Dashboard</Item></li></ul>

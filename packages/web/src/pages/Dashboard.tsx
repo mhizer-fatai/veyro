@@ -93,7 +93,7 @@ function Figures({ accounts }: { accounts: Account[] }) {
   const all = accounts.map((one) => ({ ...one, after: minus(one.left, one.owed) }));
   const isShort = all.some((one) => one.after !== undefined && one.after < 0n);
   const cards = [
-    { name: "Available", key: "left", ink: "var(--color-navy)" },
+    { name: "Available", key: "left", ink: "var(--color-ink)" },
     { name: "Open to pay", key: "owed", ink: "var(--color-brand)" },
     { name: "After payment", key: "after", ink: isShort ? "var(--color-red)" : all.every((one) => one.after !== undefined) ? "var(--color-green)" : "var(--color-field)" },
     { name: "Tax withheld", key: "tax", ink: "var(--color-gold)" },
@@ -101,8 +101,8 @@ function Figures({ accounts }: { accounts: Account[] }) {
   return (
     <section className="figures" aria-label="Figures in cUSDC">
       {cards.map(({ name, key, ink }) => (
-        <div key={key} className="figure" style={{ "--ink": ink } as CSSProperties}>
-          <h2>{name}<span>, cUSDC</span></h2>
+        <div key={key} className="figure glass">
+          <h2><i className="swatch" style={{ "--ink": ink } as CSSProperties} aria-hidden="true" />{name} <span>cUSDC</span></h2>
           <p className="figure-total"><Balance value={all.reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, one[key]), 0n)} /></p>
           <dl>{all.map((one) => <div key={one.name}><dt>{key === "left" ? <Link to={one.to} onClick={link(one.to, "next")} className="underline underline-offset-4">{one.name}</Link> : one.name}</dt><dd><Balance value={one[key]} /></dd></div>)}</dl>
         </div>

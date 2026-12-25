@@ -54,7 +54,9 @@ Set `VITE_API_URL` to use `packages/backend`. Without it the app works from the 
 - There is no withdraw function. Money sent to payroll only leaves as pay, and money sent to invoices only as payments to vendors.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
-The app's navigation is one navy panel, `src/ui/SideNav.tsx`, in groups: money, company, records. From 80rem it stands beside the page, and a white bar on top names the company, the page and your role. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. App pages are pale, and everything that holds something is a white sheet with one thin edge. The public page is white. Nothing in the app is see-through or blurred at rest. Each screen has at most one photo card (`Hero`) for its main figure. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. A list is a `Group`: its name on top, its rows below. Forms sit in a `Box`. The dashboard is a work screen, so it has no photo card. Main buttons are orange, and an orange line marks the open page in the navigation. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Roboto sets everything.
+The app's navigation is one white panel, `src/ui/SideNav.tsx`, in groups: money, company, records. From 80rem it stands beside the page, and a white bar on top names the company, the page and your role. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. App pages are pale, and everything that holds something is a white sheet with one thin edge. The public page is white. Each screen has at most one photo card for its main figure: a pane of frosted glass (`.glass`) over the sand, with dark text. On the dashboard the four figures stand on four such panes. Nothing else is glass. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. A list is a `Group`: its name on top, its rows below. Forms sit in a `Box`. Main buttons are orange, and an orange line marks the open page in the navigation. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Roboto sets everything.
+
+Headings and leading figures are Geist, everything you read is Inter.
 
 Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bars by month orange is people, blue is vendors and gold is tax. While amounts are locked those bars have no parts and the same length. "After payment" turns red when an account is short.
 
@@ -69,7 +71,7 @@ Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts
 
 | Move | When it plays | Where it lives |
 |---|---|---|
-| Crash zoom | The camera pulls back from the rock the first time a card shows. When a payment goes through, the camera rushes in, "Payment sent" stands on the photo, and the camera comes back | `Hero` in `src/ui/index.tsx`, `src/index.css` |
+| Crash zoom | The camera pulls back from the sand the first time a card shows. When a payment goes through, the camera rushes in, "Payment sent" stands on the photo, and the camera comes back | `Hero` in `src/ui/index.tsx`, `src/index.css` |
 | Whip pan | Between pages, up and down in the order of the navigation. An open menu slides away while the page swings | `src/ui/motion.ts` |
 | Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. An invoice's row turns into its page the same way | `src/ui/motion.ts` |
 | Opening | On the public page the words land one by one, then the logo's strokes cover "salary". "Open the app" rushes the camera into the dunes, and the app opens out of them | `src/pages/Landing.tsx`, `src/index.css` |
@@ -83,12 +85,11 @@ Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts
 
 ## Pictures
 
-One landscape runs through the public page and the empty screens, and one rock face stands on every photo card. Both are photos by Carol M. Highsmith, graded to Veyro's orange. In the dunes the blue sky became a fade to white.
+One landscape runs through the public page, the empty screens and the photo cards. It is a photo by Carol M. Highsmith, graded to Veyro's orange. In the dunes the blue sky became a fade to white.
 
 | Files in `public/photo` | Photo | Rights field of its record |
 |---|---|---|
-| `dunes`, `dunes-tall` | [Imperial Sand Dunes, Southeastern California](https://www.loc.gov/item/2013630449/), Library of Congress | No known restrictions on publication |
-| `canyon` | [Slot canyons, Page, Arizona](https://www.loc.gov/item/2010630230/), Library of Congress | No known restrictions on publication |
+| `dunes`, `dunes-tall`, `sand` | [Imperial Sand Dunes, Southeastern California](https://www.loc.gov/item/2013630449/), Library of Congress | No known restrictions on publication |
 
 `public/shots` holds screenshots of this app with test data, for the public page. Take them again when these screens change: `run` at 1280 px wide, the others at 393 px.
 

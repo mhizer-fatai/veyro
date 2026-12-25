@@ -115,7 +115,7 @@ function Money({ funds }: { funds: ReturnType<typeof useFunds> }) {
   const to = "/app/funds?for=invoices";
   return (
     <div data-card="/app/funds">
-      <Statement total="Left for invoices" value={funds.left} facts={[{ name: "Paid to vendors", value: <Amount value={funds.spent} /> }]} action={<Link to={to} onClick={link(to, "match")} className={`${buttonLook("light")} mt-3`}><Plus aria-hidden="true" />Add funds</Link>} />
+      <Statement total="Left for invoices" value={funds.left} facts={[{ name: "Paid to vendors", value: <Amount value={funds.spent} /> }]} action={<Link to={to} onClick={link(to, "match")} className={`${buttonLook("quiet")} mt-3`}><Plus aria-hidden="true" />Add funds</Link>} />
       {funds.hiddenDeposits > 0 && <p className="mt-3 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
     </div>
   );

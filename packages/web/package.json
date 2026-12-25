@@ -22,7 +22,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@fontsource-variable/roboto": "^6.0.0",
+    "@fontsource-variable/geist": "^6.0.0",
+    "@fontsource-variable/inter": "^6.0.0",
     "@tanstack/react-query": "^5.108.9",
     "@zama-fhe/react-sdk": "^3.10.0",
     "@zama-fhe/sdk": "^3.10.0",
