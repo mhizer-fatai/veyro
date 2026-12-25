@@ -291,6 +291,8 @@ main:has(> .blank) { display: flex; flex-direction: column; min-height: calc(100
 /* The page ends on the logo, cut by the bottom edge. */
 .ending-mark { width: 100%; margin-top: clamp(3rem, 8vw, 6rem); margin-bottom: -7.5%; }
 
+/* Sticky, so the strip under the phone's clock only arrives once the orange has left it. */
+.landing main > .status-bar { position: sticky; top: 0; margin-bottom: calc(env(safe-area-inset-top, 0px) * -1.2); }
 .landing-dock { display: flex; align-items: center; transition: translate 320ms var(--ease-out), opacity 200ms ease; }
 .landing-dock > a:not(:last-child) { padding: 0.75rem 1rem; font-weight: 500; white-space: nowrap; }
 .landing-dock:not([data-shown]) { translate: -50% 1.5rem; opacity: 0; }

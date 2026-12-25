@@ -46,6 +46,7 @@ export function Landing() {
       <a href="#try" className="skip">Skip to content</a>
       <Opening place={top} leaving={leaving}>{open("light", "h-12 px-6 text-base!")}</Opening>
       <main>
+        <div className="status-bar" aria-hidden="true" />
         <TryIt />
         <How />
         <Contracts />
