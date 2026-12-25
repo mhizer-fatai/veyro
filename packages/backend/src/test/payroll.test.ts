@@ -885,4 +885,32 @@ describe("approved auditors and per-record auditor access", () => {
     expect(actions.has("AUDITOR_REVOKED")).toBe(true);
     expect(actions.has("AUDITOR_ACCESS_GRANTED")).toBe(true);
   });
+
+  it("lists approved-auditor organizations for an auditor-only wallet until approval is revoked", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const orgId = fx.org.id;
+
+    // Before approval, the auditor wallet sees no workspace and cannot read the org.
+    const before = await h.get("/api/v1/orgs", fx.auditor.token);
+    expect(before.status).toBe(200);
+    expect(before.body.organizations).toEqual([]);
+
+    await h.post(`/api/v1/orgs/${orgId}/auditors`, fx.owner.token, {
+      auditorWallet: fx.auditor.address,
+      firm: "AuditCo",
+    });
+
+    // Approved auditor (not in org_members) discovers the org with role AUDITOR, and only that org.
+    const after = await h.get("/api/v1/orgs", fx.auditor.token);
+    expect(after.status).toBe(200);
+    expect(after.body.organizations).toHaveLength(1);
+    expect(after.body.organizations[0]).toMatchObject({ id: orgId, name: "Acme Nigeria Ltd", role: "AUDITOR" });
+    expect((await h.get("/api/v1/orgs", fx.owner.token)).body.organizations[0].role).toBe("OWNER");
+    expect((await h.get("/api/v1/orgs", fx.stranger.token)).body.organizations).toEqual([]);
+
+    // Revoking approval removes the workspace from the auditor's list.
+    await h.patch(`/api/v1/orgs/${orgId}/auditors/${fx.auditor.address}`, fx.owner.token, { approved: false });
+    expect((await h.get("/api/v1/orgs", fx.auditor.token)).body.organizations).toEqual([]);
+  });
 });

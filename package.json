@@ -11,7 +11,10 @@
     "contracts:test": "npm --workspace @veyro/contracts run test",
     "backend:dev": "npm --workspace @veyro/backend run dev",
     "backend:build": "npm --workspace @veyro/backend run build",
-    "backend:test": "npm --workspace @veyro/backend run test"
+    "backend:test": "npm --workspace @veyro/backend run test",
+    "web:dev": "npm --workspace @veyro/web run dev",
+    "web:build": "npm --workspace @veyro/web run build",
+    "web:typecheck": "npm --workspace @veyro/web run typecheck"
   },
   "engines": {
     "node": ">=22.0.0"

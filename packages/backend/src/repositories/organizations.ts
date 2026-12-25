@@ -125,13 +125,26 @@ export async function updateOrganization(
 }
 
 export async function listOrganizationsForUser(db: DbExecutor, userId: string): Promise<OrganizationWithRole[]> {
+  // Active org members see their member role; approved external auditors (compliance_auditors)
+  // who are not already active members also discover the organization with the AUDITOR role.
   const result = await db.query<OrgRow & { role: OrgRole }>(
     `SELECT o.id, o.name, o.country_code, o.kyb_status, o.base_currency, o.payroll_vault_address,
             o.invoice_pay_address, o.created_by, o.created_at, o.updated_at, m.role
      FROM organizations o
      JOIN org_members m ON m.org_id = o.id
      WHERE m.user_id = $1 AND m.status = 'ACTIVE'
-     ORDER BY o.created_at ASC`,
+     UNION ALL
+     SELECT o.id, o.name, o.country_code, o.kyb_status, o.base_currency, o.payroll_vault_address,
+            o.invoice_pay_address, o.created_by, o.created_at, o.updated_at, 'AUDITOR'::org_role AS role
+     FROM organizations o
+     JOIN compliance_auditors a ON a.org_id = o.id
+     WHERE a.auditor_wallet = (SELECT u.wallet_address FROM users u WHERE u.id = $1)
+       AND a.approved = TRUE
+       AND NOT EXISTS (
+         SELECT 1 FROM org_members m2
+         WHERE m2.org_id = o.id AND m2.user_id = $1 AND m2.status = 'ACTIVE'
+       )
+     ORDER BY created_at ASC`,
     [userId],
   );
   return result.rows.map((row) => ({ ...mapOrganization(row), role: row.role }));

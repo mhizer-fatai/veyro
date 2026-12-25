@@ -154,9 +154,9 @@ Hackathon auth is **connect wallet (SIWE)**; after sign-in the backend may drip 
                                 ▲  encrypted inputs (browser)            │  logs (viem indexer)
                                 │  signed txs (user wallet)              ▼
 ┌───────────────────────────┴──────────┐   HTTPS / JSON   ┌────────────────────────────────────┐
-│ React UI (teammate)                  │ ◄──────────────► │ @veyro/backend                     │
-│ wagmi/viem + Zama FHE SDK            │                  │ Fastify 5 · TypeScript · Zod       │
-│ client-side FHE encrypt / decrypt    │                  │ SIWE + JWT · 6-role RBAC           │
+│ @veyro/web (interim app)             │ ◄──────────────► │ @veyro/backend                     │
+│ React 19 · Vite · viem · SIWE        │                  │ Fastify 5 · TypeScript · Zod       │
+│ final UI adds in-browser FHE SDK     │                  │ SIWE + JWT · 6-role RBAC           │
 └──────────────────────────────────────┘                  │ Maker-Checker · Gas Station        │
                                                           │ viem event indexer                 │
                                                           └──────────────────┬─────────────────┘
@@ -178,11 +178,15 @@ veyro/
 │  │  ├─ abis/       exported ABIs (consumed by backend / UI)
 │  │  ├─ test/       Foundry + @fhevm/forge tests (33)
 │  │  └─ deployments/97.json   live BSC Testnet manifest
-│  └─ backend/       @veyro/backend — Fastify 5 + PostgreSQL (Neon) API + indexer
-│     ├─ migrations/ 001_init.sql · 002_relayer.sql
-│     ├─ src/        app.ts · auth/ · config/ · db/ · routes/
-│     └─ AAS-SKILL-STACK.md  selected engineering skill stack
-├─ package.json      npm workspaces
+│  ├─ backend/       @veyro/backend — Fastify 5 + PostgreSQL (Neon) API + indexer
+│  │  ├─ migrations/ 001_init.sql · 002_relayer.sql · 003_workflow.sql
+│  │  ├─ src/        app.ts · auth/ · config/ · db/ · routes/
+│  │  └─ AAS-SKILL-STACK.md  selected engineering skill stack
+│  └─ web/           @veyro/web — interim React 19 + Vite 7 app wired to the live API
+│     ├─ src/pages/   landing · onboarding · command center · payroll · invoices · portals · compliance · settings
+│     ├─ src/components/  Veyro Ledger UI kit, dialogs, app shell, wallet modal
+│     └─ src/styles.css   warm-ivory / ink-navy / emerald design tokens (Sora + Manrope)
+├─ package.json      npm workspaces + root scripts (backend:*, web:*)
 └─ tsconfig.base.json
 ```
 
@@ -192,7 +196,7 @@ veyro/
 |---|---|
 | **Smart contracts** | Solidity `^0.8.27`, `@fhevm/solidity 0.14.9`, `@openzeppelin/confidential-contracts 0.5.3`, OpenZeppelin Contracts `^5.6.1`, `ZamaMultiChainConfig`, Foundry + `@fhevm/forge 0.14.2`, forge-std v1.11.0 |
 | **Backend** | Node.js ≥ 22, TypeScript 5.7, Fastify 5, Zod 3, `pg` (raw SQL, no ORM), `jose` (HS256 JWT), viem 2, PostgreSQL (Neon), Swagger/OpenAPI (`@fastify/swagger` + UI), Vitest 3, tsx |
-| **Frontend (teammate)** | React 19, TypeScript, Vite, Tailwind, wagmi/viem, Zama FHE SDK (`bscTestnet` preset) |
+| **Frontend (interim, `@veyro/web`)** | React 19, TypeScript 5.7, Vite 7, viem 2, custom "Veyro Ledger" CSS design system (Sora headings + Manrope body); wallet-only SIWE via EIP-1193/EIP-6963 or a browser-local test wallet. Final UI adds the Zama FHE SDK (`bscTestnet` preset) for in-browser encryption/decryption |
 | **Network** | BNB Smart Chain Testnet — Chain ID **97** (mainnet-ready via `ZamaMultiChainConfig`, Chain ID 56) |
 
 ---
@@ -282,10 +286,10 @@ The operational backend is a **zero-plaintext SaaS control plane**: it manages o
 - **Applied migrations on Neon:** `001_init.sql`, `002_relayer.sql`, `003_workflow.sql` (18 tables + `schema_migrations`).
 - **SIWE authentication** — full EIP-4361 nonce/verify flow with single-use address-bound nonces, `viem.verifyMessage`, HS256 JWT (`jose`), `requireAuth` preHandler and `createOrgGuard(db, roles, { allowApprovedAuditor? })` RBAC middleware.
 - **Maker-Checker workflows** — payroll runs (submit → approve → budget-check → 1-bit certify → execute / cancel) and invoices (submit → approve → pay / batch-pay / cancel); self-approval is blocked, `OPS_ADMIN` makers may only manage their own records, and every state change writes `audit_log` in the same transaction.
-- **Compliance** — approved auditor registry (mirrors `VeyroComplianceACL`), per-run / per-invoice auditor access grants, time-boxed selective disclosures (grant + revoke, ≤ 365 days), and an auditor read view that returns only granted records.
+- **Compliance** — approved auditor registry (mirrors `VeyroComplianceACL`), per-run / per-invoice auditor access grants, time-boxed selective disclosures (grant + revoke, ≤ 365 days), and an auditor read view that returns only granted records. Approved auditors discover their organizations through `GET /orgs` with role `AUDITOR`, without needing an `org_members` seat (revoking approval removes the workspace immediately).
 - **Gas Station relayer** — SIWE-gated testnet tBNB drips with wallet balance threshold, per-wallet cooldown enforced under a row lock, UTC daily budget, `PENDING → SENT / FAILED` tracking and audit logs; viem sender in `src/services/relayer-chain.ts`.
 - **BSC Testnet indexer** — viem `getLogs` poller per configured contract with DB cursors, idempotent `indexed_events` insert and side-effect projection onto payroll runs, invoices, auditor grants, disclosures and auditors.
-- **Tests:** **41/41 passing** across 7 Vitest suites (`vitest run`). Integration suites boot the real Fastify app via `app.inject()` against in-process **PGlite** with the real SQL migrations; chain/relayer calls are injected fakes. `npm run typecheck` and the production `build` (`tsconfig.build.json`, excludes tests) are green.
+- **Tests:** **42/42 passing** across 7 Vitest suites (`vitest run`). Integration suites boot the real Fastify app via `app.inject()` against in-process **PGlite** with the real SQL migrations; chain/relayer calls are injected fakes. `npm run typecheck` and the production `build` (`tsconfig.build.json`, excludes tests) are green.
 
 ### API endpoints (live)
 
@@ -311,7 +315,7 @@ All routes are under `/api/v1` except the docs. **Bearer** = JWT issued by `POST
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `POST` | `/orgs` | Bearer | Create an organization (caller becomes `OWNER`) |
-| `GET` | `/orgs` | Bearer | Organizations the caller is an active member of (or approved auditor) |
+| `GET` | `/orgs` | Bearer | Organizations where the caller has an active membership; approved auditors (`compliance_auditors.approved`) also see the orgs they audit with role `AUDITOR`, without a member seat |
 | `GET` | `/orgs/:orgId` | Member / auditor | Get organization profile + on-chain contract addresses |
 | `PATCH` | `/orgs/:orgId` | OWNER | Update profile / contract addresses (`payrollVaultAddress`, `invoicePayAddress`) |
 | `GET` | `/orgs/:orgId/members` | Member | List members |
@@ -340,10 +344,10 @@ All routes are under `/api/v1` except the docs. **Bearer** = JWT issued by `POST
 | `GET` | `/orgs/:orgId/payroll-runs` | OWNER / APPROVER / OPS_ADMIN | List runs (filter by status, paginated) |
 | `GET` | `/orgs/:orgId/payroll-runs/:runId` | OWNER / APPROVER / OPS_ADMIN | Get run + payslips |
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/submit` | Maker (OWNER / OPS_ADMIN) | `DRAFT → AWAITING_APPROVAL`, creates a `PENDING` approval |
-| `POST` | `/orgs/:orgId/payroll-runs/:runId/budget-check` | Maker | Record `requestBudgetCheck` tx (`AWAITING_APPROVAL → PENDING_BUDGET_CHECK`) |
-| `POST` | `/orgs/:orgId/payroll-runs/:runId/certify` | Maker | Record 1-bit `certifyBudget` outcome (`passed: true → CERTIFIED`; `false` stays `PENDING_BUDGET_CHECK`, execute blocked) |
-| `POST` | `/orgs/:orgId/payroll-runs/:runId/execute` | Maker | Record `executePayrollRun` (`CERTIFIED → EXECUTED`) |
-| `POST` | `/orgs/:orgId/payroll-runs/:runId/cancel` | Maker / OWNER | Cancel before `EXECUTED`; pending approvals are auto-rejected |
+| `POST` | `/orgs/:orgId/payroll-runs/:runId/budget-check` | OWNER / APPROVER / OPS_ADMIN | Record the on-chain `requestBudgetCheck` tx on a `PENDING_BUDGET_CHECK` run |
+| `POST` | `/orgs/:orgId/payroll-runs/:runId/certify` | OWNER / APPROVER / OPS_ADMIN | Record the encrypted 1-bit `certifyBudget` outcome (`true → CERTIFIED`; `false` stays `PENDING_BUDGET_CHECK`, execution blocked) |
+| `POST` | `/orgs/:orgId/payroll-runs/:runId/execute` | OWNER / OPS_ADMIN | Record on-chain `executePayrollRun` (`CERTIFIED → EXECUTED`) |
+| `POST` | `/orgs/:orgId/payroll-runs/:runId/cancel` | OWNER / creator OPS_ADMIN | Cancel before `EXECUTED`; pending approvals are auto-closed |
 | `GET` | `/orgs/:orgId/payroll-runs/:runId/payslips/:position` | OWNER / APPROVER / OPS_ADMIN | Get one payslip by batch position |
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/auditor-grants` | OWNER / APPROVER / OPS_ADMIN | Record on-chain auditor ACL grant (auditor must be approved) |
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/payslips/:position/disclosures` | Payslip employee | Grant a time-boxed disclosure (run `EXECUTED`, ≤ 365 days) |
@@ -355,11 +359,11 @@ All routes are under `/api/v1` except the docs. **Bearer** = JWT issued by `POST
 |---|---|---|---|
 | `POST` | `/orgs/:orgId/invoices` | OWNER / OPS_ADMIN | Create a `DRAFT` invoice (handles, optional E2EE attachment ≤ 5 MiB) |
 | `GET` | `/orgs/:orgId/invoices` | OWNER / APPROVER / OPS_ADMIN | List invoices (status/vendor filters, paginated) |
-| `POST` | `/orgs/:orgId/invoices/batch-pay` | Maker | Record `settleInvoiceBatch` tx atomically (all invoices must be `APPROVED`, no duplicates) |
+| `POST` | `/orgs/:orgId/invoices/batch-pay` | OWNER / OPS_ADMIN | Record `settleInvoiceBatch` tx atomically (all invoices must be `APPROVED`, no duplicates) |
 | `GET` | `/orgs/:orgId/invoices/:invoiceId` | OWNER / APPROVER / OPS_ADMIN | Get invoice (includes attachment ciphertext + IV + SHA-256) |
 | `POST` | `/orgs/:orgId/invoices/:invoiceId/submit` | Maker | `DRAFT → PENDING_APPROVAL`, creates a `PENDING` approval |
-| `POST` | `/orgs/:orgId/invoices/:invoiceId/pay` | Maker | Record `payInvoice` tx (`APPROVED → PAID`) |
-| `POST` | `/orgs/:orgId/invoices/:invoiceId/cancel` | Maker / OWNER | Cancel an unpaid invoice; pending approvals are auto-rejected |
+| `POST` | `/orgs/:orgId/invoices/:invoiceId/pay` | OWNER / OPS_ADMIN | Record `payInvoice` tx (`APPROVED → PAID`) |
+| `POST` | `/orgs/:orgId/invoices/:invoiceId/cancel` | OWNER / creator OPS_ADMIN | Cancel an unpaid invoice; pending approvals are auto-closed |
 | `POST` | `/orgs/:orgId/invoices/:invoiceId/auditor-grants` | OWNER / APPROVER / OPS_ADMIN | Record on-chain auditor ACL grant (auditor must be approved) |
 | `POST` | `/orgs/:orgId/invoices/:invoiceId/disclosures` | Vendor wallet | Grant a time-boxed disclosure (invoice `PAID`, ≤ 365 days) |
 | `GET` | `/orgs/:orgId/invoices/:invoiceId/disclosures` | OWNER / APPROVER / OPS_ADMIN | List disclosure grants for the invoice |
@@ -441,7 +445,19 @@ Hard rules for every module: Zod validation at the HTTP boundary; no SQL in cont
 
 ## Frontend
 
-- **React UI** (teammate-owned, per PRD): four workspaces — Finance & Payroll Command Center, Employee Self-Service, B2B Vendor Portal, Auditor Console — using wagmi/viem + Zama FHE SDK (`bscTestnet` preset) for in-browser encryption, EIP-712 session decryption and wallet-signed transactions.
+The interim frontend lives in [`packages/web`](packages/web) (`@veyro/web`) and is **fully wired to the live `/api/v1` backend** — not mock screens. It builds the testable baseline for the teammate-owned final UI (which will add the in-browser Zama FHE SDK draft builder and wallet decryption).
+
+- **Stack:** React 19, TypeScript 5.7, Vite 7, viem 2, custom **"Veyro Ledger"** design system (warm ivory `#F6F3EC`, ink navy `#0E1B2A`, emerald `#0B6B53`, amber `#C98A2B`, brick `#B4463A`; Sora headings + Manrope body; hash routing; responsive desktop + mobile).
+- **Wallet-only auth (SIWE):** Browser wallets via EIP-6963 discovery / EIP-1193 fallback (with BSC Testnet chain switch/add), plus a **local test wallet** generated in the browser (`localStorage`) that signs real EIP-191/SIWE messages — no fake login, no passwords, no ERC-4337/Privy/paymaster.
+- **Onboarding:** four steps — wallet connected → create workspace (name, country, base currency) → add approver / ops admin / employee / vendor / auditor → attach contracts (shared deployment one-click), request tBNB from Gas Station and see funding guidance. “Refresh my workspaces” supports wallets added by someone else.
+- **Role-routed workspaces:**
+  - **OWNER / APPROVER / OPS_ADMIN:** Command Center (live counts, active-run stepper, launch checklist, pending approvals, approved auditors), Payroll runs (filters, detail, submit, cancel, record budget check, certify the 1-bit proof, record execution, grant auditor access, selective-disclosure list + revoke), Invoices (status/vendor filters, detail, submit, cancel, record payment, batch pay, grant auditor access, disclosures, encrypted-attachment metadata), Employees & Vendors (create/edit with tax templates and WHT), Approvals inbox (approve/reject with note; maker-checked; auto-refresh), Team & roles, Compliance & access, Audit log (search + expandable metadata), Gas Station, Settings.
+  - **WORKER:** My payslips (encrypted handles only; share one executed payslip as a time-boxed disclosure) and My disclosures (revoke granted).
+  - **VENDOR:** My invoices (share one paid invoice as a disclosure) and My disclosures.
+  - **AUDITOR:** read-only Auditor Console showing only granted payroll runs/invoices and disclosures shared with the auditor wallet.
+- **Zero-plaintext UI:** amounts are rendered only as encrypted-handle lock pills and never sent to the app as numbers. Creating encrypted drafts requires in-browser FHE encryption, so the **New payroll run / New invoice** CTAs open an explainer in this interim build; lifecycle actions that record contract transactions accept the tx hash (bytes32) from the on-chain call. The final UI replaces those explainers with the encrypted draft builder.
+- **Design reference:** Stitch project *Veyro — Confidential Payroll & B2B Payments* / design system *Veyro Ledger* (project `17004816404835263046`, system `assets/16074654504007833482`).
+- See [`packages/web/README.md`](packages/web/README.md) for the page map, routes, environment variables and test notes.
 
 ---
 
@@ -488,12 +504,28 @@ cd packages/backend
 cp .env.example .env       # fill DATABASE_URL, JWT_SECRET, contract addresses, relayer key
 npm run migrate            # applies migrations/*.sql in order
 npm run dev                # http://localhost:4000 · Swagger at /docs
-npm test                   # 7 Vitest suites (41 tests) — PGlite in-memory, no DB needed
+npm test                   # 7 Vitest suites (42 tests) — PGlite in-memory, no DB needed
 npm run typecheck
 npm run build && npm start # production build (tsconfig.build.json, excludes tests)
 ```
 
 From the repo root: `npm run backend:dev`, `npm run backend:test`, `npm run backend:build`.
+
+### Web app (`@veyro/web`)
+
+With the backend running on `http://127.0.0.1:4000`:
+
+```bash
+# from the repo root
+npm run web:dev            # http://localhost:5173 (Vite proxy forwards /api → 127.0.0.1:4000)
+npm run web:typecheck      # tsc --noEmit
+npm run web:build          # production build → packages/web/dist
+```
+
+- Open `http://localhost:5173`, click **Connect wallet**, then **Create & sign in** (local test wallet) or pick an injected browser wallet on **BNB Smart Chain Testnet (chain 97)**.
+- The backend SIWE defaults (`SIWE_DOMAIN=localhost:5173`, `SIWE_URI=http://localhost:5173`) match this dev origin. If you change the port, update both sides.
+- Optional frontend env goes in `packages/web/.env` — copy `packages/web/.env.example`. No secrets belong in Vite env vars (all values are public addresses/config).
+- Role-based test tip: open the app in separate browser profiles/incognito windows for each wallet you add (owner, approver, ops admin, employee, vendor, auditor). Employee/vendor/auditor access is created automatically when you add their wallet on onboarding or from the directory/compliance pages.
 
 ---
 
@@ -531,6 +563,8 @@ All backend env vars are validated with Zod in `packages/backend/src/config/env.
 | `INDEXER_POLL_MS` | `4000` | Poll interval |
 | `INDEXER_START_BLOCK` | `0` | Initial block when no cursor exists |
 
+Web env vars (`packages/web/.env`, optional — defaults in `packages/web/.env.example`): `VITE_API_BASE_URL` (`/api/v1`, proxied by Vite to `http://127.0.0.1:4000`), `VITE_CHAIN_ID` (`97`), `VITE_BSC_RPC_URL`, `VITE_EXPLORER_URL` (`https://testnet.bscscan.com`), `VITE_PAYROLL_VAULT_ADDRESS`, `VITE_INVOICE_PAY_ADDRESS`, `VITE_COMPLIANCE_ACL_ADDRESS`.
+
 Contract env vars (`packages/contracts/.env`): `BSC_TESTNET_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, optional `VEYRO_OWNER`, `WRAPPER_REGISTRY`, `UNDERLYING_TOKEN_ADDRESS`.
 
 ---
@@ -559,9 +593,10 @@ Contract env vars (`packages/contracts/.env`): `BSC_TESTNET_RPC_URL`, `DEPLOYER_
 - [x] Backend scaffold: Fastify 5 + Zod env + Swagger `/docs` + pg pool + migration runner
 - [x] Neon PostgreSQL provisioned; migrations `001_init.sql`, `002_relayer.sql`, `003_workflow.sql` applied
 - [x] SIWE auth (`/auth/nonce`, `/auth/verify`, `/auth/me`) + JWT + `requireAuth`
-- [x] Backend workflows (Phase 2): orgs & RBAC, directories, Maker-Checker payroll/invoice endpoints, approvals, compliance & disclosures, audit log, Gas Station relayer, viem indexer, OpenAPI — **41/41 backend tests passing**, `typecheck` + `build` green
-- [x] Relayer wallet funded with bootstrap tBNB (`0x4F9f…0608`) — Gas Station live (0.00065 tBNB drip / 0.0034 tBNB daily budget while on bootstrap funds; top up from a faucet to restore the 0.02 / 0.2 defaults)
-- [ ] React UI (teammate)
+- [x] Backend workflows (Phase 2): orgs & RBAC, directories, Maker-Checker payroll/invoice endpoints, approvals, compliance & disclosures, audit log, Gas Station relayer, viem indexer, OpenAPI — **42/42 backend tests passing**, `typecheck` + `build` green
+- [x] Relayer wallet funded with bootstrap tBNB (`0x4F9f…0608`) — Gas Station live (0.00065 tBNB drip / 0.0034 tBNB daily budget while on bootstrap funds; top up from a faucet to restore the 0.02 / 0.2 defaults). After many demo drips the relayer can run dry: the UI shows a clear “relayer is underfunded” state and points to the BNB faucet.
+- [x] **Interim web app (`@veyro/web`)** — Stitch "Veyro Ledger" design system, wallet-only SIWE (injected + local test wallet), onboarding, role dashboards, payroll & invoice lifecycles, maker-checker approvals, selective disclosures, auditor console, audit log, gas station, settings — wired to the live API; browser E2E across 7 personas (64 checks) green, desktop + mobile layouts verified
+- [ ] Final UI polish + in-browser Zama FHE SDK encrypted draft builder & wallet decryption (teammate-owned design)
 - [ ] Demo seed data, end-to-end BSC Testnet run, 3-min demo video, X launch post, final submission
 
 ---
