@@ -3,11 +3,11 @@ import { useState, type FormEvent } from "react";
 import { useChange, usePeople, type Employee } from "../lib/company";
 import { formatRate, parseRate, parseWallet, shorten } from "../lib/payroll";
 import { explain } from "../lib/tx";
-import { Back, Box, Button, field, FieldError, More, Page, Problem, Title, WalletMark } from "../ui";
+import { Box, Button, field, FieldError, More, Page, Problem, Title, WalletMark } from "../ui";
 import { WithCompany } from "../ui/Company";
 import { ReadError } from "./Runs";
 
-const head = <><Back to="/app" narrow>Payroll</Back><Title>People</Title></>;
+const head = <Title>People</Title>;
 export const walletProblem = (text: string) => (text.trim().length === 42 ? "Check this address for a typo" : "Enter a wallet address");
 
 export function People() {

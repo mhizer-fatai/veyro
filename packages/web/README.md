@@ -43,12 +43,12 @@ Set `VITE_API_URL` to use `packages/backend`. Without it the app works from the 
 - There is no withdraw function. Money sent to payroll only leaves as pay.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
-From 80rem the app has a side navigation, `src/ui/SideNav.tsx`: new payroll, the newest runs, and the company's pages for the people who run payroll. Everything narrower, and the public page, has one centered glass bar, `.dock` in `src/index.css`. Only add an entry when its page works. Pages are white. Veyro's logo stands at the top of the side navigation. Without it, the logo stands top right, level with the title or the way back. Each screen has at most one photo card (`Hero`) for its main figure. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. Related things sit in a warm grey `Box`. Main buttons are black, so they do not compete with the photo card. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and totals. Inter sets everything else.
+The app's navigation is one plain panel, `src/ui/SideNav.tsx`: new payroll, the newest runs, and the company's pages for the people who run payroll. From 80rem it stands beside the page. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. Pages are white. Nothing in the app is see-through or blurred at rest. Each screen has at most one photo card (`Hero`) for its main figure. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. Related things sit in a warm grey `Box`. Main buttons are black, so they do not compete with the photo card. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and totals. Inter sets everything else.
 
 ## On a phone
 
-- `.page` in `src/index.css` leaves room for the phone's own parts through `env(safe-area-inset-*)`: the time, signal and battery on top, the home bar below, the camera at the side when the phone lies flat. On an iPhone 16 that is 59 px on top and 34 px below. A browser with its own bar on top reports no room there, so the page then starts 8 px lower instead.
-- What scrolls fades out under the time and battery (`.status-bar`) and behind the home bar (`.home-bar`).
+- The top bar, the menu and the pay button leave room for the phone's own parts through `env(safe-area-inset-*)`: the time, signal and battery on top, the home bar below, the camera at the side when the phone lies flat. On an iPhone 16 that is 59 px on top and 34 px below.
+- The top bar stays in reach while the page scrolls under it. A line shows under it once the page has moved.
 - The photo card opens the page, right under the title or the view switch. Unlock, notes and checks go below it. The whole card then fits above the pay button in Safari on an iPhone 16, about 393 by 659 px.
 - Tablets get the same single column with a larger card. From 64rem most pages have two columns, and on `/app` the company cards stand beside the newest payroll.
 
@@ -57,14 +57,14 @@ From 80rem the app has a side navigation, `src/ui/SideNav.tsx`: new payroll, the
 | Move | When it plays | Where it lives |
 |---|---|---|
 | Crash zoom | The camera pulls back from the rock the first time a card shows. When a payment goes through, the camera rushes in, "Payment sent" stands on the photo, and the camera comes back | `Hero` in `src/ui/index.tsx`, `src/index.css` |
-| Whip pan | Between tabs, in the direction of the bar. On a desktop, up and down in the order of the side navigation | `src/ui/motion.ts` |
+| Whip pan | Between pages, up and down in the order of the navigation. An open menu slides away while the page swings | `src/ui/motion.ts` |
 | Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. Same from a company card to its page | `src/ui/motion.ts` |
 | Opening | On the public page the words land one by one, then the logo's strokes cover "salary". "Open the app" rushes the camera into the dunes, and the app opens out of them | `src/pages/Landing.tsx`, `src/index.css` |
 | Cards that grow | A company card grows into the page it opens | `src/ui/Deck.tsx` |
 | Shape morph | Locked strokes turn into figures on unlock, and back on lock | `src/ui/morph.ts` |
 
 - Timing and keyframes sit in `src/index.css`. Move between pages with `useGo()`. Parts that two pages share carry the same `data-part`.
-- A tap ends a running move, and a tap on the bar still changes the tab. The last tap always wins. A keyboard and the browser's back button change the page at once.
+- A tap ends a running move, and a tap on the navigation still works. The last tap always wins. A keyboard and the browser's back button change the page at once.
 - People who ask for less motion get short fades. Browsers without view transitions change the page at once.
 - "Payment sent" plays only after the chain confirms the payment.
 - After a font update, run `python3 scripts/glyphs.py`, so the strokes still turn into the right figures.

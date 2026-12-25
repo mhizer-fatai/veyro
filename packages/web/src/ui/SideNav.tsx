@@ -1,5 +1,5 @@
-import { Banknote, CircleUserRound, Plus, ReceiptText, ShieldCheck, UserCog, Users, Vault, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Banknote, CircleUserRound, Menu, Plus, ReceiptText, ShieldCheck, UserCog, Users, Vault, X, type LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { useConnection } from "wagmi";
 import { hasServer } from "../lib/api";
@@ -55,8 +55,8 @@ function Recent() {
   );
 }
 
-/** The app's navigation on a desktop. Smaller screens have the bar at the bottom. */
-export function SideNav() {
+/** The list itself: the same on every screen size. `close` puts a cross beside the logo. */
+function Panel({ close }: { close?: ReactNode }) {
   const { address } = useConnection();
   const { isOwner } = useCompanyRole(address);
   const { company } = useCompany();
@@ -64,9 +64,9 @@ export function SideNav() {
   const pathname = usePath();
   const open = useOpen();
   return (
-    <nav className="side" aria-label="Main">
-      <Link to="/" aria-label="Veyro website" className="side-logo"><img src="/logo.svg" alt="Veyro" className="h-7" /></Link>
-      <Link to="/app/new" onClick={open("/app/new")} aria-current={pathname === "/app/new" ? "page" : undefined} className={`${buttonLook()} mb-4 shrink-0`}><Plus aria-hidden="true" />New payroll</Link>
+    <>
+      <div className="side-top"><Link to="/" aria-label="Veyro website" className="side-logo"><img src="/logo.svg" alt="Veyro" className="h-7" /></Link>{close}</div>
+      <Link to="/app/new" onClick={open("/app/new")} aria-current={pathname === "/app/new" ? "page" : undefined} className={`${buttonLook()} side-new`}><Plus aria-hidden="true" />New payroll</Link>
       <div className="side-list">
         <ul>
           <li><Item to="/app" icon={Banknote} end={!!runs?.length && <span className="num text-muted">{runs.length}</span>}>Payroll</Item><Recent /></li>
@@ -88,6 +88,38 @@ export function SideNav() {
         {address ? <WalletMark address={address} className="size-9" /> : <CircleUserRound className="size-9 shrink-0" strokeWidth={1.25} aria-hidden="true" />}
         <span className="min-w-0"><span className="block font-semibold text-ink">Account</span><span className="block text-muted">{address ? shorten(address) : "No wallet connected"}</span></span>
       </Link>
-    </nav>
+    </>
+  );
+}
+
+/** The app's navigation. On a desktop it stands beside the page. On a phone or tablet a button on top opens it. */
+export function SideNav() {
+  const { pathname } = useLocation();
+  const drawer = useRef<HTMLDialogElement>(null);
+  const close = () => drawer.current?.close();
+
+  // Before the browser captures the new page, so the panel slides away while the page moves.
+  useLayoutEffect(close, [pathname]);
+  // A panel left open would lock the page once the window is wide enough for the one beside it.
+  useEffect(() => {
+    const wide = matchMedia("(min-width: 80rem)");
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
+
+  return (
+    <>
+      <nav className="side" aria-label="Main"><Panel /></nav>
+      <header className="bar">
+        <button type="button" onClick={() => drawer.current?.showModal()} aria-label="Menu" aria-haspopup="dialog" className="bar-button -ml-2.5"><Menu aria-hidden="true" /></button>
+        <Link to="/" aria-label="Veyro website" className="py-2 pl-4"><img src="/logo.svg" alt="Veyro" className="h-7" /></Link>
+      </header>
+      <dialog ref={drawer} className="drawer" aria-label="Menu" onClick={(e) => {
+        const link = (e.target as Element).closest("a");
+        if (e.target === e.currentTarget || link?.pathname === pathname) close(); // beside the panel, or the page already open
+      }}>
+        <nav className="side" aria-label="Main"><Panel close={<button type="button" onClick={close} aria-label="Close menu" className="bar-button"><X aria-hidden="true" /></button>} /></nav>
+      </dialog>
+    </>
   );
 }

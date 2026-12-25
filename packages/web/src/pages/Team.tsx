@@ -8,13 +8,13 @@ import { roleNames, useChange, useSignIn, useTeam, type Member, type Role } from
 import { parseWallet, shorten } from "../lib/payroll";
 import { useCompanyRole } from "../lib/runs";
 import { explain, useAction, useSend } from "../lib/tx";
-import { Back, Box, Button, field, FieldError, More, Page, Problem, Title, Wallet, WalletMark } from "../ui";
+import { Box, Button, field, FieldError, More, Page, Problem, Title, Wallet, WalletMark } from "../ui";
 import { WithCompany } from "../ui/Company";
 import { walletProblem } from "./People";
 import { ReadError } from "./Runs";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
-const head = <><Back to="/app" narrow>Payroll</Back><Title>Team</Title></>;
+const head = <Title>Team</Title>;
 
 const jobs = [
   { role: "APPROVER", does: "Approves each payroll before it is paid" },

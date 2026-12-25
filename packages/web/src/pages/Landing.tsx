@@ -57,9 +57,9 @@ export function Landing() {
           <span className="ending-mark" aria-hidden="true" />
         </section>
       </main>
-      <nav className="dock landing-dock" aria-label="Page" inert={!past} data-shown={past ? "" : undefined}>
+      <nav className="landing-bar" aria-label="Page" inert={!past} data-shown={past ? "" : undefined}>
         {sections.map(([id, name]) => <a key={id} href={`#${id}`} className={id === "how" ? "max-sm:hidden" : ""}>{name}</a>)}
-        {open("primary", "h-11 rounded-[1.4375rem]")}
+        {open("primary", "ml-auto")}
       </nav>
     </div>
   );

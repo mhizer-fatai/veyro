@@ -8,7 +8,7 @@ import { formatAmount, parseAmount } from "../lib/payroll";
 import { cusdcAbi, erc20Abi, useCompanyRole, useFunds } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
-import { Amount, Back, Box, Button, Countdown, field, FieldError, Page, Problem, Statement, Title } from "../ui";
+import { Amount, Box, Button, Countdown, field, FieldError, Page, Problem, Statement, Title } from "../ui";
 import { ConnectPrompt } from "../ui/Shell";
 import { ReadError } from "./Runs";
 
@@ -25,7 +25,7 @@ export function Funds() {
   );
 }
 
-const head = <><Back to="/app/account" narrow>Account</Back><Title>Payroll funds</Title></>;
+const head = <Title>Payroll funds</Title>;
 
 function OwnerFunds({ address }: { address: Address }) {
   const session = useSession();

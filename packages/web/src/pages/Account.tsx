@@ -1,5 +1,4 @@
-import { Building2, ChevronRight, FileCode2, Fuel, KeyRound, LogOut, Users, UserCog, Vault, type LucideIcon } from "lucide-react";
-import { Link } from "react-router";
+import { Building2, FileCode2, Fuel, KeyRound, LogOut } from "lucide-react";
 import { formatEther } from "viem";
 import { useBalance, useConnection, useDisconnect } from "wagmi";
 import { hasServer } from "../lib/api";
@@ -8,7 +7,6 @@ import { roleNames, useCompany, useGas, useSignIn } from "../lib/company";
 import { useCompanyRole } from "../lib/runs";
 import { explain } from "../lib/tx";
 import { Box, Button, Hero, Line, Page, Problem, Title, Wallet, WalletMark } from "../ui";
-import { useGo } from "../ui/motion";
 import { ConnectPrompt } from "../ui/Shell";
 
 export function Account() {
@@ -27,11 +25,9 @@ export function Account() {
       </Hero>
     }>
       <Box className="py-1.5">
-        <dl className="[clip-path:inset(1px_-1rem_-1rem)]">
+        <dl>
           {hasServer && !login && <Line icon={KeyRound} name="Company sign-in"><button type="button" onClick={signIn} disabled={isPending} className="-my-2.5 h-12 font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55">{isPending ? "Sign in your wallet" : "Sign in"}</button></Line>}
           {company && <Line icon={Building2} name="Company">{company.name}</Line>}
-          {(company || (login && role.isOwner)) && <><Open icon={Users} name="People" to="/app/people" /><Open icon={UserCog} name="Team" to="/app/team" /></>}
-          {role.isOwner && <Open icon={Vault} name="Payroll funds" to="/app/funds" />}
           <Fees address={address} />
           <Line icon={FileCode2} name="Payroll contract"><Wallet address={VAULT} /></Line>
         </dl>
@@ -40,12 +36,6 @@ export function Account() {
       <Button kind="quiet" className="mt-5" onClick={() => { signOut(); disconnect(); }}><LogOut aria-hidden="true" />Disconnect</Button>
     </Page>
   );
-}
-
-/** A page the desktop navigation already lists. */
-function Open({ icon, name, to }: { icon: LucideIcon; name: string; to: string }) {
-  const { link } = useGo();
-  return <Line icon={icon} name={name} narrow><Link to={to} onClick={link(to, "match")} aria-label={`Open ${name.toLowerCase()}`} className="-my-2.5 inline-flex h-12 items-center gap-1 font-semibold text-brand underline-offset-4 hover:underline">Open<ChevronRight className="size-4.5" aria-hidden="true" /></Link></Line>;
 }
 
 /** Every transaction costs a little test BNB. The server hands some out, so nobody has to look for a faucet. */
