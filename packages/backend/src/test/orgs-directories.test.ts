@@ -471,3 +471,15 @@ describe("append-only audit log + wallet-scoped views", () => {
     expect(bytes32(1)).toMatch(/^0x[0-9a-f]{64}$/);
   });
 });
+
+describe("browser access (CORS)", () => {
+  it.each(["GET", "POST", "PATCH", "DELETE"])("lets a web app on another origin call %s", async (method) => {
+    const h = await newHarness();
+    const res = await h.app.inject({
+      method: "OPTIONS",
+      url: `/api/v1/orgs/${RANDOM_UUID}`,
+      headers: { origin: "https://app.example", "access-control-request-method": method, "access-control-request-headers": "authorization,content-type" },
+    });
+    expect(res.headers["access-control-allow-methods"]).toContain(method);
+  });
+});
