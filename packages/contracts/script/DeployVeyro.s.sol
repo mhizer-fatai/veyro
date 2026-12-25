@@ -77,7 +77,7 @@ contract DeployVeyro is Script {
         console2.log("VeyroPayrollVault   :", address(vault));
         console2.log("VeyroInvoicePay     :", address(invoicePay));
 
-        // Persist deployment manifest for backend + SDK consumption.
+        // Persist deployment manifest for backend + UI consumption.
         string memory key = "veyro";
         vm.serializeUint(key, "chainId", block.chainid);
         vm.serializeUint(key, "deployedAt", block.timestamp);

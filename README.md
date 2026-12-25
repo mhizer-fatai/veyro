@@ -19,7 +19,7 @@ Submission deadline: **Jan 15, 2027 23:59 UTC** · Repository: [`mhizer-fatai/ve
 5. [Architecture](#architecture)
 6. [Smart contracts (BNB Smart Chain Testnet 97)](#smart-contracts-bnb-smart-chain-testnet-97)
 7. [Backend (`@veyro/backend`)](#backend-veyrobackend)
-8. [SDK & frontend](#sdk--frontend)
+8. [Frontend](#frontend)
 9. [Local development](#local-development)
 10. [Environment variables](#environment-variables)
 11. [Security model & invariants](#security-model--invariants)
@@ -175,14 +175,13 @@ veyro/
 │  │  ├─ src/        VeyroComplianceACL.sol · VeyroPayrollVault.sol · VeyroInvoicePay.sol
 │  │  ├─ script/     DeployVeyro.s.sol (registry-driven Forge deploy)
 │  │  ├─ scripts/    viem deploy scripts + ABI export
-│  │  ├─ abis/       exported ABIs (consumed by backend / SDK / UI)
+│  │  ├─ abis/       exported ABIs (consumed by backend / UI)
 │  │  ├─ test/       Foundry + @fhevm/forge tests (33)
 │  │  └─ deployments/97.json   live BSC Testnet manifest
-│  ├─ backend/       @veyro/backend — Fastify 5 + PostgreSQL (Neon) API + indexer
-│  │  ├─ migrations/ 001_init.sql · 002_relayer.sql
-│  │  ├─ src/        app.ts · auth/ · config/ · db/ · routes/
-│  │  └─ AAS-SKILL-STACK.md  selected engineering skill stack
-│  └─ sdk/           @veyro/sdk — headless TypeScript SDK for the React UI (next)
+│  └─ backend/       @veyro/backend — Fastify 5 + PostgreSQL (Neon) API + indexer
+│     ├─ migrations/ 001_init.sql · 002_relayer.sql
+│     ├─ src/        app.ts · auth/ · config/ · db/ · routes/
+│     └─ AAS-SKILL-STACK.md  selected engineering skill stack
 ├─ package.json      npm workspaces
 └─ tsconfig.base.json
 ```
@@ -440,9 +439,8 @@ Hard rules for every module: Zod validation at the HTTP boundary; no SQL in cont
 
 ---
 
-## SDK & frontend
+## Frontend
 
-- **`@veyro/sdk`** (Phase 3, next) — headless TypeScript SDK wrapping the REST API (typed DTOs, SIWE helpers, auth token handling, org/directory/payroll/invoice/compliance/relayer clients, handle validators, tx-hash formatters) for the React UI.
 - **React UI** (teammate-owned, per PRD): four workspaces — Finance & Payroll Command Center, Employee Self-Service, B2B Vendor Portal, Auditor Console — using wagmi/viem + Zama FHE SDK (`bscTestnet` preset) for in-browser encryption, EIP-712 session decryption and wallet-signed transactions.
 
 ---
@@ -563,7 +561,6 @@ Contract env vars (`packages/contracts/.env`): `BSC_TESTNET_RPC_URL`, `DEPLOYER_
 - [x] SIWE auth (`/auth/nonce`, `/auth/verify`, `/auth/me`) + JWT + `requireAuth`
 - [x] Backend workflows (Phase 2): orgs & RBAC, directories, Maker-Checker payroll/invoice endpoints, approvals, compliance & disclosures, audit log, Gas Station relayer, viem indexer, OpenAPI — **41/41 backend tests passing**, `typecheck` + `build` green
 - [x] Relayer wallet funded with bootstrap tBNB (`0x4F9f…0608`) — Gas Station live (0.00065 tBNB drip / 0.0034 tBNB daily budget while on bootstrap funds; top up from a faucet to restore the 0.02 / 0.2 defaults)
-- [ ] `@veyro/sdk`
 - [ ] React UI (teammate)
 - [ ] Demo seed data, end-to-end BSC Testnet run, 3-min demo video, X launch post, final submission
 
@@ -574,7 +571,7 @@ Contract env vars (`packages/contracts/.env`): `BSC_TESTNET_RPC_URL`, `DEPLOYER_
 - **Read first:** this file → `packages/contracts/README.md` → `packages/backend/AAS-SKILL-STACK.md` → `packages/backend/migrations/001_init.sql`.
 - **Source of truth for addresses:** `packages/contracts/deployments/97.json` (BSC Testnet 97). Never hardcode new addresses elsewhere; read from manifest/env.
 - **Do not add plaintext money.** No numeric/NUMERIC columns for salaries, taxes or invoice totals; no `amount` fields in API request/response for confidential values — only `0x` + 64-hex ciphertext handles. Do not log PII or secrets.
-- **Contract changes:** after editing Solidity, run `forge test` and `npm run export-abis` in `packages/contracts` so backend/SDK ABIs stay in sync.
+- **Contract changes:** after editing Solidity, run `forge test` and `npm run export-abis` in `packages/contracts` so backend/UI ABIs stay in sync.
 - **Backend conventions:** `routes` (HTTP only) → `controllers` (mapping) → `services` (business rules, transactions) → `repositories` (SQL, parameterized, `org_id`-scoped); Zod schemas at every boundary; every privileged action writes `audit_log`; add Vitest tests using `createHarness()` (`src/test/harness.ts`) — PGlite runs real migrations and `app.inject()` drives real routes.
 - **Backend commands:** `npm --workspace @veyro/backend run migrate | test | typecheck | build | dev`.
 - **Key on-chain→backend link:** event names/fields in `packages/contracts/src/*.sol` map to `indexed_events.event_name` / `payload` and tx hash columns in `payroll_runs` / `invoices` / `disclosure_grants`.
