@@ -1,8 +1,15 @@
 import type { FastifyInstance } from "fastify";
-import { pool } from "../db/pool.js";
+import { appDb } from "../db/pool.js";
+import type { DbExecutor } from "../db/types.js";
 import { env } from "../config/env.js";
 
-export async function healthRoutes(app: FastifyInstance) {
+export interface HealthRoutesOptions {
+  db?: DbExecutor;
+}
+
+export async function healthRoutes(app: FastifyInstance, opts: HealthRoutesOptions = {}) {
+  const db = opts.db ?? appDb;
+
   app.get(
     "/health",
     {
@@ -50,8 +57,8 @@ export async function healthRoutes(app: FastifyInstance) {
     },
     async (_req, reply) => {
       try {
-        const result = await pool.query("SELECT 1 AS ok");
-        return { status: "ok", database: result.rows[0]?.ok === 1 };
+        const result = await db.query<{ ok: number }>("SELECT 1 AS ok");
+        return { status: "ok", database: Number(result.rows[0]?.ok) === 1 };
       } catch {
         reply.code(503);
         return { status: "degraded", database: false };

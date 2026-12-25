@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { pool } from "../db/pool.js";
+import { appDb } from "../db/pool.js";
+import type { DbExecutor } from "../db/types.js";
 
 export interface UserRecord {
   id: string;
@@ -76,15 +77,17 @@ interface UserRow {
 }
 
 export class PgAuthStore implements AuthStore {
+  constructor(private readonly db: DbExecutor = appDb) {}
+
   async saveNonce(input: { nonce: string; walletAddress: string; expiresAt: Date }): Promise<void> {
-    await pool.query(
+    await this.db.query(
       "INSERT INTO auth_nonces (nonce, wallet_address, expires_at) VALUES ($1, $2, $3)",
       [input.nonce, input.walletAddress, input.expiresAt],
     );
   }
 
   async getNonce(nonce: string): Promise<StoredNonce | null> {
-    const result = await pool.query<{
+    const result = await this.db.query<{
       nonce: string;
       wallet_address: string;
       expires_at: Date;
@@ -101,15 +104,15 @@ export class PgAuthStore implements AuthStore {
   }
 
   async consumeNonce(nonce: string): Promise<boolean> {
-    const result = await pool.query(
+    const result = await this.db.query(
       "UPDATE auth_nonces SET consumed_at = now() WHERE nonce = $1 AND consumed_at IS NULL RETURNING nonce",
       [nonce],
     );
-    return (result.rowCount ?? 0) > 0;
+    return result.rowCount > 0;
   }
 
   async findOrCreateUser(walletAddress: string): Promise<UserRecord> {
-    const result = await pool.query<UserRow>(
+    const result = await this.db.query<UserRow>(
       `INSERT INTO users (wallet_address) VALUES ($1)
        ON CONFLICT (wallet_address) DO UPDATE SET wallet_address = EXCLUDED.wallet_address
        RETURNING id, wallet_address, email, display_name`,

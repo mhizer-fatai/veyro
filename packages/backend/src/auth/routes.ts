@@ -22,6 +22,8 @@ const verifyBodySchema = z.object({
 
 export interface AuthRoutesOptions {
   store: AuthStore;
+  /** Optional per-IP rate limit applied to GET /nonce (omitted = unlimited). */
+  rateLimit?: { max: number; timeWindow: number | string };
 }
 
 /**
@@ -37,6 +39,7 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRoutesOptions) 
   app.get(
     "/nonce",
     {
+      ...(opts.rateLimit ? { config: { rateLimit: opts.rateLimit } } : {}),
       schema: {
         tags: ["auth"],
         summary: "Request a SIWE nonce + sign-in message",
