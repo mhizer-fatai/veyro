@@ -119,7 +119,7 @@ function RunForm({ address, people: team = [] }: { address: Address; people?: Em
   };
 
   return (
-    <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_min(22rem,calc(50%-10.75rem))] lg:gap-6">
+    <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_min(22rem,calc(50%-10.75rem))] lg:gap-6 xl:grid-cols-[minmax(0,1fr)_20.5rem]">
       <fieldset disabled={busy} className="min-w-0">
         <Box className="py-5"><label htmlFor="label" className="block text-sm font-medium">Payroll name</label>
         <input id="label" className={`${field} mt-1.5 max-w-sm`} value={label} maxLength={80} autoComplete="off" aria-invalid={tried && !label.trim()} onChange={(e) => setLabel(e.target.value)} />

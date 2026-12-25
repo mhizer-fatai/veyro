@@ -43,7 +43,7 @@ Set `VITE_API_URL` to use `packages/backend`. Without it the app works from the 
 - There is no withdraw function. Money sent to payroll only leaves as pay.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
-Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and desktop. Only add a tab when its page works. Pages are white. Veyro's logo stands top right, level with the title or the way back. Each screen has at most one photo card (`Hero`) for its main figure. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. Related things sit in a warm grey `Box`. Main buttons are black, so they do not compete with the photo card. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and totals. Inter sets everything else.
+From 80rem the app has a side navigation, `src/ui/SideNav.tsx`: new payroll, the newest runs, and the company's pages for the people who run payroll. Everything narrower, and the public page, has one centered glass bar, `.dock` in `src/index.css`. Only add an entry when its page works. Pages are white. Veyro's logo stands at the top of the side navigation. Without it, the logo stands top right, level with the title or the way back. Each screen has at most one photo card (`Hero`) for its main figure. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. Related things sit in a warm grey `Box`. Main buttons are black, so they do not compete with the photo card. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and totals. Inter sets everything else.
 
 ## On a phone
 
@@ -57,7 +57,7 @@ Navigation is one centered glass bar, `.dock` in `src/index.css`, on phones and 
 | Move | When it plays | Where it lives |
 |---|---|---|
 | Crash zoom | The camera pulls back from the rock the first time a card shows. When a payment goes through, the camera rushes in, "Payment sent" stands on the photo, and the camera comes back | `Hero` in `src/ui/index.tsx`, `src/index.css` |
-| Whip pan | Between tabs, in the direction of the bar | `src/ui/motion.ts` |
+| Whip pan | Between tabs, in the direction of the bar. On a desktop, up and down in the order of the side navigation | `src/ui/motion.ts` |
 | Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. Same from a company card to its page | `src/ui/motion.ts` |
 | Opening | On the public page the words land one by one, then the logo's strokes cover "salary". "Open the app" rushes the camera into the dunes, and the app opens out of them | `src/pages/Landing.tsx`, `src/index.css` |
 | Cards that grow | A company card grows into the page it opens | `src/ui/Deck.tsx` |

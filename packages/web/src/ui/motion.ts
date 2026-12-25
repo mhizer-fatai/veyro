@@ -2,7 +2,7 @@ import type { MouseEvent } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 
-/** "next" and "back" whip the page sideways between tabs. "match" turns the photo card of one screen into the card of the other. */
+/** "next" and "back" whip the page across between tabs, up and down beside the desktop navigation. "match" turns the photo card of one screen into the card of the other. */
 export type Move = "next" | "back" | "match";
 
 /** True when the person asked their device for less motion. */
@@ -20,9 +20,9 @@ if (typeof window !== "undefined") {
   };
   window.addEventListener("pointerdown", settle, true);
   window.addEventListener("click", settle, true); // a keyboard or a screen reader clicks without a pointer
-  // The browser sends no taps to a page in motion. A tap on the bar still changes the tab.
+  // The browser sends no taps to a page in motion. A tap on the navigation still changes the tab.
   window.addEventListener("click", (e) => {
-    if (e.target === document.documentElement) document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".dock a")?.click();
+    if (e.target === document.documentElement) document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>(".dock a, .side a")?.click();
   });
 }
 

@@ -7,7 +7,7 @@ import { Back, Box, Button, field, FieldError, More, Page, Problem, Title, Walle
 import { WithCompany } from "../ui/Company";
 import { ReadError } from "./Runs";
 
-const head = <><Back to="/app">Payroll</Back><Title>People</Title></>;
+const head = <><Back to="/app" narrow>Payroll</Back><Title>People</Title></>;
 export const walletProblem = (text: string) => (text.trim().length === 42 ? "Check this address for a typo" : "Enter a wallet address");
 
 export function People() {

@@ -11,10 +11,11 @@ export function Title({ part, children }: { part?: string; children: ReactNode }
   return <h1 data-part={part} className="w-fit max-w-full text-[1.75rem] leading-tight wrap-anywhere first:pt-1 first:pr-28 sm:text-4xl sm:first:pt-0">{children}</h1>;
 }
 
-export function Back({ to, children }: { to: string; children: ReactNode }) {
+/** The way back. `narrow` is for pages the desktop navigation already lists. */
+export function Back({ to, narrow, children }: { to: string; narrow?: boolean; children: ReactNode }) {
   const { link } = useGo();
   return (
-    <Link to={to} onClick={link(to, "match")} className="mb-1 -ml-1.5 inline-flex h-11 items-center gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline">
+    <Link to={to} onClick={link(to, "match")} className={`mb-1 -ml-1.5 inline-flex h-11 items-center gap-0.5 pr-3 font-medium text-brand underline-offset-4 hover:underline ${narrow ? "xl:hidden" : ""}`}>
       <svg viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6" /></svg>
       {children}
     </Link>
@@ -27,7 +28,7 @@ export function Page({ head, aside, children }: { head: ReactNode; aside?: React
   return (
     <main>
       <header className="pt-2 pb-5 sm:pt-10 sm:pb-7">{head}</header>
-      {aside ? <div className="grid items-start gap-5 lg:grid-cols-[calc(50%-10.75rem)_minmax(0,1fr)] lg:gap-6"><div className="min-w-0">{aside}</div><div className="min-w-0">{children}</div></div> : children}
+      {aside ? <div className="grid items-start gap-5 lg:grid-cols-[calc(50%-10.75rem)_minmax(0,1fr)] lg:gap-6 xl:grid-cols-[20.5rem_minmax(0,1fr)]"><div className="min-w-0">{aside}</div><div className="min-w-0">{children}</div></div> : children}
     </main>
   );
 }
@@ -85,8 +86,8 @@ export const Step = ({ done }: { done: boolean }) => (
 );
 
 /** One line of a list: name on the left, value on the right. */
-export function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: string; children: ReactNode }) {
-  return <div className="flex min-h-15 items-center justify-between gap-5 border-t border-line py-2.5 first:border-0"><dt className="flex items-center gap-3 text-muted"><Icon className="size-5 shrink-0 text-ink" aria-hidden="true" />{name}</dt><dd className="text-right font-medium">{children}</dd></div>;
+export function Line({ icon: Icon, name, narrow, children }: { icon: LucideIcon; name: string; narrow?: boolean; children: ReactNode }) {
+  return <div className={`flex min-h-15 items-center justify-between gap-5 border-t border-line py-2.5 first:border-0 ${narrow ? "xl:hidden" : ""}`}><dt className="flex items-center gap-3 text-muted"><Icon className="size-5 shrink-0 text-ink" aria-hidden="true" />{name}</dt><dd className="text-right font-medium">{children}</dd></div>;
 }
 
 const buttons = { primary: "bg-ink text-white hover:bg-[#3a342e]", quiet: "border border-field bg-white text-ink hover:bg-soft", light: "bg-white text-ink hover:bg-[#fbe9df]" };

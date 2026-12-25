@@ -14,7 +14,7 @@ import { walletProblem } from "./People";
 import { ReadError } from "./Runs";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
-const head = <><Back to="/app">Payroll</Back><Title>Team</Title></>;
+const head = <><Back to="/app" narrow>Payroll</Back><Title>Team</Title></>;
 
 const jobs = [
   { role: "APPROVER", does: "Approves each payroll before it is paid" },

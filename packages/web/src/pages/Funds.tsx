@@ -25,7 +25,7 @@ export function Funds() {
   );
 }
 
-const head = <><Back to="/app/account">Account</Back><Title>Payroll funds</Title></>;
+const head = <><Back to="/app/account" narrow>Account</Back><Title>Payroll funds</Title></>;
 
 function OwnerFunds({ address }: { address: Address }) {
   const session = useSession();

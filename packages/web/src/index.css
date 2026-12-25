@@ -88,6 +88,33 @@
 /* The keyboard needs the room while someone types on a phone. */
 @media (pointer: coarse) { body:has(input:focus) .dock { display: none; } }
 
+/* The app's navigation on a desktop: a panel that floats at the left, with the page beside it. Everything narrower has the bar. */
+.side { display: none; }
+@media (min-width: 80rem) {
+  .shell { padding-left: 16.75rem; }
+  .shell > .page { --top: 0px; padding-bottom: 3rem; }
+  .shell > .page:has(.next-step) { padding-bottom: 3rem; }
+  .shell > .page > .home, .shell > .dock { display: none; }
+  .shell main:has(> .blank) { min-height: calc(100dvh - 3rem); }
+  .side { position: fixed; z-index: 10; inset: 0.75rem auto 0.75rem 0.75rem; display: flex; flex-direction: column; width: 16rem; padding: 0.75rem; border-radius: 1.25rem; background: var(--color-soft); box-shadow: inset 0 0 0 1px rgb(23 19 15 / 0.05); }
+}
+.side-logo { width: fit-content; margin: 0.25rem 0 1rem; padding: 0.375rem 0.625rem; }
+.side-list { flex: 1; min-height: 0; margin: -0.25rem; padding: 0.25rem; overflow-y: auto; }
+.side-head { overflow: hidden; margin: 1.25rem 0 0.25rem; padding-inline: 0.75rem; font: 500 0.8125rem/1.5 var(--font-sans); letter-spacing: 0; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
+.side-item { display: flex; align-items: center; gap: 0.75rem; height: 2.5rem; padding-inline: 0.75rem; border-radius: 0.75rem; font-size: 0.9375rem; font-weight: 500; color: #4a4540; transition: background-color 120ms, color 120ms; }
+.side-item > svg { color: var(--color-muted); }
+.side-item > .step { color: var(--color-brand); }
+@media (hover: hover) and (pointer: fine) { .side-item:hover { background: rgb(23 19 15 / 0.05); } }
+.side-item[aria-current] { background: #fff; color: var(--color-ink); box-shadow: 0 0 0 1px rgb(23 19 15 / 0.06), 0 1px 3px rgb(23 19 15 / 0.08); }
+.side-item[aria-current] > svg { color: var(--color-brand); }
+/* A line runs down from the icon above and bends into each run. */
+.side-tree { padding-left: 2.25rem; }
+.side-tree li { position: relative; }
+.side-tree li::before { content: ""; position: absolute; left: -0.9375rem; top: -1.25rem; bottom: 50%; width: 0.75rem; border: solid #d5d0cb; border-width: 0 0 1px 1px; border-bottom-left-radius: 0.5rem; }
+.side-tree li:first-child::before { top: -0.375rem; }
+.side-tree .side-item { padding-inline: 0.625rem; }
+.side-account { flex: none; height: auto; margin-top: 0.75rem; padding: 0.625rem; font-size: 0.875rem; line-height: 1.35; }
+
 /* The next step stays in reach on a phone, above the bar. On desktop, and on a phone held sideways, it sits under the statement. */
 .next-step { position: fixed; z-index: 9; inset: auto 0 0; padding: 0.625rem max(var(--end), 50% - 18rem) calc(4.75rem + var(--under-dock)) max(var(--side), env(safe-area-inset-left, 0px), 50% - 18rem); background: #fff; border-top: 1px solid var(--color-line); }
 .page:has(.next-step) { padding-bottom: calc(10rem + var(--under-dock)); }
@@ -128,6 +155,7 @@
   .front .hero-body { min-height: 21rem; }
   .deck { gap: 1rem; }
   .deck-card { padding: 1.25rem; }
+  .deck:has(> :nth-child(2):last-child) { grid-template-columns: 1fr; }
 }
 
 /* A small copy of the card, for a list. It grows into the card of the page it opens. */
@@ -168,16 +196,17 @@ main:has(> .blank) { display: flex; flex-direction: column; min-height: calc(100
 
 /* Motion between screens. The bar and the logo hold still while the page moves behind them. */
 .dock { view-transition-name: dock; }
+.side { view-transition-name: side; }
 .logo { view-transition-name: logo; }
 .status-bar { view-transition-name: status-bar; }
 .home-bar { view-transition-name: home-bar; }
 ::view-transition { background: #fff; }
 ::view-transition-group(*) { animation-duration: 420ms; animation-timing-function: var(--ease-drawer); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 160ms; }
-::view-transition-old(dock), ::view-transition-old(logo), ::view-transition-old(status-bar), ::view-transition-old(home-bar) { display: none; }
-::view-transition-new(dock), ::view-transition-new(logo), ::view-transition-new(status-bar), ::view-transition-new(home-bar) { animation: none; }
+::view-transition-old(dock), ::view-transition-old(side), ::view-transition-old(logo), ::view-transition-old(status-bar), ::view-transition-old(home-bar) { display: none; }
+::view-transition-new(dock), ::view-transition-new(side), ::view-transition-new(logo), ::view-transition-new(status-bar), ::view-transition-new(home-bar) { animation: none; }
 ::view-transition-group(dock) { z-index: 2; border-radius: 1.75rem; }
-::view-transition-group(status-bar) { z-index: 2; }
+::view-transition-group(side), ::view-transition-group(status-bar) { z-index: 2; }
 ::view-transition-group(home-bar) { z-index: 1; }
 
 /* Whip pan: the next tab is beside this one, and the page swings across to it. */
@@ -191,6 +220,19 @@ main:has(> .blank) { display: flex; flex-direction: column; min-height: calc(100
 @keyframes smear {
   0%, 15% { filter: none; scale: 1; animation-timing-function: cubic-bezier(0.55, 0.055, 0.675, 0.19); }
   50% { filter: blur(10px); scale: 1.14 1; animation-timing-function: cubic-bezier(0.215, 0.61, 0.355, 1); }
+  85%, 100% { filter: none; scale: 1; }
+}
+
+/* Beside the desktop navigation the pages stand above each other, in the order of the list. */
+@media (min-width: 80rem) {
+  :root:is([data-move="next"], [data-move="back"])::view-transition-old(root) { animation-name: whip-up, smear-up; }
+  :root:is([data-move="next"], [data-move="back"])::view-transition-new(root) { animation-name: whip-up-in, smear-up; }
+}
+@keyframes whip-up { to { transform: translateY(calc(var(--way) * -100%)); } }
+@keyframes whip-up-in { from { transform: translateY(calc(var(--way) * 100%)); } }
+@keyframes smear-up {
+  0%, 15% { filter: none; scale: 1; animation-timing-function: cubic-bezier(0.55, 0.055, 0.675, 0.19); }
+  50% { filter: blur(10px); scale: 1 1.14; animation-timing-function: cubic-bezier(0.215, 0.61, 0.355, 1); }
   85%, 100% { filter: none; scale: 1; }
 }
 

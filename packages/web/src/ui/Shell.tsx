@@ -5,6 +5,7 @@ import { useConnect, useConnectors } from "wagmi";
 import { explain } from "../lib/tx";
 import { Blank, Button, Problem } from "./index";
 import { useGo } from "./motion";
+import { SideNav } from "./SideNav";
 
 export function useConnectWallet() {
   const connect = useConnect();
@@ -65,7 +66,8 @@ export function Shell() {
     window.scrollTo(0, 0); // keep the braces: newer browsers return a promise here, which React would call as cleanup
   }, [pathname]);
   return (
-    <>
+    <div className="shell">
+      <SideNav />
       <div className="page mx-auto min-h-dvh max-w-6xl">
         <Link to="/" aria-label="Veyro website" className="home"><img src="/logo.svg" alt="Veyro" className="logo h-7 sm:h-8" /></Link>
         <Outlet />
@@ -73,6 +75,6 @@ export function Shell() {
       <div className="status-bar" aria-hidden="true" />
       <div className="home-bar" aria-hidden="true" />
       <Dock />
-    </>
+    </div>
   );
 }
