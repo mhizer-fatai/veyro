@@ -17,7 +17,7 @@ export function ConnectPrompt({ children }: { children: ReactNode }) {
   const wallet = useConnectWallet();
   return (
     <Blank action={wallet.hasWallet && <Button onClick={wallet.connect} disabled={wallet.isPending}><WalletIcon aria-hidden="true" />{wallet.isPending ? "Check your wallet" : "Connect wallet"}</Button>}>
-      <p className="max-w-sm font-display text-xl leading-snug font-semibold tracking-tight lg:max-w-md lg:text-3xl lg:leading-tight">{wallet.hasWallet ? children : "Open this page in a browser with a crypto wallet."}</p>
+      <p className="max-w-sm text-xl leading-snug font-semibold tracking-tight lg:max-w-md lg:text-3xl lg:leading-tight">{wallet.hasWallet ? children : "Open this page in a browser with a crypto wallet."}</p>
       {wallet.error && <div className="mt-3"><Problem>{explain(wallet.error)}</Problem></div>}
     </Blank>
   );

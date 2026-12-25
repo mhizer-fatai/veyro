@@ -18,7 +18,7 @@ export function WithCompany({ frame, children }: { frame: ReactNode; children: (
   if (!address) return show(<ConnectPrompt>Connect the wallet you run payroll with.</ConnectPrompt>);
   if (!login) return show(
     <Blank action={<Button onClick={signIn} disabled={isPending}><KeyRound aria-hidden="true" />{isPending ? "Sign in your wallet" : "Sign in"}</Button>}>
-      <p className="max-w-sm font-display text-xl leading-snug font-semibold tracking-tight lg:max-w-md lg:text-3xl lg:leading-tight">Sign in to open your company.</p>
+      <p className="max-w-sm text-xl leading-snug font-semibold tracking-tight lg:max-w-md lg:text-3xl lg:leading-tight">Sign in to open your company.</p>
       <p className="mt-2.5 max-w-xs text-muted">One free signature. It cannot move money or read an amount.</p>
       {error && <div className="mt-3"><Problem>{explain(error)}</Problem></div>}
     </Blank>

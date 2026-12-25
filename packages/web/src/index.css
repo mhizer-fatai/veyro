@@ -1,10 +1,8 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/roboto";
 
 @theme {
-  --font-sans: "Inter Variable", system-ui, sans-serif;
-  --font-display: "Geist Variable", "Inter Variable", sans-serif;
+  --font-sans: "Roboto Variable", system-ui, sans-serif;
   --color-brand: #c2470a;
   --color-brand-dark: #a33a06;
   --color-ink: #17130f;
@@ -12,6 +10,11 @@
   --color-line: #e4e0dc;
   --color-field: #918d88;
   --color-soft: #f6f4f2;
+  /* What a color says: orange waits for a person, blue is ready to go on, green is done, red is a problem, sand is closed. */
+  --color-green: #1d6b34;
+  --color-blue: #1c5796;
+  --color-red: #a82a25;
+  --color-gold: #a87410;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -19,19 +22,20 @@
 
 @layer base {
   html { @apply bg-white; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; scroll-padding: calc(env(safe-area-inset-top, 0px) + 1rem) 0 8rem; }
-  body { @apply bg-white font-sans text-[15px] leading-normal text-ink antialiased; }
-  h1, h2 { @apply font-display font-semibold tracking-[-0.03em]; }
+  body { @apply bg-white font-sans text-base leading-normal text-ink antialiased; }
+  h1, h2 { @apply font-medium tracking-[-0.015em]; }
   button { @apply cursor-pointer disabled:cursor-not-allowed; }
   a, button, summary { touch-action: manipulation; }
   button, summary { -webkit-user-select: none; user-select: none; }
-  input { @apply text-base; }
+  input, select { @apply text-base; }
+  select { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236a6865' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 0.75rem center / 1.25rem no-repeat; }
   :focus-visible { @apply outline-2 outline-offset-2 outline-brand; }
 }
 
 /* For figures that stack in a column. */
 @utility num {
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
 }
 
 /* Room for the phone's own parts: the time, signal and battery on top, the home bar below, the camera at the side when it lies flat. */
@@ -83,17 +87,15 @@ html:has(.drawer[open]) { overflow: hidden; }
   .bar, .drawer { display: none; }
 }
 .side-top { display: flex; align-items: center; justify-content: space-between; margin: 0.25rem 0 0.75rem; }
-.side-new { flex: none; margin-bottom: 1rem; }
-.drawer .side-new { height: 3rem; }
 .side-logo { padding: 0.5rem 0.625rem; }
 .side-list { flex: 1; min-height: 0; margin: -0.25rem; padding: 0.25rem; overflow-y: auto; overscroll-behavior: contain; }
 .side-head { overflow: hidden; margin: 1.25rem 0 0.25rem; padding-inline: 0.75rem; font: 500 0.8125rem/1.5 var(--font-sans); letter-spacing: 0; color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
-.side-item { display: flex; align-items: center; gap: 0.75rem; height: var(--row); padding-inline: 0.75rem; border-radius: 0.75rem; font-size: 0.9375rem; font-weight: 500; color: #4a4540; transition: background-color 120ms, color 120ms; }
+.side-item { display: flex; align-items: center; gap: 0.75rem; height: var(--row); padding-inline: 0.75rem; border-radius: 0.75rem; font-size: 1rem; font-weight: 500; color: #4a4540; transition: background-color 120ms, color 120ms; }
 .side-item > svg { color: var(--color-muted); }
-.side-item > .step { color: var(--color-brand); }
+.side-item > .step { color: var(--color-green); }
 @media (hover: hover) and (pointer: fine) { .side-item:hover { background: rgb(23 19 15 / 0.05); } }
-.side-item[aria-current] { background: #fff; color: var(--color-ink); box-shadow: 0 0 0 1px rgb(23 19 15 / 0.06), 0 1px 3px rgb(23 19 15 / 0.08); }
-.side-item[aria-current] > svg { color: var(--color-brand); }
+.side-item[aria-current], .side-item[aria-current] :is(.font-semibold, .text-muted) { background: var(--color-brand); color: #fff; }
+.side-item[aria-current] > svg { --step-tick: var(--color-brand); color: #fff; }
 /* A line runs down from the icon above and bends into each run. */
 .side-tree { padding-left: 2.25rem; }
 .side-tree li { position: relative; }
@@ -118,7 +120,7 @@ html:has(.drawer[open]) { overflow: hidden; }
 .hero-photo[data-arrive] { animation: pull-back 900ms var(--ease-out) both; }
 @keyframes pull-back { from { scale: 2.6; } }
 .hero-body { display: grid; grid-template-rows: auto 1fr auto; min-height: 15.1875rem; padding: 1.125rem 1.25rem 1.25rem; }
-.hero-figure { font: 600 min(2.5rem, 11.4cqw, 70cqw / (var(--length) * 0.49 + 0.01)) / 1 var(--font-display); letter-spacing: -0.04em; }
+.hero-figure { font: 600 min(2.5rem, 11.4cqw, 70cqw / (var(--length) * 0.49 + 0.01)) / 1 var(--font-sans); letter-spacing: -0.02em; }
 @container (min-width: 28rem) { /* a tablet: the same card, larger */
   .hero-body { min-height: 18rem; padding: 1.5rem 1.75rem 1.75rem; }
   .hero-figure { font-size: min(3.25rem, 70cqw / (var(--length) * 0.49 + 0.01)); }
@@ -137,7 +139,7 @@ html:has(.drawer[open]) { overflow: hidden; }
 .figures dt { white-space: nowrap; }
 .figures dd { text-align: right; }
 @media (min-width: 40rem) {
-  .figures { grid-template-columns: repeat(3, 1fr); gap: 1.5rem; padding-block: 1.125rem; }
+  .figures { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 1.25rem; padding-block: 1.125rem; }
   .figures > div { display: block; min-height: 0; padding: 0; border: 0; }
   .figures dd { margin-top: 0.25rem; text-align: left; }
 }
@@ -148,7 +150,7 @@ html:has(.drawer[open]) { overflow: hidden; }
 }
 
 /* A small copy of the card, for a list. It grows into the card of the page it opens. */
-.date-card { display: grid; place-items: center; flex: none; width: 4rem; height: 2.75rem; border-radius: 0.75rem; background: linear-gradient(rgb(74 22 2 / 0.35), rgb(74 22 2 / 0.35)), url("/photo/canyon.webp") center / 260% #a33a06; color: #fff; font: 600 0.9375rem/1 var(--font-display); letter-spacing: -0.02em; }
+.date-card { display: grid; place-items: center; flex: none; width: 4rem; height: 2.75rem; border-radius: 0.75rem; background: linear-gradient(rgb(74 22 2 / 0.35), rgb(74 22 2 / 0.35)), url("/photo/canyon.webp") center / 260% #a33a06; color: #fff; font: 600 0.9375rem/1 var(--font-sans); letter-spacing: -0.02em; }
 
 /* A screen with nothing in it yet: the words in the sky, the dunes below. */
 .page:has(.blank), main:has(> .blank) { display: flex; flex-direction: column; }
@@ -157,7 +159,7 @@ main:has(> .blank) { flex: 1; }
 @media (min-width: 40rem) { .blank { background: url("/photo/dunes.webp") 50% 62% / cover no-repeat; } }
 
 /* News takes the card over: the words make way, and come back with the next picture. */
-.hero-news { position: absolute; inset: 0; display: grid; place-content: center; font: 600 2.5rem/1 var(--font-display); letter-spacing: -0.04em; text-align: center; animation: news 1200ms 430ms both; }
+.hero-news { position: absolute; inset: 0; display: grid; place-content: center; font: 600 2.5rem/1 var(--font-sans); letter-spacing: -0.025em; text-align: center; animation: news 1200ms 430ms both; }
 @keyframes news { from { opacity: 0; scale: 0.9; animation-timing-function: var(--ease-out); } 25%, 82% { opacity: 1; scale: 1; } to { opacity: 0; scale: 1; } }
 [data-news] .hero-body { animation: aside 2000ms both; }
 @keyframes aside { 0% { opacity: 1; scale: 1; animation-timing-function: var(--ease-in-out); } 13% { opacity: 0; scale: 1.06; } 14%, 80% { opacity: 0; scale: 1; animation-timing-function: var(--ease-out); } to { opacity: 1; } }
@@ -171,8 +173,40 @@ main:has(> .blank) { flex: 1; }
 @keyframes news-calm { 0%, 100% { opacity: 0; } 25%, 82% { opacity: 1; } }
 @keyframes aside-calm { 0%, 100% { opacity: 1; } 14%, 80% { opacity: 0; } }
 
-.step, .alert { flex: none; color: var(--color-brand); }
+.step, .alert { flex: none; color: var(--color-muted); }
+.step[data-done] { color: var(--color-green); }
+.alert { color: var(--color-red); }
 .hero :is(.step, .alert) { --step-tick: var(--color-brand-dark); color: inherit; }
+
+/* Where something stands, in one word and one color. */
+.chip { --tone: #655d54; --tint: #efebe5; display: inline-flex; align-items: center; height: 1.625rem; padding-inline: 0.5625rem; border-radius: 0.4375rem; background: var(--tint); color: var(--tone); font-size: 0.8125rem; font-weight: 500; line-height: 1; white-space: nowrap; }
+[data-tone="orange"] { --tone: #9a3705; --tint: #fde8d8; }
+[data-tone="blue"] { --tone: var(--color-blue); --tint: #e0edfb; }
+[data-tone="green"] { --tone: var(--color-green); --tint: #ddf2e2; }
+[data-tone="red"] { --tone: var(--color-red); --tint: #fbe2e0; }
+.hero .chip { background: #fff; }
+
+/* A list: a pale frame with the name of the list, and the rows on white. */
+.group-box { padding: 0.375rem; border-radius: 1.25rem; background: var(--color-soft); }
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3rem; padding: 0.25rem 0.875rem; }
+.group-panel { padding-inline: 0.875rem; border-radius: 1rem; background: #fff; box-shadow: 0 0 0 1px rgb(23 19 15 / 0.05), 0 1px 2px rgb(23 19 15 / 0.04); }
+@media (min-width: 40rem) { .group-head, .group-panel { padding-inline: 1.125rem; } }
+/* The columns of payrolls and invoices. A phone stacks them. */
+.cols { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 0.875rem; }
+.cols-head { display: none; }
+@media (min-width: 40rem) {
+  .cols { grid-template-columns: auto minmax(0, 1fr) var(--cols); }
+  .cols-head { display: grid; min-height: 2.5rem; border-bottom: 1px solid var(--color-line); font-size: 0.875rem; color: var(--color-muted); }
+  .cols-head > :first-child { grid-column: 1 / 3; }
+}
+
+/* Where the money went. The parts lean like the strokes in the logo. */
+.split { display: flex; gap: 0.25rem; height: 0.875rem; overflow: hidden; border-radius: 0.25rem; }
+.split i { flex: var(--part) 0 0.375rem; background: var(--ink); transform: skewX(-23.6deg); transition: flex-grow 420ms var(--ease-in-out); }
+.split i:first-child { margin-left: -0.375rem; }
+.split i:last-child { margin-right: -0.375rem; }
+.swatch { display: inline-block; flex: none; width: 0.5rem; height: 0.6875rem; margin: 0 0.4375rem 0 0.125rem; background: var(--ink); transform: skewX(-23.6deg); }
+@media (prefers-reduced-motion: reduce) { .split i { transition: none; } }
 
 /* A locked amount: the logo's broken stroke, always six blocks so the length says nothing. */
 .lock { display: inline-flex; gap: 0.2em; padding-inline: 0.18em; vertical-align: -0.06em; }
@@ -229,7 +263,7 @@ main:has(> .blank) { flex: 1; }
 /* The landing page. */
 .landing { --side: 1.25rem; overflow-x: clip; }
 @media (min-width: 40rem) { .landing { --side: 2.5rem; } }
-.landing h2 { font-size: clamp(1.75rem, 3.6vw, 2.75rem); line-height: 1.08; letter-spacing: -0.04em; text-wrap: balance; }
+.landing h2 { font-size: clamp(1.75rem, 3.6vw, 2.75rem); line-height: 1.08; letter-spacing: -0.025em; text-wrap: balance; }
 .landing .band { max-width: 78rem; margin-inline: auto; padding: clamp(5rem, 10vw, 8.5rem) var(--side) 0; scroll-margin-top: var(--above); }
 .skip { position: fixed; z-index: 20; top: 0.75rem; left: 0.75rem; padding: 0.75rem 1rem; border-radius: 0.75rem; background: var(--color-ink); color: #fff; font-weight: 600; }
 .skip:not(:focus) { translate: 0 -6rem; }
@@ -245,7 +279,7 @@ main:has(> .blank) { flex: 1; }
 @media (hover: hover) and (pointer: fine) { .opening-bar nav a:hover { text-decoration: underline; } }
 .opening-bar img { height: 2rem; margin-left: auto; }
 .opening-words { display: grid; gap: 1.5rem; padding-block: clamp(2rem, 7svh, 4.5rem) clamp(2rem, 5svh, 3rem); }
-.opening h1 { font-size: clamp(2.375rem, 5vw, 4rem); line-height: 1.04; letter-spacing: -0.045em; white-space: nowrap; }
+.opening h1 { font-size: clamp(2.375rem, 5vw, 4rem); line-height: 1.04; letter-spacing: -0.03em; white-space: nowrap; }
 .opening-offer p { max-width: 25rem; margin-bottom: 1.25rem; font-size: 1.0625rem; line-height: 1.5; color: var(--color-muted); text-wrap: pretty; }
 @media (max-width: 47.99rem) { .opening-bar nav { display: none; } }
 @media (min-width: 64rem) { .opening-words { grid-template-columns: 1fr 23rem; align-items: end; } }
@@ -296,7 +330,7 @@ main:has(> .blank) { flex: 1; }
 .stages li::before { content: ""; position: absolute; left: 0; top: 0.95rem; width: 0.75rem; height: 0.875rem; background: var(--color-line); transform: skewX(-23.6deg); transition: background-color 200ms; }
 .stages li:not(:last-child)::after { content: ""; position: absolute; left: 0.3125rem; top: 2.25rem; bottom: -0.5rem; width: 1px; background: var(--color-line); }
 .stages li[data-open]::before { background: var(--color-brand); }
-.stages button { width: 100%; padding-block: 0.625rem; font: 600 1.1875rem/1.25 var(--font-display); letter-spacing: -0.02em; text-align: left; color: var(--color-muted); transition: color 150ms; }
+.stages button { width: 100%; padding-block: 0.625rem; font: 600 1.1875rem/1.25 var(--font-sans); letter-spacing: -0.02em; text-align: left; color: var(--color-muted); transition: color 150ms; }
 .stages [data-open] button { color: var(--color-ink); }
 @media (hover: hover) and (pointer: fine) { .stages button:hover { color: var(--color-ink); } }
 .stage { padding-top: 0.125rem; animation: enter 240ms ease; }

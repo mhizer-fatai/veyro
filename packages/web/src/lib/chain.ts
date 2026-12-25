@@ -10,7 +10,7 @@ import deployment from "../../../contracts/deployments/97.json";
 const rpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
 
 export const CHAIN_ID = bscTestnet.id;
-export { COMPLIANCE, CUSDC, USDC, VAULT } from "./links";
+export { COMPLIANCE, CUSDC, INVOICES, USDC, VAULT } from "./links";
 export const DEPLOY_BLOCK = BigInt(deployment.blocks.payrollVault);
 export const FHE_ACL = fheChain.aclContractAddress as Address;
 

@@ -1,18 +1,21 @@
-import { Check, Plus, ShieldCheck } from "lucide-react";
+import { Check, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Address, Hex } from "viem";
 import { useConnection } from "wagmi";
-import { payrollVaultAbi } from "../generated/abi";
-import { CHAIN_ID, VAULT } from "../lib/chain";
+import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
+import { CHAIN_ID, INVOICES, VAULT } from "../lib/chain";
+import { useInvoiceName } from "../lib/company";
 import { addressUrl } from "../lib/links";
 import { parseWallet, shorten } from "../lib/payroll";
-import { useAuditors, useCompanyRole, type Auditor, type RunListItem } from "../lib/runs";
+import { useAuditors, useCompanyRole, type Auditor, type Invoice, type RunListItem } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { Box, Button, field, FieldError, More, Page, Problem, Title, Wallet, WalletMark } from "../ui";
+import { Box, Button, dangerLook, field, FieldError, Group, More, Page, Problem, Title, Wallet, WalletMark } from "../ui";
+import { InvoiceList } from "./Invoices";
 import { Empty, ReadError, RunList } from "./Runs";
 
 const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
-const count = (n: number) => (n === 1 ? "1 payroll" : `${n} payrolls`);
+const invoiceCall = { address: INVOICES, abi: invoicePayAbi, chainId: CHAIN_ID } as const;
+const count = (n: number) => (n === 1 ? "1 item" : `${n} items`);
 
 export function Auditors() {
   const { address } = useConnection();
@@ -22,32 +25,34 @@ export function Auditors() {
   return (
     data.error ? <Page head={head}><ReadError error={data.error} retry={data.refetch} /></Page>
       : data.isLoading || role.isLoading ? <Page head={head}><p className="text-muted" role="status">Reading auditors from BNB testnet</p></Page>
-      : role.isOwner && address ? <Manage owner={address} auditors={data.auditors} runs={data.runs} />
-      : <Page head={head}>{me ? <SharedWithMe me={me} runs={data.runs} /> : <PublicList auditors={data.auditors} />}</Page>
+      : role.isOwner && address ? <Manage owner={address} auditors={data.auditors} runs={data.runs} invoices={data.invoices} />
+      : <Page head={head}>{me ? <SharedWithMe me={me} runs={data.runs} invoices={data.invoices} /> : <PublicList auditors={data.auditors} />}</Page>
   );
 }
 
 const head = <Title>Auditors</Title>;
 
-function SharedWithMe({ me, runs }: { me: Auditor; runs: RunListItem[] }) {
+function SharedWithMe({ me, runs, invoices }: { me: Auditor; runs: RunListItem[]; invoices: Invoice[] }) {
+  const bills = invoices.filter((invoice) => me.canRead.has(invoice.id));
   const mine = runs.filter((run) => me.canRead.has(run.id));
-  if (mine.length === 0) return <Empty title="Nothing shared with you yet">The company approved this wallet. Ask it to share the payroll you need to check.</Empty>;
-  return <><p className="mb-6 max-w-lg text-muted">The company shared these with you. Open one to read the amounts and check the tax.</p><RunList runs={mine} query="?view=private" /></>;
+  if (mine.length + bills.length === 0) return <Empty title="Nothing shared with you yet">The company approved this wallet. Ask it to share what you need to check.</Empty>;
+  return <><p className="mb-6 max-w-lg text-muted">The company shared these with you. Open one to read the amounts and check the tax.</p><div className="grid gap-4">{mine.length > 0 && <RunList runs={mine} query="?view=private" />}{bills.length > 0 && <InvoiceList title="Invoices" invoices={bills} query="?view=private" />}</div></>;
 }
 
 function PublicList({ auditors }: { auditors: Auditor[] }) {
-  if (auditors.length === 0) return <Empty title="No auditors yet">An auditor can read the payrolls a company shares with them. Everyone else sees only that the payroll happened.</Empty>;
+  if (auditors.length === 0) return <Empty title="No auditors yet">An auditor can read the payrolls and invoices a company shares with them. Everyone else sees only that they happened.</Empty>;
   return (
     <>
-      <p className="mb-6 max-w-lg text-muted">Wallets the company trusts to read payroll. The list is public. The amounts are not.</p>
-      <Box className="py-1.5"><ul>{auditors.map((a) => <li key={a.address} className="flex min-h-18 items-center gap-3 border-t border-line first:border-0"><WalletMark address={a.address} /><span className="flex-1 font-medium"><Wallet address={a.address} /></span><span className="text-right text-sm whitespace-nowrap text-muted">{summary(a)}</span></li>)}</ul></Box>
+      <p className="mb-6 max-w-lg text-muted">Wallets the company trusts to read payroll and invoices. The list is public. The amounts are not.</p>
+      <Group><ul>{auditors.map((a) => <li key={a.address} className="flex min-h-18 items-center gap-3 border-t border-line first:border-0"><WalletMark address={a.address} /><span className="flex-1 font-medium"><Wallet address={a.address} /></span><span className="text-right text-sm whitespace-nowrap text-muted">{summary(a)}</span></li>)}</ul></Group>
     </>
   );
 }
 
 const summary = (a: Auditor) => (!a.approved ? `Removed, keeps ${count(a.canRead.size)}` : a.canRead.size ? `Can read ${count(a.canRead.size)}` : "Nothing shared");
 
-function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]; runs: RunListItem[] }) {
+function Manage({ owner, auditors, runs, invoices }: { owner: Address; auditors: Auditor[]; runs: RunListItem[]; invoices: Invoice[] }) {
+  const invoiceName = useInvoiceName();
   const [wallet, setWallet] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
   const [target, setTarget] = useState("");
@@ -69,23 +74,40 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
     setTarget("add");
     if (await setAuditor(parsed, true)) setWallet("");
   };
-  const share = (auditor: Address, id: Hex) => {
-    setTarget(auditor + id);
-    void act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "grantAuditorAccess", args: [id, auditor] }); });
+  const share = (a: Auditor, id: Hex, isInvoice: boolean) => {
+    setTarget(a.address + id);
+    void act(async (s, confirm) => {
+      if (!isInvoice) { s("Confirm in your wallet"); return write({ ...call, functionName: "grantAuditorAccess", args: [id, a.address] }); }
+      // Invoices keep their own list of auditors. The first share puts this one on it.
+      if (!a.forInvoices) {
+        s("Confirm in your wallet, 1 of 2");
+        await confirm(await write({ ...invoiceCall, functionName: "setAuditor", args: [a.address, true] }));
+        s("Confirm in your wallet, 2 of 2");
+      } else s("Confirm in your wallet");
+      return write({ ...invoiceCall, functionName: "grantAuditorAccess", args: [id, a.address] });
+    });
   };
   const remove = (a: Auditor) => {
     const kept = a.canRead.size ? ` They can still read ${count(a.canRead.size)} you already shared.` : "";
     if (!window.confirm(`Remove ${shorten(a.address)} as auditor?${kept}`)) return;
     setTarget(a.address);
-    void setAuditor(a.address, false);
+    void act(async (s, confirm) => {
+      if (a.forInvoices) {
+        s("Confirm in your wallet, 1 of 2");
+        await confirm(await write({ ...invoiceCall, functionName: "setAuditor", args: [a.address, false] }));
+        s("Confirm in your wallet, 2 of 2");
+      } else s("Confirm in your wallet");
+      return write({ ...call, functionName: "setAuditor", args: [a.address, false] });
+    });
   };
+  const items = [...runs.map(({ id, label }) => ({ id, label, isInvoice: false })), ...invoices.map((invoice) => ({ id: invoice.id, label: invoiceName(invoice), isInvoice: true }))];
   const label = (key: string, idle: string) => (target === key && step ? step : idle);
 
   return (
     <Page head={head} aside={
       <Box data-part="block" className="py-6">
       <h2 className="flex items-center gap-2.5 text-xl"><ShieldCheck className="size-5.5 text-brand" aria-hidden="true" />Approve an auditor</h2>
-      <p className="mt-1.5 text-muted">Add their wallet, then share the payrolls they need. They read everyone's pay and tax in it, plus your running tax total. You cannot take back a payroll once shared.</p>
+      <p className="mt-1.5 text-muted">Add their wallet, then share the payrolls and invoices they need. They read every amount in them, plus your running tax total. You cannot take back what you shared.</p>
       <form onSubmit={add} noValidate className="mt-6">
         <label htmlFor="auditor" className="text-sm font-medium">Auditor wallet address</label>
         <div className="mt-1.5 flex flex-col gap-3 sm:flex-row lg:flex-col">
@@ -98,7 +120,7 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
       </Box>
     }>
       {auditors.length > 0 && (
-        <Box className="py-1.5">
+        <Group title={`${auditors.length} ${auditors.length === 1 ? "auditor" : "auditors"}`}>
           <ul>
             {auditors.map((a) => (
               <li key={a.address} className="border-t border-line first:border-0">
@@ -108,24 +130,24 @@ function Manage({ owner, auditors, runs }: { owner: Address; auditors: Auditor[]
                     <More />
                   </summary>
                   <div className="pb-4">
-                    {runs.length === 0 && <p className="border-t border-line py-4 text-muted">Create a payroll first, then share it here.</p>}
-                    {runs.filter((run) => a.approved || a.canRead.has(run.id)).map((run) => (
+                    {items.length === 0 && <p className="border-t border-line py-4 text-muted">Create a payroll or an invoice first, then share it here.</p>}
+                    {items.filter((run) => a.approved || a.canRead.has(run.id)).map((run) => (
                       <div key={run.id} className="flex min-h-14 items-center justify-between gap-4 border-t border-line py-1.5">
                         <span className="min-w-0 truncate">{run.label}</span>
-                        {a.canRead.has(run.id) ? <span className="flex shrink-0 items-center gap-1.5 text-sm font-medium"><Check className="size-4.5 text-brand" aria-hidden="true" />Shared</span>
-                          : <Button kind="quiet" className="shrink-0" disabled={busy} aria-label={`Share ${run.label} with ${shorten(a.address)}`} onClick={() => share(a.address, run.id)}>{label(a.address + run.id, "Share")}</Button>}
+                        {a.canRead.has(run.id) ? <span className="flex shrink-0 items-center gap-1.5 text-sm font-medium"><Check className="size-4.5 text-green" aria-hidden="true" />Shared</span>
+                          : <Button kind="quiet" className="shrink-0" disabled={busy} aria-label={`Share ${run.label} with ${shorten(a.address)}`} onClick={() => share(a, run.id, run.isInvoice)}>{label(a.address + run.id, "Share")}</Button>}
                       </div>
                     ))}
                     <div className="flex min-h-14 items-center justify-between gap-4 border-t border-line pt-2 text-sm">
                       <a className="text-muted underline underline-offset-4 hover:text-ink" href={addressUrl(a.address)} target="_blank" rel="noreferrer">View on explorer</a>
-                      {a.approved && <button type="button" className="h-11 text-muted underline underline-offset-4 hover:text-ink disabled:opacity-55" disabled={busy} onClick={() => remove(a)}>{label(a.address, "Remove auditor")}</button>}
+                      {a.approved && <button type="button" className={dangerLook} disabled={busy} onClick={() => remove(a)}><Trash2 aria-hidden="true" />{label(a.address, "Remove auditor")}</button>}
                     </div>
                   </div>
                 </details>
               </li>
             ))}
           </ul>
-        </Box>
+        </Group>
       )}
     </Page>
   );

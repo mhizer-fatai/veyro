@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, t
 import type { LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { addressUrl } from "../lib/links";
-import { formatAmount, shorten } from "../lib/payroll";
+import { formatAmount, shorten, type Tone } from "../lib/payroll";
 import { useMorph } from "./morph";
 import { calm, useGo } from "./motion";
 
@@ -63,10 +63,10 @@ export function Hero({ name, facts = [], action, news, children }: { name: React
 }
 
 /** The total first, then the two parts it comes from. Strokes stand for a total that is locked. Long totals shrink. */
-export function Statement({ facts, total, value, news }: { facts: Fact[]; total: string; value?: bigint; news?: string }) {
+export function Statement({ facts, total, value, news, action }: { facts?: Fact[]; total: string; value?: bigint; news?: string; action?: ReactNode }) {
   const open = value !== undefined;
   return (
-    <Hero name={`${total}, cUSDC`} facts={facts} news={news}>
+    <Hero name={`${total}, cUSDC`} facts={facts} news={news} action={action}>
       <p data-part="net" className="hero-figure w-fit" style={{ "--length": open ? formatAmount(value).length : 0 } as CSSProperties}><Amount value={value} /></p>
     </Hero>
   );
@@ -79,24 +79,35 @@ export function Blank({ action, children }: { action?: ReactNode; children: Reac
 
 /** One step of a payroll: ticked, or still open. */
 export const Step = ({ done }: { done: boolean }) => (
-  <svg viewBox="0 0 16 16" className="step size-4 shrink-0" fill="none" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg viewBox="0 0 16 16" data-done={done ? "" : undefined} className="step size-4 shrink-0" fill="none" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {done ? <><circle cx="8" cy="8" r="7" fill="currentColor" /><path d="m5.2 8.2 2 2 3.6-4" stroke="var(--step-tick, #fff)" /></> : <circle cx="8" cy="8" r="6.1" stroke="currentColor" />}
   </svg>
 );
+
+/** Where something stands. The color says the same as the word: see the tones in index.css. */
+export const Chip = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className="chip" data-tone={tone}>{children}</span>;
+
+/** A list with its name on a pale frame and its rows on white. */
+export function Group({ title, action, children, className = "", ...props }: { title?: ReactNode; action?: ReactNode } & Omit<ComponentProps<"section">, "title">) {
+  return <section {...props} className={`group-box ${className}`}>{title && <div className="group-head"><h2 className="text-lg">{title}</h2>{action}</div>}<div className="group-panel">{children}</div></section>;
+}
+
+/** For what cannot be undone. */
+export const dangerLook = "inline-flex h-11 items-center gap-1.5 text-sm font-medium text-red underline-offset-4 hover:underline disabled:opacity-55 [&_svg]:size-4.5";
 
 /** One line of a list: name on the left, value on the right. */
 export function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: string; children: ReactNode }) {
   return <div className="flex min-h-15 items-center justify-between gap-5 border-t border-line py-2.5 first:border-0"><dt className="flex items-center gap-3 text-muted"><Icon className="size-5 shrink-0 text-ink" aria-hidden="true" />{name}</dt><dd className="text-right font-medium">{children}</dd></div>;
 }
 
-const buttons = { primary: "bg-ink text-white hover:bg-[#3a342e]", quiet: "border border-field bg-white text-ink hover:bg-soft", light: "bg-white text-ink hover:bg-[#fbe9df]" };
-export const buttonLook = (kind: keyof typeof buttons = "primary") => `inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4.5 text-sm font-semibold whitespace-nowrap transition-[background-color,scale] duration-150 active:scale-[0.97] disabled:opacity-55 [&_svg]:size-4.5 [&_svg]:shrink-0 ${buttons[kind]}`;
+const buttons = { primary: "bg-brand text-white hover:bg-brand-dark", quiet: "border border-field bg-white text-ink hover:bg-soft", light: "bg-white text-ink hover:bg-[#fbe9df]" };
+export const buttonLook = (kind: keyof typeof buttons = "primary") => `inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4.5 text-[0.9375rem] font-medium whitespace-nowrap transition-[background-color,scale] duration-150 active:scale-[0.97] disabled:opacity-55 [&_svg]:size-4.5 [&_svg]:shrink-0 ${buttons[kind]}`;
 
 export function Button({ kind = "primary", className = "", ...props }: ComponentProps<"button"> & { kind?: keyof typeof buttons }) {
   return <button type="button" {...props} className={`${buttonLook(kind)} ${className}`} />;
 }
 
-const inks = [["#c2470a", "#ffd9c2"], ["#17130f", "#ff8a4c"], ["#ffd9c2", "#a33a06"], ["#7a2c05", "#ffb38a"], ["#e4e0dc", "#17130f"]] as const;
+const inks = [["#c2470a", "#ffd9c2"], ["#1c5796", "#c3defa"], ["#1f6a3c", "#c4ebcf"], ["#17130f", "#ff8a4c"], ["#f3c964", "#5e3d02"], ["#ffd9c2", "#a33a06"], ["#7b2a4f", "#ffd0e3"]] as const;
 
 /** Four logo strokes whose heights and colors come from the address, so the same wallet always looks the same. */
 export function WalletMark({ address, className = "size-10" }: { address: string; className?: string }) {
@@ -148,7 +159,7 @@ export function FieldError({ id, children }: { id?: string; children: ReactNode 
 }
 
 /** Every text field in the app. */
-export const field = "h-12 w-full min-w-0 rounded-xl border border-field bg-white px-3 aria-invalid:border-2 aria-invalid:border-brand";
+export const field = "h-12 w-full min-w-0 rounded-xl border border-field bg-white px-3 aria-invalid:border-2 aria-invalid:border-red";
 
 export function Countdown({ endsAt }: { endsAt: number }) {
   const [now, setNow] = useState(Date.now);

@@ -1,4 +1,4 @@
-"""Writes src/ui/glyphs.ts: outlines of the digits, comma and period of the two app fonts, so locked strokes can turn into them.
+"""Writes src/ui/glyphs.ts: outlines of the digits, comma and period of the app font, so locked strokes can turn into them.
 Run from packages/web after a font update: python3 scripts/glyphs.py (needs fonttools and brotli)."""
 from pathlib import Path
 from fontTools.pens.basePen import decomposeQuadraticSegment
@@ -8,7 +8,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 web = Path(__file__).resolve().parents[1]
 files = web.parents[1] / "node_modules/@fontsource-variable"
-fonts = {"Geist": "geist/files/geist-latin-wght-normal.woff2", "Inter": "inter/files/inter-latin-wght-normal.woff2"}
+fonts = {"Roboto": "roboto/files/roboto-latin-wght-normal.woff2"}
 
 
 def outline(font, name):

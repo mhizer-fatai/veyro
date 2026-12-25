@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { hasServer } from "../lib/api";
-import { addressUrl, COMPLIANCE, CUSDC, USDC, VAULT } from "../lib/links";
+import { addressUrl, COMPLIANCE, CUSDC, INVOICES, USDC, VAULT } from "../lib/links";
 import { loadApp } from "../lib/load";
 import { parseAmount, parseRate, shorten, taxOf } from "../lib/payroll";
 import { Amount, buttonLook, field, FieldError, More } from "../ui";
@@ -130,7 +130,7 @@ function TryIt() {
           <Dunes />
           <div className="screen payslip">
             <p className="font-medium">Your net pay, cUSDC</p>
-            <p className="mt-2 font-display text-4xl font-semibold tracking-[-0.04em] sm:text-5xl"><Amount value={mine ? net : undefined} /></p>
+            <p className="mt-2 text-4xl font-semibold tracking-[-0.04em] sm:text-5xl"><Amount value={mine ? net : undefined} /></p>
             <dl className="mt-6">
               <Row name="Your gross pay" value={mine ? pay : undefined} />
               <Row name="Your tax withheld" value={mine ? tax : undefined} />
@@ -143,7 +143,7 @@ function TryIt() {
     </section>
   );
 }
-const Row = ({ name, value }: { name: string; value?: bigint }) => <div className="flex min-h-14 items-center justify-between gap-4 border-t border-line"><dt className="text-muted">{name}</dt><dd className="font-display text-lg font-semibold"><Amount value={value} /></dd></div>;
+const Row = ({ name, value }: { name: string; value?: bigint }) => <div className="flex min-h-14 items-center justify-between gap-4 border-t border-line"><dt className="text-muted">{name}</dt><dd className="text-lg font-semibold"><Amount value={value} /></dd></div>;
 
 type Stage = { name: string; shot: string; does: string; seen: string; hidden: string };
 const stages: Stage[] = [
@@ -177,6 +177,7 @@ function How() {
 
 const contracts = [
   ["Payroll", "Holds the money, the runs and the encrypted payslips", VAULT],
+  ["Invoices", "Holds the money for vendors and the encrypted invoices", INVOICES],
   ["Auditor list", "Who may be shown a payroll", COMPLIANCE],
   ["cUSDC", "Test USDC with encrypted balances", CUSDC],
   ["Test USDC", "What cUSDC is made from", USDC],

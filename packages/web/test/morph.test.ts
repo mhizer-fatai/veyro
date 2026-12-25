@@ -28,7 +28,7 @@ describe("amounts that unlock", () => {
 
   it.each(["5.00", "420.00", "9,000.00", "10,000.00", "1,234,567.89"])("%s uses all six strokes and ends on every figure", (text) => {
     const at = [...text].map((_, i) => i * 10);
-    const parts = pieces("Geist", { text, at, width: 100, sign: 0 }, 16, { strokes: 0, figures: 0 });
+    const parts = pieces("Roboto", { text, at, width: 100, sign: 0 }, 16, { strokes: 0, figures: 0 });
     const starts = new Set(parts.map((p) => p.wait));
     expect(starts.size).toBe(6);
     const ends = new Set(parts.map((p) => Math.floor(Math.min(...p.to.map(([x]) => x)) / 10)));

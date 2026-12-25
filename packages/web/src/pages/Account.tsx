@@ -21,7 +21,7 @@ export function Account() {
   return (
     <Page head={head} aside={
       <Hero name="Your wallet" facts={[{ name: "Access", value: access }, { name: "Network", value: chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet" }]}>
-        <p className="flex items-center gap-3 font-display text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]"><WalletMark address={address} className="size-10 ring-2 ring-white" /><Wallet address={address} /></p>
+        <p className="flex items-center gap-3 text-[1.75rem] leading-tight font-semibold tracking-[-0.03em]"><WalletMark address={address} className="size-10 ring-2 ring-white" /><Wallet address={address} /></p>
       </Hero>
     }>
       <Box className="py-1.5">

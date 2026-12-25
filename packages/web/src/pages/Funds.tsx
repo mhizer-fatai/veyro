@@ -1,11 +1,12 @@
-import { ArrowDownUp, LockKeyhole, LockOpen, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, FileText, LockKeyhole, LockOpen, Users, type LucideIcon } from "lucide-react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import type { Address } from "viem";
 import { useConnection, usePublicClient } from "wagmi";
-import { CHAIN_ID, CUSDC, USDC, VAULT } from "../lib/chain";
+import { CHAIN_ID, CUSDC, INVOICES, USDC, VAULT } from "../lib/chain";
 import { formatAmount, parseAmount } from "../lib/payroll";
-import { cusdcAbi, erc20Abi, useCompanyRole, useFunds } from "../lib/runs";
+import { cusdcAbi, erc20Abi, useCompanyRole, useFunds, type Pot } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
 import { Amount, Box, Button, Countdown, field, FieldError, Page, Problem, Statement, Title } from "../ui";
@@ -18,18 +19,20 @@ export function Funds() {
   const { address } = useConnection();
   const role = useCompanyRole(address);
   return (
-    !address ? <Page head={head}><ConnectPrompt>Connect the company wallet to add money to payroll.</ConnectPrompt></Page>
+    !address ? <Page head={head}><ConnectPrompt>Connect the company wallet to add money.</ConnectPrompt></Page>
       : role.isLoading ? <Page head={head}><p className="text-muted" role="status">Checking this wallet</p></Page>
-      : !role.isOwner ? <Page head={head}><p className="max-w-lg text-muted">Only the company owner manages payroll funds. Switch to the company wallet.</p></Page>
+      : !role.isOwner ? <Page head={head}><p className="max-w-lg text-muted">Only the company owner manages the money. Switch to the company wallet.</p></Page>
       : <OwnerFunds address={address} />
   );
 }
 
-const head = <Title>Payroll funds</Title>;
+const head = <Title>Funds</Title>;
 
 function OwnerFunds({ address }: { address: Address }) {
   const session = useSession();
-  const funds = useFunds(address, session.unlocked);
+  const [params, setParams] = useSearchParams();
+  const pot: Pot = params.get("for") === "invoices" ? "invoices" : "payroll";
+  const funds = useFunds(address, session.unlocked, pot);
   const client = usePublicClient({ chainId: CHAIN_ID });
   const encrypt = useEncrypt();
   const write = useSend();
@@ -59,14 +62,19 @@ function OwnerFunds({ address }: { address: Address }) {
       s("Encrypting on this device");
       const { encryptedValues, inputProof } = await encrypt.mutateAsync({ values: [{ type: "euint64", value: amount }], contractAddress: CUSDC, userAddress: address });
       s("Confirm in your wallet");
-      return write({ address: CUSDC, abi: cusdcAbi, chainId: CHAIN_ID, functionName: "confidentialTransferAndCall", args: [VAULT, encryptedValues[0]!, inputProof, "0x"] });
+      const token = { address: CUSDC, abi: cusdcAbi, chainId: CHAIN_ID } as const;
+      return pot === "payroll" ? write({ ...token, functionName: "confidentialTransferAndCall", args: [VAULT, encryptedValues[0]!, inputProof, "0x"] })
+        : write({ ...token, functionName: "confidentialTransfer", args: [INVOICES, encryptedValues[0]!, inputProof] });
     });
   };
 
   return (
     <Page head={head} aside={
       <>
-      <Statement facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: "Paid to people", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total="Left for payroll" value={funds.left} />
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-soft p-1" role="group" aria-label="Which money">
+        {(["payroll", "invoices"] as const).map((one) => <button key={one} type="button" aria-pressed={pot === one} disabled={busy} onClick={() => setParams(one === "invoices" ? { for: one } : {}, { replace: true })} className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium transition-colors ${pot === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>{one === "payroll" ? <Users className="size-4.5" aria-hidden="true" /> : <FileText className="size-4.5" aria-hidden="true" />}{one === "payroll" ? "Payroll" : "Invoices"}</button>)}
+      </div>
+      <Statement facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: pot === "payroll" ? "Paid to people" : "Paid to vendors", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total={`Left for ${pot}`} value={funds.left} />
       <div className="mt-4 min-h-11 text-sm text-muted">
         {funds.error ? <ReadError error={funds.error} retry={funds.refetch} />
           : !session.unlocked ? (
@@ -84,8 +92,8 @@ function OwnerFunds({ address }: { address: Address }) {
         <AmountForm id="convert" label="Amount to convert" max={funds.usdc} unit="USDC" busy={busy} button={label("convert", "Convert")} quiet onSubmit={convert} />
         <button type="button" className="mt-2 h-11 text-sm font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55" disabled={busy} onClick={getTestUsdc}>{label("test", "Get 10,000 test USDC")}</button>
       </Step>
-      <Step icon={LockKeyhole} title="2. Send cUSDC to payroll" note="This amount is encrypted. You cannot withdraw it later. It only leaves payroll as pay.">
-        {session.unlocked ? <AmountForm id="send" label="Amount to send" max={funds.inWallet} unit="cUSDC" busy={busy} button={label("send", "Send to payroll")} onSubmit={send} />
+      <Step icon={LockKeyhole} title={`2. Send cUSDC to ${pot}`} note={`This amount is encrypted. You cannot withdraw it later. It only leaves as ${pot === "payroll" ? "pay" : "payments to vendors"}. Payroll and invoices keep separate money.`}>
+        {session.unlocked ? <AmountForm id="send" label="Amount to send" max={funds.inWallet} unit="cUSDC" busy={busy} button={label("send", `Send to ${pot}`)} onSubmit={send} />
           : <p className="font-medium">Unlock amounts first, so Veyro can check your balance.</p>}
       </Step>
     </Page>

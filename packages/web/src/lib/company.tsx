@@ -2,23 +2,25 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Address, Hex, PublicClient } from "viem";
 import { useConnection, usePublicClient, useSignMessage } from "wagmi";
-import { payrollVaultAbi } from "../generated/abi";
+import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
 import { server, ServerError, type Send } from "./api";
-import { CHAIN_ID, VAULT } from "./chain";
+import { CHAIN_ID, INVOICES, VAULT } from "./chain";
 import type { LogEntry } from "./dashboard";
-import { RUN, type RunState } from "./payroll";
+import { INVOICE, missingInvoicePosts, type InvoiceRecord } from "./invoices";
+import { RUN, shorten, type RunState } from "./payroll";
 import { missingPosts, type RunRecord } from "./records";
-import { useCompanyRole, useRunTxs } from "./runs";
+import { useCompanyRole, useRunTxs, useTxs, type Invoice } from "./runs";
 
 export type Role = "OWNER" | "APPROVER" | "OPS_ADMIN" | "WORKER" | "VENDOR" | "AUDITOR";
 export type Member = { userId: string; walletAddress: string; role: Role; status: "ACTIVE" | "INVITED" | "REVOKED" };
 export type Employee = { id: string; walletAddress: string; fullName: string; taxBps: number; status: string };
+export type Vendor = { id: string; walletAddress: string; legalName: string; whtBps: number; paymentTermsDays: number; status: string };
 type Organization = { id: string; name: string; role: Role; createdBy: string | null };
 export type Company = { id: string; name: string; role: Role };
 
 /** Roles that run payroll. Everyone else reads their own payslip and needs no company screen. */
 const runsPayroll = (role: Role) => role === "OWNER" || role === "APPROVER" || role === "OPS_ADMIN";
-export const roleNames: Partial<Record<Role, string>> = { OWNER: "Owner", APPROVER: "Approver", OPS_ADMIN: "Payroll maker" };
+export const roleNames: Partial<Record<Role, string>> = { OWNER: "Owner", APPROVER: "Approver", OPS_ADMIN: "Maker" };
 
 type Login = { token: string; userId: string; address: string; endsAt: number };
 type SignIn = { login: Login | null; send: Send; signIn: () => void; signOut: () => void; isPending: boolean; error: Error | null };
@@ -126,17 +128,27 @@ async function readAll<T>(send: Send, path: string) {
 }
 
 export const usePeople = () => useCompanyData("people", (send, path) => readAll<Employee>(send, `${path}/employees?status=ACTIVE`));
+export const useVendors = () => useCompanyData("vendors", (send, path) => readAll<Vendor>(send, `${path}/vendors?status=ACTIVE`));
 export const useTeam = () => useCompanyData("team", async (send, path) => (await send<{ members: Member[] }>("GET", `${path}/members`)).members.filter((m) => m.status === "ACTIVE" && runsPayroll(m.role)));
 /** `watch` looks again every 15 seconds, for a page that waits for somebody else. */
 export const useRecords = (watch = false) => useCompanyData("runs", async (send, path) => new Map((await readAll<RunRecord>(send, `${path}/payroll-runs`)).map((run) => [run.onchainRunId, run])), watch);
 
-/** The newest entries of the company's log. It never holds an amount. */
-export const useLog = () => useCompanyData("log", async (send, path) => (await send<{ items: LogEntry[] }>("GET", `${path}/audit-log?limit=60`)).items, true);
+export const useInvoiceRecords = (watch = false) => useCompanyData("invoices", async (send, path) => new Map((await readAll<InvoiceRecord>(send, `${path}/invoices`)).map((record) => [record.onchainInvoiceId, record])), watch);
+
+/** The company's log, newest first. It never holds an amount. A page that shows only the start asks for only that. */
+export const useLog = (all = false) => useCompanyData(all ? "log-all" : "log", async (send, path) => (all ? readAll<LogEntry>(send, `${path}/audit-log`) : (await send<{ items: LogEntry[] }>("GET", `${path}/audit-log?limit=60`)).items), true);
+
+/** The invoices sent by the wallet that signed in, with the number and date the company wrote down. */
+export function useMyInvoiceRecords() {
+  const { login, send } = useSignIn();
+  return useQuery({ queryKey: ["company", "my-invoices", login?.userId], enabled: !!login, queryFn: async () => new Map((await send<{ items: InvoiceRecord[] }>("GET", "/me/invoices")).items.map((record) => [record.onchainInvoiceId, record])) });
+}
 
 /** The name behind a wallet, for the company only. Everyone else sees the address. */
 export function useNames() {
-  const { data } = usePeople();
-  return (wallet: string) => data?.find((person) => person.walletAddress === wallet.toLowerCase())?.fullName;
+  const { data: people } = usePeople();
+  const { data: vendors } = useVendors();
+  return (wallet: string) => people?.find((person) => person.walletAddress === wallet.toLowerCase())?.fullName ?? vendors?.find((vendor) => vendor.walletAddress === wallet.toLowerCase())?.legalName;
 }
 
 /** One change on the server. What the company screens show is read again after it. */
@@ -182,34 +194,41 @@ export function useAddRecord() {
   return useChange<{ id: Hex; tx?: Hex }>((send, path, { id, tx }) => addRecord(send, path, client as PublicClient, id, people.data ?? [], tx));
 }
 
-/** The company's record of one run. While the chain is ahead of it, this catches the record up. */
-export function useRecord(id: Hex, run?: RunState) {
-  const { login, send } = useSignIn();
+/** Sends the server the steps it has not heard of. `posts` is null while the network does not show a transaction yet. */
+function useCatchUp(what: "runs" | "invoices", posts: { path: string; body: object }[] | null) {
+  const { send } = useSignIn();
   const { company } = useCompany();
   const queries = useQueryClient();
+  const lost = posts === null;
+  useEffect(() => {
+    if (!lost) return;
+    const timer = setInterval(() => void queries.invalidateQueries({ queryKey: ["activity"] }), 5000);
+    return () => clearInterval(timer);
+  }, [lost, queries]);
+  return useQuery({
+    queryKey: ["company", company?.id, "catch-up", posts?.map((post) => post.path)],
+    enabled: !!company && !!posts?.length,
+    retry: 2,
+    staleTime: Infinity,
+    queryFn: async () => {
+      for (const { path, body } of posts!) await send("POST", `/orgs/${company!.id}/${what === "runs" ? "payroll-runs" : what}/${path}`, body);
+      await queries.invalidateQueries({ queryKey: ["company", company!.id, what] });
+      return true;
+    },
+  });
+}
+
+/** The company's record of one run. While the chain is ahead of it, this catches the record up. */
+export function useRecord(id: Hex, run?: RunState) {
+  const { login } = useSignIn();
+  const { company } = useCompany();
   const [watch, setWatch] = useState(false);
   const records = useRecords(watch);
   const record = records.data?.get(low(id));
   useEffect(() => setWatch(record?.status === "AWAITING_APPROVAL"), [record?.status]);
   const txs = useRunTxs(id);
   const posts = run && record ? missingPosts(run, record, txs) : [];
-  const lost = posts === null; // the chain moved, but the network does not show the transaction yet
-  useEffect(() => {
-    if (!lost) return;
-    const timer = setInterval(() => void queries.invalidateQueries({ queryKey: ["activity"] }), 5000);
-    return () => clearInterval(timer);
-  }, [lost, queries]);
-  const catchUp = useQuery({
-    queryKey: ["company", company?.id, "catch-up", id, posts?.map((post) => post.path)],
-    enabled: !!company && !!record && !!posts?.length,
-    retry: 2,
-    staleTime: Infinity,
-    queryFn: async () => {
-      for (const { path, body } of posts!) await send("POST", `/orgs/${company!.id}/payroll-runs/${record!.id}/${path}`, body);
-      await queries.invalidateQueries({ queryKey: ["company", company!.id, "runs"] });
-      return true;
-    },
-  });
+  const catchUp = useCatchUp("runs", posts && posts.map((post) => ({ ...post, path: `${record!.id}/${post.path}` })));
   return {
     record,
     isMine: !!record && record.createdBy === login?.userId,
@@ -219,22 +238,78 @@ export function useRecord(id: Hex, run?: RunState) {
   };
 }
 
-export const useDecide = () =>
-  useChange<{ record: RunRecord; decision: "APPROVE" | "REJECT" }>(async (send, path, { record, decision }) => {
-    const { items } = await send<{ items: { id: string }[] }>("GET", `${path}/approvals?status=PENDING&entityType=PAYROLL_RUN&entityId=${record.id}`);
+/** The company's records of these invoices. While the chain is ahead of them, the owner's visit catches them up: only the owner pays and cancels. */
+export function useInvoiceBook(invoices: readonly Pick<Invoice, "id" | "status">[]) {
+  const { login } = useSignIn();
+  const { company } = useCompany();
+  const [watch, setWatch] = useState(false);
+  const records = useInvoiceRecords(watch);
+  const txs = useTxs();
+  const recordOf = (id: Hex) => records.data?.get(low(id));
+  const waits = invoices.some(({ id }) => recordOf(id)?.status === "PENDING_APPROVAL");
+  useEffect(() => setWatch(waits), [waits]);
+  const posts = invoices.map(({ id, status }) => { const record = recordOf(id); return record ? missingInvoicePosts(status, record, txs?.get(id) ?? {}) : []; });
+  const catchUp = useCatchUp("invoices", company?.role !== "OWNER" ? [] : posts.some((post) => post === null) ? null : posts.flatMap((post) => post!));
+  return {
+    recordOf,
+    isMine: (id: Hex) => { const record = recordOf(id); return !!record && record.createdBy === login?.userId; },
+    isLoading: !!company && records.isPending,
+    error: records.error ?? catchUp.error,
+    refetch: () => void (records.error ? records.refetch() : catchUp.refetch()),
+  };
+}
+
+/** What to call an invoice: its number and vendor for the company, the vendor's wallet for everyone else. */
+export function useInvoiceName() {
+  const { data } = useInvoiceRecords();
+  const nameOf = useNames();
+  return (invoice: Pick<Invoice, "id" | "vendor">) => {
+    const number = data?.get(low(invoice.id))?.invoiceNumber, from = nameOf(invoice.vendor) ?? shorten(invoice.vendor);
+    return number ? `${number}, ${from}` : `Invoice from ${from}`;
+  };
+}
+
+export type InvoiceDetails = { id: Hex; vendorId: string; invoiceNumber: string; dueDate: string; tx?: Hex };
+/** Writes an invoice that is already on the chain into the company's records, and asks for approval. The references come back from the contract. */
+export function useAddInvoiceRecord() {
+  const client = usePublicClient({ chainId: CHAIN_ID });
+  return useChange<InvoiceDetails>(async (send, path, { id, tx, ...details }) => {
+    const invoice = await client!.readContract({ address: INVOICES, abi: invoicePayAbi, functionName: "getInvoice", args: [id] });
+    if (invoice.status === INVOICE.NONE) throw new Error("The network does not show this invoice yet. Try again in a moment.");
+    const { invoice: record } = await send<{ invoice: InvoiceRecord }>("POST", `${path}/invoices`, {
+      ...details,
+      onchainInvoiceId: low(id),
+      referenceHash: low(invoice.referenceHash),
+      whtBps: invoice.whtBps,
+      ...(tx && { txHashCreated: low(tx) }),
+      amountHandle: low(invoice.amount),
+      whtHandle: low(invoice.wht),
+      netHandle: low(invoice.net),
+    });
+    await send("POST", `${path}/invoices/${record.id}/submit`);
+  });
+}
+
+/** Asks for approval of a payroll or an invoice, or answers. */
+const useDecision = (entityType: "PAYROLL_RUN" | "INVOICE") =>
+  useChange<{ record: { id: string }; decision: "APPROVE" | "REJECT" }>(async (send, path, { record, decision }) => {
+    const { items } = await send<{ items: { id: string }[] }>("GET", `${path}/approvals?status=PENDING&entityType=${entityType}&entityId=${record.id}`);
     if (!items[0]) throw new Error("Someone has already answered this.");
     await send("POST", `${path}/approvals/${items[0].id}/decision`, { decision });
   });
-export const useAskApproval = () => useChange<RunRecord>((send, path, record) => send("POST", `${path}/payroll-runs/${record.id}/submit`));
+export const useDecide = () => useDecision("PAYROLL_RUN");
+export const useDecideInvoice = () => useDecision("INVOICE");
+export const useAskApproval = () => useChange<{ id: string }>((send, path, record) => send("POST", `${path}/payroll-runs/${record.id}/submit`));
+export const useAskInvoiceApproval = () => useChange<{ id: string }>((send, path, record) => send("POST", `${path}/invoices/${record.id}/submit`));
 
-/** Names the company. Its contract address goes with it, so the server's indexer can match the two. */
+/** Names the company. Its contract addresses go with it, so the server's indexer can match them. */
 export function useCreateCompany() {
   const { send } = useSignIn();
   const queries = useQueryClient();
   return useMutation({
     mutationFn: async (name: string) => {
       const { organization } = await send<{ organization: Organization }>("POST", "/orgs", { name });
-      await send("PATCH", `/orgs/${organization.id}`, { payrollVaultAddress: VAULT });
+      await send("PATCH", `/orgs/${organization.id}`, { payrollVaultAddress: VAULT, invoicePayAddress: INVOICES });
     },
     onSettled: () => queries.invalidateQueries({ queryKey: ["company"] }),
   });

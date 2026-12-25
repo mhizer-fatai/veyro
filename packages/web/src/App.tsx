@@ -7,12 +7,16 @@ import { wagmiConfig, zamaConfig } from "./lib/chain";
 import { SignInProvider } from "./lib/company";
 import { SessionProvider } from "./lib/session";
 import { Account } from "./pages/Account";
+import { Activity } from "./pages/Activity";
 import { Auditors } from "./pages/Auditors";
 import { Dashboard } from "./pages/Dashboard";
 import { Funds } from "./pages/Funds";
+import { Invoice } from "./pages/Invoice";
+import { Invoices } from "./pages/Invoices";
+import { NewInvoice } from "./pages/NewInvoice";
 import { NewRun } from "./pages/NewRun";
 import { Payslips } from "./pages/Payslips";
-import { People } from "./pages/People";
+import { People, Vendors } from "./pages/People";
 import { Run } from "./pages/Run";
 import { Team } from "./pages/Team";
 import { Shell } from "./ui/Shell";
@@ -32,11 +36,16 @@ export default function App() {
                   <Route index element={<Dashboard />} />
                   <Route path="run/:id" element={<Run />} />
                   <Route path="new" element={<NewRun />} />
+                  <Route path="invoices" element={<Invoices />} />
+                  <Route path="invoices/new" element={<NewInvoice />} />
+                  <Route path="invoices/:id" element={<Invoice />} />
+                  <Route path="activity" element={<Activity />} />
                   <Route path="payslips" element={<Payslips />} />
                   <Route path="auditors" element={<Auditors />} />
                   <Route path="funds" element={<Funds />} />
                   <Route path="account" element={<Account />} />
                   {hasServer && <Route path="people" element={<People />} />}
+                  {hasServer && <Route path="vendors" element={<Vendors />} />}
                   {hasServer && <Route path="team" element={<Team />} />}
                   <Route path="*" element={<Navigate to="/app" replace />} />
                 </Route>

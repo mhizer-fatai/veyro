@@ -91,6 +91,11 @@ export function runStatus(run: RunState, approval: Approval = "none") {
   return run.status === RUN.CREATED || run.status === RUN.CERTIFIED ? steps.find((step) => !step.done)!.name : steps[steps.length - 1]!.name;
 }
 
+/** Orange waits for a person, blue is ready to go on, green is done, red is a problem, sand is closed or not started. */
+export type Tone = "orange" | "blue" | "green" | "red" | "sand";
+const tones: Record<string, Tone> = { "Payment sent": "green", "Over cap": "red", "Overdue": "red", "Needs approval": "orange", "Waiting for approval": "orange", "Budget check": "blue", "Checking budget": "blue", "Ready to pay": "blue" };
+export const toneOf = (status: string): Tone => tones[status] ?? "sand";
+
 export function newRunId(): Hex {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;

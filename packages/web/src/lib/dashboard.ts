@@ -1,5 +1,5 @@
 import { getAddress, type Hex } from "viem";
-import { formatAmount, RUN, shorten, type Approval, type RunState } from "./payroll";
+import { formatAmount, RUN, shorten, type Approval, type RunState, type Tone } from "./payroll";
 
 /** One thing that waits for the person looking, and the page where they do it. */
 export type Task = { key: string; title: string; note: string; to: string };
@@ -29,8 +29,8 @@ export function runTask(run: { id: Hex; label: string; people: number }, state: 
   return state.budgetCheckRequested ? task(`Finish the budget check for ${run.label}`, "The answer still has to go on chain") : task(`Check the budget for ${run.label}`, "Approved, and ready for the check");
 }
 
-/** Something that happened. `who` is the wallet that did it, when the source can prove it. */
-export type News = { key: string; at: number; who?: string; text: string; adds?: number };
+/** Something that happened. A % in the text stands for the invoice, whose number only the company knows. `who` is the wallet that did it, when the source can prove it. */
+export type News = { key: string; at: number; who?: string; text: string; adds?: number; tone?: Tone; invoice?: Hex };
 
 export type LogEntry = { id: string; actorWallet: string | null; action: string; entityId: string | null; metadata: Record<string, unknown>; createdAt: string };
 
@@ -38,15 +38,16 @@ export type LogEntry = { id: string; actorWallet: string | null; action: string;
  * What only the server knows: approvals, people and the team.
  * The steps on the chain are left out on purpose. The server names whoever reported them, not whoever made them.
  */
-export function logNews(entries: LogEntry[], runName: (recordId: string) => string | undefined, personName: (wallet: string) => string | undefined): News[] {
+export function logNews(entries: LogEntry[], nameOf: (recordId: string) => string | undefined, personName: (wallet: string) => string | undefined): News[] {
   return entries.flatMap((entry): News[] => {
-    const news = (text: string, adds?: number): News[] => [{ key: `log-${entry.id}`, at: Date.parse(entry.createdAt), who: entry.actorWallet ?? undefined, text, adds }];
-    const run = entry.entityId ? runName(entry.entityId) : undefined;
+    const news = (text: string, more: Partial<News> = {}): News[] => [{ key: `log-${entry.id}`, at: Date.parse(entry.createdAt), who: entry.actorWallet ?? undefined, text, ...more }];
+    const item = entry.entityId ? nameOf(entry.entityId) : undefined;
     const wallet = typeof entry.metadata.walletAddress === "string" ? entry.metadata.walletAddress : undefined;
-    if (run && entry.action === "PAYROLL_RUN_SUBMITTED") return news(`asked for approval of ${run}`);
-    if (run && entry.action === "APPROVAL_APPROVED") return news(`approved ${run}`);
-    if (run && entry.action === "APPROVAL_REJECTED") return news(`sent back ${run}`);
-    if (wallet && entry.action === "EMPLOYEE_CREATED") return news(`added ${personName(wallet) ?? shorten(getAddress(wallet))}`, 1);
+    if (item && (entry.action === "PAYROLL_RUN_SUBMITTED" || entry.action === "INVOICE_SUBMITTED")) return news(`asked for approval of ${item}`, { tone: "orange" });
+    if (item && entry.action === "APPROVAL_APPROVED") return news(`approved ${item}`, { tone: "blue" });
+    if (item && entry.action === "APPROVAL_REJECTED") return news(`sent back ${item}`, { tone: "red" });
+    if (wallet && entry.action === "VENDOR_CREATED") return news(`added vendor ${personName(wallet) ?? shorten(getAddress(wallet))}`);
+    if (wallet && entry.action === "EMPLOYEE_CREATED") return news(`added ${personName(wallet) ?? shorten(getAddress(wallet))}`, { adds: 1 });
     if (wallet && entry.action === "MEMBER_ADDED") return news(`added ${shorten(getAddress(wallet))} to the team`);
     return [];
   });
