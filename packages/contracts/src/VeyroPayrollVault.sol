@@ -11,7 +11,7 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 /**
  * @title  VeyroPayrollVault
  * @notice Per-business confidential payroll vault on BNB Smart Chain (Zama FHEVM + ERC-7984).
- *         Deployed by {VeyroFactory} for one business wallet, which is the only owner.
+ *         Deployed by {VeyroVaults} for one business wallet, which is the only owner.
  *
  *         - The owner drafts payroll runs with FHE-encrypted gross salaries.
  *         - Statutory withholding (PAYE) and net pay are computed homomorphically on-chain.

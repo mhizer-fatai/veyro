@@ -12,19 +12,19 @@ import {Vm} from "forge-std/Vm.sol";
 
 import {MockUSDC} from "./mocks/MockUSDC.sol";
 import {MockConfidentialWrapper} from "./mocks/MockConfidentialWrapper.sol";
-import {VeyroFactory} from "../src/VeyroFactory.sol";
+import {VeyroVaults} from "../src/VeyroVaults.sol";
 import {VeyroPayrollVault} from "../src/VeyroPayrollVault.sol";
 import {VeyroInvoicePay} from "../src/VeyroInvoicePay.sol";
 
 /**
- * @title VeyroFactoryTest
- * @notice Verifies per-business vault deployment: one factory, one payroll vault + one invoice vault
+ * @title VeyroVaultsTest
+ * @notice Verifies per-business vault issuance: one VeyroVaults contract, one payroll vault + one invoice vault
  *         per business wallet, owned by that wallet, sharing the Zama-verified ERC-7984 token.
  */
-contract VeyroFactoryTest is TestFhevm {
+contract VeyroVaultsTest is TestFhevm {
     MockUSDC internal usdc;
     MockConfidentialWrapper internal cUSDC;
-    VeyroFactory internal factory;
+    VeyroVaults internal vaults;
 
     address internal businessA = makeAddr("businessA");
     address internal businessB = makeAddr("businessB");
@@ -34,39 +34,39 @@ contract VeyroFactoryTest is TestFhevm {
         super.setUp();
         usdc = new MockUSDC();
         cUSDC = new MockConfidentialWrapper(IERC20(address(usdc)), "Veyro Confidential USDC", "cUSDC", "https://veyro.xyz/cusdc");
-        factory = new VeyroFactory(IERC7984(address(cUSDC)));
+        vaults = new VeyroVaults(IERC7984(address(cUSDC)));
     }
 
     function test_constructor_rejectsZeroToken() public {
-        vm.expectRevert(VeyroFactory.ZeroToken.selector);
-        new VeyroFactory(IERC7984(address(0)));
+        vm.expectRevert(VeyroVaults.ZeroToken.selector);
+        new VeyroVaults(IERC7984(address(0)));
     }
 
     function test_paymentToken_isFixed() public view {
-        assertEq(address(factory.paymentToken()), address(cUSDC));
+        assertEq(address(vaults.paymentToken()), address(cUSDC));
     }
 
     function test_getVaults_zeroBeforeCreation() public view {
-        (address vault, address pay) = factory.getVaults(businessA);
+        (address vault, address pay) = vaults.getVaults(businessA);
         assertEq(vault, address(0));
         assertEq(pay, address(0));
-        assertEq(factory.payrollVaultOf(businessA), address(0));
-        assertEq(factory.invoicePayOf(businessA), address(0));
+        assertEq(vaults.payrollVaultOf(businessA), address(0));
+        assertEq(vaults.invoicePayOf(businessA), address(0));
     }
 
     function test_createBusinessVaults_deploysOwnedPairAndRegisters() public {
         vm.recordLogs();
         vm.prank(businessA);
-        (address vault, address pay) = factory.createBusinessVaults();
+        (address vault, address pay) = vaults.createBusinessVaults();
 
         assertTrue(vault != address(0));
         assertTrue(pay != address(0));
         assertTrue(vault != pay);
 
         // Registry
-        assertEq(factory.payrollVaultOf(businessA), vault);
-        assertEq(factory.invoicePayOf(businessA), pay);
-        (address gotVault, address gotPay) = factory.getVaults(businessA);
+        assertEq(vaults.payrollVaultOf(businessA), vault);
+        assertEq(vaults.invoicePayOf(businessA), pay);
+        (address gotVault, address gotPay) = vaults.getVaults(businessA);
         assertEq(gotVault, vault);
         assertEq(gotPay, pay);
 
@@ -83,7 +83,7 @@ contract VeyroFactoryTest is TestFhevm {
         bytes32 sig = keccak256("BusinessVaultsCreated(address,address,address,uint64)");
         bool found;
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(factory) && logs[i].topics[0] == sig) {
+            if (logs[i].emitter == address(vaults) && logs[i].topics[0] == sig) {
                 assertEq(logs[i].topics[1], bytes32(uint256(uint160(businessA))));
                 assertEq(logs[i].topics[2], bytes32(uint256(uint160(vault))));
                 assertEq(logs[i].topics[3], bytes32(uint256(uint160(pay))));
@@ -97,30 +97,30 @@ contract VeyroFactoryTest is TestFhevm {
 
     function test_createBusinessVaults_isOnePairPerBusiness() public {
         vm.prank(businessA);
-        (address vaultA, address payA) = factory.createBusinessVaults();
+        (address vaultA, address payA) = vaults.createBusinessVaults();
         vm.prank(businessB);
-        (address vaultB, address payB) = factory.createBusinessVaults();
+        (address vaultB, address payB) = vaults.createBusinessVaults();
 
         assertTrue(vaultA != vaultB && payA != payB);
         assertEq(VeyroPayrollVault(vaultB).owner(), businessB);
         assertEq(VeyroInvoicePay(payB).owner(), businessB);
 
         // Registry stays separated per business.
-        (address gotVault, address gotPay) = factory.getVaults(businessA);
+        (address gotVault, address gotPay) = vaults.getVaults(businessA);
         assertEq(gotVault, vaultA);
         assertEq(gotPay, payA);
 
         // A second call from the same business is rejected.
         vm.prank(businessA);
-        vm.expectRevert(abi.encodeWithSelector(VeyroFactory.VaultsAlreadyCreated.selector, businessA));
-        factory.createBusinessVaults();
+        vm.expectRevert(abi.encodeWithSelector(VeyroVaults.VaultsAlreadyCreated.selector, businessA));
+        vaults.createBusinessVaults();
     }
 
-    function test_factoryVaults_areIsolatedAndFullyFunctional() public {
+    function test_businessVaults_areIsolatedAndFullyFunctional() public {
         vm.prank(businessA);
-        (address vaultA, address payA) = factory.createBusinessVaults();
+        (address vaultA, address payA) = vaults.createBusinessVaults();
         vm.prank(businessB);
-        (address vaultB, address payB) = factory.createBusinessVaults();
+        (address vaultB, address payB) = vaults.createBusinessVaults();
 
         // Business A cannot call admin functions on business B's vaults.
         vm.startPrank(businessA);
@@ -151,7 +151,7 @@ contract VeyroFactoryTest is TestFhevm {
         vA.setBudgetCap(encCap, capProof);
 
         bytes32 runId = keccak256("business-a-run");
-        _createFactoryRun(vA, runId);
+        _createVaultRun(vA, runId);
 
         vm.prank(businessA);
         vA.requestBudgetCheck(runId);
@@ -167,7 +167,7 @@ contract VeyroFactoryTest is TestFhevm {
         assertEq(decrypt(vA.getTaxEscrow(), vaultA, "businessA"), 50e6);
     }
 
-    function _createFactoryRun(VeyroPayrollVault vA, bytes32 runId) internal {
+    function _createVaultRun(VeyroPayrollVault vA, bytes32 runId) internal {
         TypedValue[] memory vals = new TypedValue[](1);
         vals[0] = tvUint64(1_000e6);
         EncryptedInput memory input = encryptValues(vals, address(vA), businessA);

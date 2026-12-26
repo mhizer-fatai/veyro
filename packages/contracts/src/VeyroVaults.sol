@@ -6,22 +6,23 @@ import {VeyroPayrollVault} from "./VeyroPayrollVault.sol";
 import {VeyroInvoicePay} from "./VeyroInvoicePay.sol";
 
 /**
- * @title  VeyroFactory
- * @notice Deploys one confidential payroll vault and one accounts-payable vault per Veyro business.
- *         Both contracts are owned by the business wallet that calls {createBusinessVaults}.
+ * @title  VeyroVaults
+ * @notice Issues every Veyro business its own pair of confidential vaults on BNB Smart Chain:
+ *         one {VeyroPayrollVault} for salaries and one {VeyroInvoicePay} for supplier bills.
  *
- * @dev    Every vault of this factory shares the same Zama-registry-verified ERC-7984 payment token,
- *         fixed at factory deployment. The registry is public so backend indexers and the web app can
- *         verify which vaults belong to which business.
+ * @dev    A business wallet calls {createBusinessVaults} once and becomes the owner of both new
+ *         contracts. Every vault shares the Zama-registry-verified ERC-7984 payment token fixed
+ *         at deployment. The registry is public so the backend and web app can verify which
+ *         vaults belong to which business.
  */
-contract VeyroFactory {
+contract VeyroVaults {
     /// @notice Zama-registry-verified ERC-7984 confidential payment token used by every vault.
     IERC7984 public immutable paymentToken;
 
-    /// @notice Payroll vault deployed for each business wallet (zero until created).
+    /// @notice Payroll vault issued to each business wallet (zero until created).
     mapping(address business => address vault) public payrollVaultOf;
 
-    /// @notice Invoice vault deployed for each business wallet (zero until created).
+    /// @notice Invoice vault issued to each business wallet (zero until created).
     mapping(address business => address invoicePay) public invoicePayOf;
 
     event BusinessVaultsCreated(
@@ -39,7 +40,7 @@ contract VeyroFactory {
         paymentToken = paymentToken_;
     }
 
-    /// @notice Deploys the caller's payroll vault and invoice vault, both owned by the caller.
+    /// @notice Issues the caller's payroll vault and invoice vault, both owned by the caller.
     /// @return payrollVault Address of the new {VeyroPayrollVault}.
     /// @return invoicePay   Address of the new {VeyroInvoicePay}.
     function createBusinessVaults() external returns (address payrollVault, address invoicePay) {
@@ -56,7 +57,7 @@ contract VeyroFactory {
         emit BusinessVaultsCreated(msg.sender, payrollVault, invoicePay, uint64(block.timestamp));
     }
 
-    /// @notice Returns both vault addresses deployed for `business` (zero addresses when none).
+    /// @notice Returns both vault addresses issued to `business` (zero addresses when none).
     function getVaults(address business) external view returns (address payrollVault, address invoicePay) {
         return (payrollVaultOf[business], invoicePayOf[business]);
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Veyro factory deployer (viem) — deploys VeyroFactory against the Zama-verified ERC-7984 token
+ * Veyro vaults deployer (viem) — deploys VeyroVaults against the Zama-verified ERC-7984 token
  * resolved from Zama's on-chain Wrappers Registry, and writes deployments/97.json.
  *
  * Usage: node scripts/deploy.mjs
@@ -60,7 +60,7 @@ const balance = await publicClient.getBalance({ address: account.address });
 console.log(`Deployer : ${account.address}`);
 console.log(`Balance  : ${formatEther(balance)} tBNB   (chain ${chainId})`);
 if (balance < parseEther("0.01")) {
-  throw new Error("Deployer balance below 0.01 tBNB — top up from a BSC testnet faucet before deploying the factory");
+  throw new Error("Deployer balance below 0.01 tBNB — top up from a BSC testnet faucet before deploying VeyroVaults");
 }
 
 // 1) Resolve the official Zama-verified confidential token from the on-chain registry.
@@ -84,8 +84,8 @@ if (!isValid || !wrapperValid || confidentialToken === "0x0000000000000000000000
   throw new Error("Underlying token has no valid, unrevoked Zama confidential wrapper");
 }
 
-// 2) Deploy the factory. Businesses deploy their own vault pair through it.
-const factory = await deploy("VeyroFactory", [confidentialToken]);
+// 2) Deploy VeyroVaults. Businesses issue their own vault pair through it.
+const vaults = await deploy("VeyroVaults", [confidentialToken]);
 
 // 3) Persist the manifest for backend + UI consumption.
 const manifest = {
@@ -96,9 +96,9 @@ const manifest = {
   wrapperRegistry: REGISTRY,
   underlyingToken: UNDERLYING_USDC,
   confidentialToken,
-  factory: factory.address,
-  txHashes: { factory: factory.txHash },
-  blocks: { factory: factory.blockNumber },
+  veyroVaults: vaults.address,
+  txHashes: { veyroVaults: vaults.txHash },
+  blocks: { veyroVaults: vaults.blockNumber },
   links: { explorer: EXPLORER },
 };
 const outDir = join(root, "deployments");

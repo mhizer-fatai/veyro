@@ -10,7 +10,7 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 /**
  * @title  VeyroInvoicePay
  * @notice Per-business confidential B2B Accounts Payable vault on BNB Smart Chain.
- *         Deployed by {VeyroFactory} for one business wallet, which is the only owner.
+ *         Deployed by {VeyroVaults} for one business wallet, which is the only owner.
  *
  *         - The owner registers encrypted supplier invoices (amount + WHT computed homomorphically).
  *         - The owner settles single invoices or atomic batches in the confidential payment token.

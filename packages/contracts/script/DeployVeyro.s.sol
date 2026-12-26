@@ -4,19 +4,19 @@ pragma solidity ^0.8.27;
 import {Script, console2} from "forge-std/Script.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
-import {VeyroFactory} from "../src/VeyroFactory.sol";
+import {VeyroVaults} from "../src/VeyroVaults.sol";
 import {IConfidentialTokenWrappersRegistry} from "../src/interfaces/IConfidentialTokenWrappersRegistry.sol";
 
 /**
  * @title DeployVeyro
- * @notice Deploys the VeyroFactory against the official Zama-verified confidential token resolved
- *         from Zama's on-chain Wrappers Registry. Every business then deploys its own payroll +
- *         invoice vaults through the factory, owned by the business wallet.
+ * @notice Deploys VeyroVaults against the official Zama-verified confidential token resolved from
+ *         Zama's on-chain Wrappers Registry. Every business then issues its own payroll + invoice
+ *         vaults through VeyroVaults, owned by the business wallet.
  *
  *         No mock tokens are deployed. The script:
  *           1. Reads Zama's ConfidentialTokenWrappersRegistry for the target chain.
  *           2. Resolves `getConfidentialTokenAddress(underlyingToken)` and requires a valid, unrevoked wrapper.
- *           3. Deploys VeyroFactory pointed at that verified ERC-7984 wrapper.
+ *           3. Deploys VeyroVaults pointed at that verified ERC-7984 wrapper.
  *
  * @dev Usage (BNB Smart Chain Testnet, chain ID 97):
  *      forge script script/DeployVeyro.s.sol:DeployVeyro \
@@ -25,7 +25,7 @@ import {IConfidentialTokenWrappersRegistry} from "../src/interfaces/IConfidentia
  *        --broadcast
  *
  *      Prefer `node scripts/deploy.mjs` when a full manifest with block numbers and tx hashes is needed
- *      (the viem deployer writes the same factory deployment plus `blocks`, `txHashes` and `links`).
+ *      (the viem deployer writes the same deployment plus `blocks`, `txHashes` and `links`).
  *
  *      Defaults on BSC Testnet (97):
  *        registry   : 0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43 (Zama Wrappers Registry)
@@ -59,7 +59,7 @@ contract DeployVeyro is Script {
 
         vm.startBroadcast(pk);
 
-        VeyroFactory factory = new VeyroFactory(IERC7984(confidentialToken));
+        VeyroVaults vaults = new VeyroVaults(IERC7984(confidentialToken));
 
         vm.stopBroadcast();
 
@@ -68,7 +68,7 @@ contract DeployVeyro is Script {
         console2.log("wrapper registry    :", registry);
         console2.log("underlying token    :", underlying);
         console2.log("confidential token  :", confidentialToken);
-        console2.log("VeyroFactory        :", address(factory));
+        console2.log("VeyroVaults         :", address(vaults));
 
         // Persist manifest for backend + UI consumption (node scripts/deploy.mjs adds blocks/txHashes/links).
         string memory key = "veyro";
@@ -78,7 +78,7 @@ contract DeployVeyro is Script {
         vm.serializeAddress(key, "wrapperRegistry", registry);
         vm.serializeAddress(key, "underlyingToken", underlying);
         vm.serializeAddress(key, "confidentialToken", confidentialToken);
-        string memory json = vm.serializeAddress(key, "factory", address(factory));
+        string memory json = vm.serializeAddress(key, "veyroVaults", address(vaults));
 
         string memory path = string.concat("deployments/", vm.toString(block.chainid), ".json");
         vm.writeJson(json, path);

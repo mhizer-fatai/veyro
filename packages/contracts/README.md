@@ -2,9 +2,9 @@
 
 Solidity contracts powering **Veyro** — private payroll and B2B supplier payments for African businesses on **BNB Smart Chain** (Zama FHEVM v0.14 + ERC-7984).
 
-- **Model in one line:** one `VeyroFactory`; each business wallet deploys its own **payroll vault** + **invoice vault** through the factory and is the sole owner of both. No roles, approvers, auditors or disclosures.
+- **Model in one line:** one `VeyroVaults` contract; each business wallet issues its own **payroll vault** + **invoice vault** through it and is the sole owner of both. No roles, approvers, auditors or disclosures.
 - **Full behaviour spec, privacy model, ACL matrix and invariant register:** [`SPEC.md`](SPEC.md).
-- **Status:** v2 contracts implemented and tested in Foundry (**51/51 tests**). The factory is **not yet deployed** to BSC Testnet (97); `deployments/97.json` still holds the legacy v1 single-owner deployment until Sprint 2.
+- **Status:** v2 contracts implemented and tested in Foundry (**51/51 tests**). `VeyroVaults` is **not yet deployed** to BSC Testnet (97); `deployments/97.json` still holds the legacy v1 single-owner deployment until Sprint 2.
 
 ## Official token — no mocks in production
 
@@ -25,7 +25,7 @@ Token facts worth knowing (as of Dec 2026):
 
 | Contract | Role |
 |---|---|
-| `VeyroFactory.sol` | Holds the immutable token address. `createBusinessVaults()` deploys one `VeyroPayrollVault` and one `VeyroInvoicePay`, both owned by the calling business wallet; registry maps business → vaults; emits `BusinessVaultsCreated`. |
+| `VeyroVaults.sol` | Holds the immutable token address. `createBusinessVaults()` deploys one `VeyroPayrollVault` and one `VeyroInvoicePay`, both owned by the calling business wallet; registry maps business → vaults; emits `BusinessVaultsCreated`. |
 | `VeyroPayrollVault.sol` | Per-business confidential payroll vault. Encrypted gross salaries (`externalEuint64` + ZK input proof) → homomorphic PAYE (`tax = floor(gross × bps / 10 000)`, `net = gross − tax`) → encrypted totals → encrypted budget cap and 1-bit KMS-certified `withinBudget` proof → confidential batch payouts through the ERC-7984 token → encrypted statutory tax escrow. Owner-only `pause` / `unpause` emergency stop. |
 | `VeyroInvoicePay.sol` | Per-business confidential accounts-payable vault. Encrypted supplier invoices → homomorphic WHT split → single or atomic batch settlement in the ERC-7984 token → encrypted WHT escrow. Owner-only `pause` / `unpause`. |
 | `interfaces/IConfidentialTokenWrappersRegistry.sol` | Minimal interface to Zama's Wrappers Registry used by the deploy script. |
@@ -39,7 +39,8 @@ Removed in v2: `VeyroComplianceACL.sol`, auditor grants, selective disclosures, 
 ### 1. A business gets its own vaults (one transaction)
 
 ```solidity
-(address vault, address invoicePay) = factory.createBusinessVaults();
+VeyroVaults vaults = VeyroVaults(VEYRO_VAULTS_ADDRESS);
+(address vault, address invoicePay) = vaults.createBusinessVaults();
 // msg.sender is the owner of both contracts
 ```
 
@@ -75,28 +76,28 @@ A run can be cancelled from `CREATED` or `CERTIFIED`; `EXECUTED` is terminal. If
 cd packages/contracts
 forge build
 forge test              # 51 tests, ~11s
-npm run export-abis     # writes abis/{VeyroFactory,VeyroPayrollVault,VeyroInvoicePay,IConfidentialTokenWrappersRegistry}.json
+npm run export-abis     # writes abis/{VeyroVaults,VeyroPayrollVault,VeyroInvoicePay,IConfidentialTokenWrappersRegistry}.json
 ```
 
 Tests use `@fhevm/forge`'s `TestFhevm` (in-memory FHEVM host) with real encrypted inputs, KMS public-decryption proofs and ACL permission checks.
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `test/VeyroFactory.t.sol` | 6 | factory deployment, one pair per business, ownership, registry, event, end-to-end payroll + invoice through factory vaults, cross-business isolation |
+| `test/VeyroVaults.t.sol` | 6 | `VeyroVaults` deployment, one pair per business, ownership, registry, event, end-to-end payroll + invoice through business vaults, cross-business isolation |
 | `test/VeyroPayrollVault.t.sol` | 21 | homomorphic PAYE, input validation, ACL isolation, owner-only matrix, budget proof (pass / fail / forged / replay), execution + escrow, multi-run invariants, fuzz tax math, pause rules, ERC-7984 receiver hook |
 | `test/VeyroInvoicePay.t.sol` | 16 | homomorphic WHT, validation, ACL isolation, owner-only matrix, single + atomic batch settlement, cancellation rules, escrow invariant, 0% / 100% boundaries, fuzz WHT math, pause rules |
 | `test/ConfidentialToken.t.sol` | 8 | test-fixture wrapper: wrap, confidential transfer, insufficient balance, public-decrypt unwrap, faucet cooldown |
 
-Contract sizes (EIP-170 limit 24,576 B): `VeyroFactory` 21,154 B · `VeyroPayrollVault` 10,407 B · `VeyroInvoicePay` 5,653 B.
+Contract sizes (EIP-170 limit 24,576 B): `VeyroVaults` 21,154 B · `VeyroPayrollVault` 10,407 B · `VeyroInvoicePay` 5,653 B.
 
 ## Deploy to BNB Smart Chain Testnet (Chain ID 97)
 
-The deploy wallet needs tBNB for gas (the factory costs a few million gas; the script requires ≥ 0.01 tBNB).
+The deploy wallet needs tBNB for gas (deploying `VeyroVaults` costs a few million gas; the script requires ≥ 0.01 tBNB).
 
 ```bash
 cd packages/contracts
 # packages/contracts/.env: BSC_TESTNET_RPC_URL, DEPLOYER_PRIVATE_KEY
-node scripts/deploy.mjs      # resolves the Zama-verified token, deploys VeyroFactory, writes deployments/97.json
+node scripts/deploy.mjs      # resolves the Zama-verified token, deploys VeyroVaults, writes deployments/97.json
 ```
 
 Or with Foundry:
@@ -105,7 +106,7 @@ Or with Foundry:
 forge script script/DeployVeyro.s.sol:DeployVeyro --rpc-url $BSC_TESTNET_RPC_URL --private-key $DEPLOYER_PRIVATE_KEY --broadcast
 ```
 
-`scripts/deploy.mjs` resolves `cUSDCMock` from Zama's Wrappers Registry, requires the wrapper to be valid and unrevoked, deploys `VeyroFactory`, and writes the manifest in the v2 schema (`factory`, `txHashes.factory`, `blocks.factory`, `links.explorer`). Verify source on BscScan after deployment (`forge verify-contract`).
+`scripts/deploy.mjs` resolves `cUSDCMock` from Zama's Wrappers Registry, requires the wrapper to be valid and unrevoked, deploys `VeyroVaults`, and writes the manifest in the v2 schema (`veyroVaults`, `txHashes.veyroVaults`, `blocks.veyroVaults`, `links.explorer`). Verify source on BscScan after deployment (`forge verify-contract`).
 
 ## Contract addresses (Zama host, resolved automatically)
 

@@ -1,8 +1,8 @@
 # Veyro contracts — v2 specification
 
-Status: **implemented and tested** in Foundry (`forge test`: 51/51). The `VeyroFactory` is **not yet deployed** to BSC Testnet (97); the existing `deployments/97.json` still points at the legacy single-owner v1 contracts until Sprint 2 deploys the factory.
+Status: **implemented and tested** in Foundry (`forge test`: 51/51). `VeyroVaults` is **not yet deployed** to BSC Testnet (97); the existing `deployments/97.json` still points at the legacy single-owner v1 contracts until Sprint 2 deploys it.
 
-This file is the Spec-IR for the `spec-to-code-compliance` audit: every behaviour below is checked in `test/VeyroFactory.t.sol`, `test/VeyroPayrollVault.t.sol` or `test/VeyroInvoicePay.t.sol`.
+This file is the Spec-IR for the `spec-to-code-compliance` audit: every behaviour below is checked in `test/VeyroVaults.t.sol`, `test/VeyroPayrollVault.t.sol` or `test/VeyroInvoicePay.t.sol`.
 
 ---
 
@@ -12,7 +12,7 @@ This file is the Spec-IR for the `spec-to-code-compliance` audit: every behaviou
 |---|---|
 | **Zama FHEVM host** | ACL, FHEVM executor and KMS verifier, resolved by chain id through `ZamaMultiChainConfig` (97 testnet / 56 mainnet). |
 | **Zama Wrappers Registry** | Source of truth for the ERC-7984 confidential token; the deploy script resolves and validates it (never a self-deployed wrapper). |
-| **`VeyroFactory`** | Holds the immutable token address; deploys one payroll vault + one invoice vault per business wallet; public registry. No owner, no admin functions. |
+| **`VeyroVaults`** | Holds the immutable token address; deploys one payroll vault + one invoice vault per business wallet; public registry. No owner, no admin functions. |
 | **Business wallet (owner)** | Sole admin of its own two vaults. Encrypts inputs client-side with the Zama relayer SDK, signs transactions, pays gas. |
 | **Employee wallet** | Recipient of payroll. Can decrypt only its own payslip rows. |
 | **Supplier wallet (vendor)** | Recipient of invoice settlement. Can decrypt its own invoice amounts. |
@@ -22,7 +22,7 @@ There are no operator, approver, auditor, compliance or disclosure roles. The le
 
 ---
 
-## 2. `VeyroFactory`
+## 2. `VeyroVaults`
 
 ```
 constructor(IERC7984 paymentToken_)
@@ -41,7 +41,7 @@ getVaults(address business) view returns (address payrollVault, address invoiceP
 
 - One call, one gas payment, one pair per business wallet.
 - Anyone may call it; the caller becomes the owner — no admin can create vaults on someone else's behalf.
-- Runtime bytecode: 21,154 B (EIP-170 limit 24,576 B) → one factory fits both children.
+- Runtime bytecode: 21,154 B (EIP-170 limit 24,576 B) — one contract fits both vaults.
 
 ---
 
@@ -126,7 +126,7 @@ NONE ──createInvoice──▶ CREATED ──payInvoice / payInvoiceBatch─�
 
 | Public (cleartext, on-chain) | Encrypted (FHE handle only) |
 |---|---|
-| Factory: business wallet, vault addresses | — |
+| `VeyroVaults` registry: business wallet, its vault addresses | — |
 | Vault: owner, run id, label, creator, timestamps, status, payslip count, employee wallets, tax rates (bps), all handles | `gross`, `tax`, `net`, `totalGross`, `totalTax`, `totalNet`, `withinBudget`, budget cap, tax escrow |
 | Invoice vault: owner, invoice id, reference hash, vendor wallet, WHT rate (bps), timestamps, status, all handles | `amount`, `wht`, `net`, tax escrow |
 | Budget result: the single 1-bit `passed` boolean (after request + KMS certificate) | everything else about the run |
@@ -160,8 +160,8 @@ No other wallet can decrypt these handles; `test_aclIsolation_*` asserts an empl
 | INV-05 | Invoice vault | each invoice is paid at most once; batched payment is atomic; `_taxEscrow == Σ wht` of paid invoices | `test_invariants_escrowEqualsSumOfPaidWht`, `test_payInvoice_preventsDoublePayment`, `test_payInvoiceBatch_isAtomicWhenOneInvoiceCannotPay`, `test_payInvoiceBatch_settlesAtomicallyAndAccumulatesEscrow` |
 | INV-06 | Both vaults | `tax/wht = floor(gross/amount * bps / 10_000)`; `net = gross/amount − tax/wht` for every `bps ∈ [0, 10_000]` | `testFuzz_taxMath_matchesFloor`, `testFuzz_whtMath_matchesFloor` (256 fuzz runs each), `test_boundaries_zeroAndFullWithholding` |
 | INV-07 | Both vaults | ACL isolation between employees and vendors | `test_aclIsolation_employeeCannotDecryptOthersOrTotals`, `test_aclIsolation_vendorCannotDecryptAnotherVendorsInvoice` |
-| INV-08 | Factory | every business gets exactly one pair; both owned by that business; shared immutable token; registry matches; reuse reverts | `test_createBusinessVaults_*`, `test_factoryVaults_areIsolatedAndFullyFunctional` |
-| INV-09 | Both vaults + factory | every mutating function rejects non-owners | `test_onlyOwner_canCallEveryAdminFunction`, `test_onlyOwner_canCallEveryFunction`, factory isolation check |
+| INV-08 | VeyroVaults | every business gets exactly one pair; both owned by that business; shared immutable token; registry matches; reuse reverts | `test_createBusinessVaults_*`, `test_businessVaults_areIsolatedAndFullyFunctional` |
+| INV-09 | Both vaults + VeyroVaults | every mutating function rejects non-owners | `test_onlyOwner_canCallEveryAdminFunction`, `test_onlyOwner_canCallEveryFunction`, cross-business isolation check |
 | INV-10 | Both vaults | pause blocks new runs/invoices and payouts but never cancellation | `test_pause_blocksNewRunsAndPayouts_butNotCancellation`, `test_pause_blocksNewInvoicesAndPayments_butNotCancellation` |
 
 Test run: **51 passed, 0 failed** (`forge test`, ~11 s). Foundry's `TestFhevm` provides the in-memory FHEVM host with real ACL checks and KMS-signed public decryption.
@@ -172,7 +172,7 @@ Test run: **51 passed, 0 failed** (`forge test`, ~11 s). Foundry's `TestFhevm` p
 
 - **Short vault balance is silent at the token level.** ERC-7984 `confidentialTransfer` selects `0` when the balance is insufficient instead of reverting. The vault does not hold a readable balance; the web app adds up the owner's deposits and subtracts payments before offering "Pay" (`useFunds`) and the README warns about deposits from other wallets.
 - **Two-step budget proof.** The contract cannot fetch the KMS public decryption itself: `requestBudgetCheck` makes the 1-bit result public, the client calls Zama's public decrypt, and `certifyBudget` verifies the KMS signature on-chain.
-- **No upgradeability.** Vaults are plain immutable contracts deployed by the factory; a logic change means deploying a new factory.
+- **No upgradeability.** Vaults are plain immutable contracts deployed by `VeyroVaults`; a logic change means deploying a new `VeyroVaults`.
 - **Pause scope is intentionally narrow.** Pausing blocks value-moving / creating entry points; the owner can still cancel, request and certify.
 - **Client-chosen IDs.** `runId` / `invoiceId` are opaque `bytes32` values from the client; uniqueness is enforced on-chain (status NONE) and in the backend database.
 - **Plaintext tax rate.** `taxBps` / `whtBps` are public inputs (needed as plaintext operands for the FHE scalar multiplication); the resulting tax amount stays encrypted.
@@ -186,10 +186,10 @@ Test run: **51 passed, 0 failed** (`forge test`, ~11 s). Foundry's `TestFhevm` p
 | Item | State |
 |---|---|
 | Auditor / compliance / selective-disclosure / operator code from v1 | **Removed** from contracts; `VeyroComplianceACL.sol` deleted. |
-| Single shared owner-only vaults (v1 deployment) | **Replaced in code** by `VeyroFactory` per-business pairs. The v1 contracts remain on chain at their old addresses and in git history; `deployments/97.json` still points to them until Sprint 2. |
+| Single shared owner-only vaults (v1 deployment) | **Replaced in code** by `VeyroVaults` per-business pairs. The v1 contracts remain on chain at their old addresses and in git history; `deployments/97.json` still points to them until Sprint 2. |
 | Web app `APPROVED` ("Ready to pay") step for bills | Backend-only; on-chain invoices go `CREATED → PAID / CANCELLED`. |
-| Web `links.ts` / `runs.ts` reading one global `VAULT` / `INVOICES` | Out of date for v2 — Sprint 2 wires per-org `payrollVaultAddress` / `invoicePayAddress` from the org record + a deploy step using `VeyroFactory`. |
-| Web `sync-abi.mjs` | Updated: `factoryAbi` added, `complianceAbi` removed. |
+| Web `links.ts` / `runs.ts` reading one global `VAULT` / `INVOICES` | Out of date for v2 — Sprint 2 wires per-org `payrollVaultAddress` / `invoicePayAddress` from the org record + a deploy step using `VeyroVaults`. |
+| Web `sync-abi.mjs` | Updated: `veyroVaultsAbi` added, `complianceAbi` removed. |
 
 ---
 
@@ -198,7 +198,7 @@ Test run: **51 passed, 0 failed** (`forge test`, ~11 s). Foundry's `TestFhevm` p
 ```bash
 cd packages/contracts
 forge build
-node scripts/export-abis.mjs                         # abis/{VeyroFactory,VeyroPayrollVault,VeyroInvoicePay,...}.json
+node scripts/export-abis.mjs                         # abis/{VeyroVaults,VeyroPayrollVault,VeyroInvoicePay,...}.json
 node scripts/deploy.mjs                              # needs >= 0.01 tBNB in DEPLOYER_PRIVATE_KEY's wallet
 # or:
 forge script script/DeployVeyro.s.sol:DeployVeyro --rpc-url $BSC_TESTNET_RPC_URL --private-key $DEPLOYER_PRIVATE_KEY --broadcast
@@ -215,9 +215,9 @@ forge script script/DeployVeyro.s.sol:DeployVeyro --rpc-url $BSC_TESTNET_RPC_URL
   "wrapperRegistry": "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
   "underlyingToken": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
   "confidentialToken": "0xbD875FBC6048461f703691793049Da082CeF9e78",
-  "factory": "0x...",
-  "txHashes": { "factory": "0x..." },
-  "blocks": { "factory": 0 },
+  "veyroVaults": "0x...",
+  "txHashes": { "veyroVaults": "0x..." },
+  "blocks": { "veyroVaults": 0 },
   "links": { "explorer": "https://testnet.bscscan.com" }
 }
 ```

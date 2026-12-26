@@ -14,7 +14,7 @@ const outDir = join(root, "out");
 const abiDir = join(root, "abis");
 
 const contracts = [
-  "VeyroFactory",
+  "VeyroVaults",
   "VeyroPayrollVault",
   "VeyroInvoicePay",
   "IConfidentialTokenWrappersRegistry",
