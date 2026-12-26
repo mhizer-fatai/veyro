@@ -19,13 +19,8 @@ import { organizationRoutes } from "./routes/organizations.js";
 import { employeeRoutes, vendorRoutes } from "./routes/directories.js";
 import { payrollRoutes } from "./routes/payroll.js";
 import { invoiceRoutes } from "./routes/invoices.js";
-import { approvalRoutes } from "./routes/approvals.js";
-import {
-  auditLogRoutes,
-  auditorRoutes,
-  disclosureRoutes,
-  orgComplianceRoutes,
-} from "./routes/compliance.js";
+import { getPaidRoutes } from "./routes/get-paid.js";
+import { claimRoutes } from "./routes/claims.js";
 import { meRoutes } from "./routes/me.js";
 import { relayerRoutes } from "./routes/relayer.js";
 
@@ -93,22 +88,20 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     openapi: {
       info: {
         title: "Veyro API",
-        version: "1.0.0",
+        version: "2.0.0",
         description:
-          "Zero-plaintext operational backend for Veyro — confidential B2B payments, accounts payable and payroll on BNB Smart Chain (Zama FHEVM + ERC-7984). Stores workflow metadata, RBAC, directories and ciphertext handles only — never plaintext monetary amounts.",
+          "Zero-plaintext backend for Veyro — private payroll and B2B payments on BNB Smart Chain (Zama FHEVM + ERC-7984). Two account types: Business (owner-only) and Employee. Stores workflow metadata, directories and ciphertext handles only — never plaintext monetary amounts.",
       },
       tags: [
         { name: "system", description: "Health & diagnostics" },
         { name: "auth", description: "SIWE sign-in, nonces, session JWTs" },
-        { name: "organizations", description: "Organizations, members and RBAC" },
-        { name: "directories", description: "Employee and vendor directories (off-chain PII)" },
-        { name: "payroll", description: "Confidential payroll runs, Maker-Checker, budget proofs" },
-        { name: "invoices", description: "Confidential invoice-to-pay and batch settlement" },
-        { name: "approvals", description: "Maker-Checker approval inbox and decisions" },
-        { name: "compliance", description: "Approved auditors and per-record auditor ACL grants" },
-        { name: "disclosures", description: "Time-boxed selective disclosure grants" },
-        { name: "audit", description: "Append-only organization audit log" },
-        { name: "me", description: "Wallet-scoped employee & vendor views" },
+        { name: "organizations", description: "Business workspaces (owner-only) and business username" },
+        { name: "directories", description: "Employees (by @username) and suppliers (by business username)" },
+        { name: "payroll", description: "Confidential payroll runs, owner Review & confirm, 1-bit budget proof" },
+        { name: "invoices", description: "Supplier bills, confirmation, payment and batch settlement" },
+        { name: "get-paid", description: "Incoming bills other businesses have sent to this business" },
+        { name: "claims", description: "Employee @username claims (wallet binding)" },
+        { name: "me", description: "Wallet-scoped employee views (payslips, employments)" },
         { name: "relayer", description: "Gas Station tBNB relayer" },
       ],
       components: {
@@ -133,11 +126,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(vendorRoutes, { prefix: "/api/v1/orgs/:orgId/vendors", ctx });
   await app.register(payrollRoutes, { prefix: "/api/v1/orgs/:orgId/payroll-runs", ctx });
   await app.register(invoiceRoutes, { prefix: "/api/v1/orgs/:orgId/invoices", ctx });
-  await app.register(approvalRoutes, { prefix: "/api/v1/orgs/:orgId/approvals", ctx });
-  await app.register(auditorRoutes, { prefix: "/api/v1/orgs/:orgId/auditors", ctx });
-  await app.register(orgComplianceRoutes, { prefix: "/api/v1/orgs/:orgId", ctx });
-  await app.register(disclosureRoutes, { prefix: "/api/v1/orgs/:orgId/disclosures", ctx });
-  await app.register(auditLogRoutes, { prefix: "/api/v1/orgs/:orgId/audit-log", ctx });
+  await app.register(getPaidRoutes, { prefix: "/api/v1/orgs/:orgId/get-paid", ctx });
+  await app.register(claimRoutes, { prefix: "/api/v1/claims", ctx });
   await app.register(meRoutes, { prefix: "/api/v1/me", ctx });
   await app.register(relayerRoutes, { prefix: "/api/v1/relayer", ctx });
 

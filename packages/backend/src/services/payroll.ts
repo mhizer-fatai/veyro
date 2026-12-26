@@ -1,12 +1,10 @@
 import type { Db } from "../db/types.js";
 import type { AuthContext } from "../auth/guard.js";
 import type { MembershipContext } from "./organizations.js";
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, isUniqueViolation } from "../errors.js";
+import { BadRequestError, ConflictError, NotFoundError, isUniqueViolation } from "../errors.js";
 import * as payrollRepo from "../repositories/payroll.js";
 import type { PayrollRunRecord, PayslipRecord, WorkerPayslipRecord } from "../repositories/payroll.js";
 import * as dirs from "../repositories/directories.js";
-import * as approvals from "../repositories/approvals.js";
-import type { ApprovalRecord } from "../repositories/approvals.js";
 import { insertAuditLog } from "../repositories/audit.js";
 
 export const PAYROLL_MAX_BATCH_SIZE = 12;
@@ -21,10 +19,9 @@ export interface CreatePayrollRunInput {
   totalTaxHandle?: string | null;
   totalNetHandle?: string | null;
   withinBudgetHandle?: string | null;
+  /** Employees are referenced by id; wallet + tax rate are derived from the directory. */
   payslips: Array<{
-    employeeId?: string | null;
-    walletAddress: string;
-    taxBps: number;
+    employeeId: string;
     grossHandle: string;
     taxHandle: string;
     netHandle: string;
@@ -36,13 +33,12 @@ export interface PayrollRunWithPayslips {
   payslips: PayslipRecord[];
 }
 
+/**
+ * Payroll workflow for a single business owner:
+ *   DRAFT → confirm → PENDING_BUDGET_CHECK → certify (pass) → CERTIFIED → execute → EXECUTED
+ *   (cancel is allowed before execution)
+ */
 export function createPayrollService(db: Db) {
-  async function assertMakerCanManage(actor: AuthContext, membership: MembershipContext, run: PayrollRunRecord): Promise<void> {
-    if (membership.role === "OPS_ADMIN" && run.createdBy !== actor.userId) {
-      throw new ForbiddenError("Only the maker who created this payroll run can perform this action");
-    }
-  }
-
   async function getRunOrThrow(orgId: string, runId: string): Promise<PayrollRunRecord> {
     const run = await payrollRepo.getPayrollRun(db, orgId, runId);
     if (!run) throw new NotFoundError("Payroll run not found");
@@ -50,17 +46,21 @@ export function createPayrollService(db: Db) {
   }
 
   return {
-    async createRun(actor: AuthContext, membership: MembershipContext, input: CreatePayrollRunInput): Promise<PayrollRunWithPayslips> {
+    async createRun(
+      actor: AuthContext,
+      membership: MembershipContext,
+      input: CreatePayrollRunInput,
+    ): Promise<PayrollRunWithPayslips> {
       const n = input.payslips.length;
       if (n < 1 || n > PAYROLL_MAX_BATCH_SIZE) {
         throw new BadRequestError(`A payroll run must contain between 1 and ${PAYROLL_MAX_BATCH_SIZE} payslips`);
       }
-      const wallets = new Set<string>();
+      const employeeIds = new Set<string>();
       for (const slip of input.payslips) {
-        if (wallets.has(slip.walletAddress)) {
-          throw new BadRequestError(`Duplicate wallet in payslips: ${slip.walletAddress}`);
+        if (employeeIds.has(slip.employeeId)) {
+          throw new BadRequestError(`Duplicate employee in payslips: ${slip.employeeId}`);
         }
-        wallets.add(slip.walletAddress);
+        employeeIds.add(slip.employeeId);
       }
       if (input.periodStart && input.periodEnd && input.periodStart > input.periodEnd) {
         throw new BadRequestError("periodStart must be on or before periodEnd");
@@ -68,14 +68,22 @@ export function createPayrollService(db: Db) {
 
       try {
         return await db.transaction(async (tx) => {
+          const resolved: Array<{ employeeId: string; walletAddress: string; taxBps: number; slip: CreatePayrollRunInput["payslips"][number] }> = [];
           for (const slip of input.payslips) {
-            if (slip.employeeId) {
-              const employee = await dirs.getEmployee(tx, membership.orgId, slip.employeeId);
-              if (!employee) throw new NotFoundError(`Employee ${slip.employeeId} not found in this organization`);
-              if (employee.walletAddress !== slip.walletAddress) {
-                throw new BadRequestError(`Payslip wallet does not match employee ${slip.employeeId}`);
-              }
+            const employee = await dirs.getEmployee(tx, membership.orgId, slip.employeeId);
+            if (!employee) throw new NotFoundError(`Employee ${slip.employeeId} not found in this organization`);
+            if (employee.status !== "ACTIVE") {
+              throw new BadRequestError(`@${employee.username} is not an active employee`);
             }
+            if (employee.claimStatus !== "CLAIMED" || !employee.walletAddress) {
+              throw new ConflictError(`@${employee.username} hasn’t claimed their username yet`);
+            }
+            resolved.push({
+              employeeId: employee.id,
+              walletAddress: employee.walletAddress,
+              taxBps: employee.taxBps,
+              slip,
+            });
           }
 
           const run = await payrollRepo.createPayrollRun(tx, {
@@ -94,17 +102,17 @@ export function createPayrollService(db: Db) {
 
           const payslips: PayslipRecord[] = [];
           for (let position = 0; position < n; position += 1) {
-            const slip = input.payslips[position]!;
+            const item = resolved[position]!;
             payslips.push(
               await payrollRepo.addPayslip(tx, {
                 runId: run.id,
-                employeeId: slip.employeeId ?? null,
-                walletAddress: slip.walletAddress,
+                employeeId: item.employeeId,
+                walletAddress: item.walletAddress,
                 position,
-                taxBps: slip.taxBps,
-                grossHandle: slip.grossHandle,
-                taxHandle: slip.taxHandle,
-                netHandle: slip.netHandle,
+                taxBps: item.taxBps,
+                grossHandle: item.slip.grossHandle,
+                taxHandle: item.slip.taxHandle,
+                netHandle: item.slip.netHandle,
               }),
             );
           }
@@ -142,37 +150,28 @@ export function createPayrollService(db: Db) {
       return payrollRepo.listPayrollRuns(db, orgId, filters);
     },
 
-    async submitRun(
-      actor: AuthContext,
-      membership: MembershipContext,
-      runId: string,
-    ): Promise<{ run: PayrollRunRecord; approval: ApprovalRecord }> {
+    /** Single-owner review & confirm: DRAFT → PENDING_BUDGET_CHECK. No second approver. */
+    async confirmRun(actor: AuthContext, orgId: string, runId: string): Promise<PayrollRunRecord> {
       return db.transaction(async (tx) => {
-        const run = await payrollRepo.getPayrollRun(tx, membership.orgId, runId);
+        const run = await payrollRepo.getPayrollRun(tx, orgId, runId);
         if (!run) throw new NotFoundError("Payroll run not found");
-        await assertMakerCanManage(actor, membership, run);
         if (run.status !== "DRAFT") {
-          throw new ConflictError(`Only DRAFT payroll runs can be submitted for approval (current status: ${run.status})`);
+          throw new ConflictError(`Only DRAFT payroll runs can be confirmed (current status: ${run.status})`);
         }
-        const existing = await approvals.findPendingApproval(tx, "PAYROLL_RUN", run.id);
-        if (existing) throw new ConflictError("This payroll run already has a pending approval");
-
-        const updated = await payrollRepo.updatePayrollRun(tx, membership.orgId, run.id, { status: "AWAITING_APPROVAL" });
-        const approval = await approvals.createApproval(tx, {
-          orgId: membership.orgId,
-          entityType: "PAYROLL_RUN",
-          entityId: run.id,
+        const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, {
+          status: "PENDING_BUDGET_CHECK",
+          confirmedBy: actor.userId,
         });
         await insertAuditLog(tx, {
-          orgId: membership.orgId,
+          orgId,
           actorUserId: actor.userId,
           actorWallet: actor.walletAddress,
-          action: "PAYROLL_RUN_SUBMITTED",
+          action: "PAYROLL_RUN_CONFIRMED",
           entityType: "PAYROLL_RUN",
           entityId: run.id,
-          metadata: { approvalId: approval.id, onchainRunId: run.onchainRunId },
+          metadata: { onchainRunId: run.onchainRunId, label: run.label },
         });
-        return { run: updated!, approval };
+        return updated!;
       });
     },
 
@@ -182,7 +181,7 @@ export function createPayrollService(db: Db) {
         if (!run) throw new NotFoundError("Payroll run not found");
         if (run.status !== "PENDING_BUDGET_CHECK") {
           throw new ConflictError(
-            `requestBudgetCheck requires an approved run in PENDING_BUDGET_CHECK (current status: ${run.status})`,
+            `requestBudgetCheck requires a confirmed run in PENDING_BUDGET_CHECK (current status: ${run.status})`,
           );
         }
         if (run.txHashBudgetRequested) throw new ConflictError("Budget check has already been requested for this run");
@@ -252,11 +251,11 @@ export function createPayrollService(db: Db) {
       return db.transaction(async (tx) => {
         const run = await payrollRepo.getPayrollRun(tx, orgId, runId);
         if (!run) throw new NotFoundError("Payroll run not found");
+        if (run.budgetPassed === false) {
+          throw new ConflictError("Budget proof did not pass; this run cannot be executed and must be cancelled");
+        }
         if (run.status !== "CERTIFIED") {
           throw new ConflictError(`executePayrollRun requires a CERTIFIED run (current status: ${run.status})`);
-        }
-        if (run.budgetPassed !== true) {
-          throw new ConflictError("Budget proof did not pass; this run cannot be executed and must be cancelled");
         }
         const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, {
           status: "EXECUTED",
@@ -281,25 +280,23 @@ export function createPayrollService(db: Db) {
 
     async recordCancel(
       actor: AuthContext,
-      membership: MembershipContext,
+      orgId: string,
       runId: string,
       input: { txHash?: string | null },
     ): Promise<PayrollRunRecord> {
       return db.transaction(async (tx) => {
-        const run = await payrollRepo.getPayrollRun(tx, membership.orgId, runId);
+        const run = await payrollRepo.getPayrollRun(tx, orgId, runId);
         if (!run) throw new NotFoundError("Payroll run not found");
-        await assertMakerCanManage(actor, membership, run);
-        const cancellable: payrollRepo.PayrollRunStatus[] = ["DRAFT", "AWAITING_APPROVAL", "PENDING_BUDGET_CHECK", "CERTIFIED"];
+        const cancellable: payrollRepo.PayrollRunStatus[] = ["DRAFT", "PENDING_BUDGET_CHECK", "CERTIFIED"];
         if (!cancellable.includes(run.status)) {
           throw new ConflictError(`Payroll run cannot be cancelled from status ${run.status}`);
         }
-        const updated = await payrollRepo.updatePayrollRun(tx, membership.orgId, run.id, {
+        const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, {
           status: "CANCELLED",
           txHashCancelled: input.txHash ?? null,
         });
-        await approvals.closePendingApprovalsForEntity(tx, "PAYROLL_RUN", run.id, "Payroll run cancelled");
         await insertAuditLog(tx, {
-          orgId: membership.orgId,
+          orgId,
           actorUserId: actor.userId,
           actorWallet: actor.walletAddress,
           action: "PAYROLL_RUN_CANCELLED",

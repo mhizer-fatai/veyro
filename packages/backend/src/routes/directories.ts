@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { requireAuth } from "../auth/guard.js";
-import { createOrgGuard } from "../middleware/org-guard.js";
+import { requireOrgOwner } from "../middleware/org-guard.js";
 import { bearerSecurity, parseInput, routeSchema } from "../http/schema.js";
 import { orgEmployeeParams, orgParams, orgVendorParams } from "../schemas/common.js";
 import {
@@ -22,16 +22,15 @@ const TAGS = ["directories"];
 export async function employeeRoutes(app: FastifyInstance, opts: { ctx: RouteContext }): Promise<void> {
   const { db, services } = opts.ctx;
   const service = services.directories;
-  const canRead = createOrgGuard(db, ["OWNER", "APPROVER", "OPS_ADMIN"]);
-  const canWrite = createOrgGuard(db, ["OWNER", "OPS_ADMIN"]);
+  const ownerOnly = requireOrgOwner(db);
 
   app.get(
     "/",
     {
-      preHandler: [requireAuth, canRead],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "List employees (OWNER / APPROVER / OPS_ADMIN)",
+        summary: "List employees (owner only)",
         security: bearerSecurity,
         params: orgParams,
         querystring: listDirectoryQuery,
@@ -47,10 +46,10 @@ export async function employeeRoutes(app: FastifyInstance, opts: { ctx: RouteCon
   app.post(
     "/",
     {
-      preHandler: [requireAuth, canWrite],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Add an employee to the payroll directory (OWNER / OPS_ADMIN)",
+        summary: "Add an employee by @username (owner only; wallet binds when they claim it)",
         security: bearerSecurity,
         params: orgParams,
         body: createEmployeeBody,
@@ -68,7 +67,7 @@ export async function employeeRoutes(app: FastifyInstance, opts: { ctx: RouteCon
   app.get(
     "/:employeeId",
     {
-      preHandler: [requireAuth, canRead],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
         summary: "Get an employee",
@@ -85,10 +84,10 @@ export async function employeeRoutes(app: FastifyInstance, opts: { ctx: RouteCon
   app.patch(
     "/:employeeId",
     {
-      preHandler: [requireAuth, canWrite],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Update an employee (OWNER / OPS_ADMIN)",
+        summary: "Update an employee (username editable only while PENDING_CLAIM)",
         security: bearerSecurity,
         params: orgEmployeeParams,
         body: updateEmployeeBody,
@@ -100,25 +99,41 @@ export async function employeeRoutes(app: FastifyInstance, opts: { ctx: RouteCon
       return controller.updateEmployee(service, request.auth!, orgId, employeeId, body);
     },
   );
+
+  app.post(
+    "/:employeeId/release-claim",
+    {
+      preHandler: [requireAuth, ownerOnly],
+      schema: routeSchema({
+        tags: TAGS,
+        summary: "Release an employee's claimed username (unlinks their wallet → PENDING_CLAIM)",
+        security: bearerSecurity,
+        params: orgEmployeeParams,
+      }),
+    },
+    async (request) => {
+      const { orgId, employeeId } = parseInput(orgEmployeeParams, request.params);
+      return controller.releaseEmployeeClaim(service, request.auth!, orgId, employeeId);
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
-// Vendors  (/api/v1/orgs/:orgId/vendors)
+// Suppliers  (/api/v1/orgs/:orgId/vendors)
 // ---------------------------------------------------------------------------
 
 export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteContext }): Promise<void> {
   const { db, services } = opts.ctx;
   const service = services.directories;
-  const canRead = createOrgGuard(db, ["OWNER", "APPROVER", "OPS_ADMIN"]);
-  const canWrite = createOrgGuard(db, ["OWNER", "OPS_ADMIN"]);
+  const ownerOnly = requireOrgOwner(db);
 
   app.get(
     "/",
     {
-      preHandler: [requireAuth, canRead],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "List vendors (OWNER / APPROVER / OPS_ADMIN)",
+        summary: "List suppliers (owner only)",
         security: bearerSecurity,
         params: orgParams,
         querystring: listDirectoryQuery,
@@ -134,10 +149,10 @@ export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteConte
   app.post(
     "/",
     {
-      preHandler: [requireAuth, canWrite],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Add a vendor to the accounts-payable directory (OWNER / OPS_ADMIN)",
+        summary: "Add another Veyro business as a supplier by its business username (owner only)",
         security: bearerSecurity,
         params: orgParams,
         body: createVendorBody,
@@ -155,10 +170,10 @@ export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteConte
   app.get(
     "/:vendorId",
     {
-      preHandler: [requireAuth, canRead],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Get a vendor",
+        summary: "Get a supplier",
         security: bearerSecurity,
         params: orgVendorParams,
       }),
@@ -172,10 +187,10 @@ export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteConte
   app.patch(
     "/:vendorId",
     {
-      preHandler: [requireAuth, canWrite],
+      preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Update a vendor (OWNER / OPS_ADMIN)",
+        summary: "Update supplier terms (WHT rate, payment terms, contact email, status)",
         security: bearerSecurity,
         params: orgVendorParams,
         body: updateVendorBody,

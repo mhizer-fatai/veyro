@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness, type Harness, bytes32 } from "./harness.js";
+import { createHarness, type Harness } from "./harness.js";
 import { setupOrg } from "./flows.js";
 
 const harnesses: Harness[] = [];
@@ -13,462 +13,422 @@ afterEach(async () => {
   while (harnesses.length > 0) await harnesses.pop()!.close();
 });
 
-const RANDOM_UUID = "00000000-0000-4000-8000-000000000000";
+function collectKeyNames(value: unknown, out: string[] = []): string[] {
+  if (Array.isArray(value)) {
+    for (const item of value) collectKeyNames(item, out);
+  } else if (value && typeof value === "object") {
+    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+      out.push(key);
+      collectKeyNames(inner, out);
+    }
+  }
+  return out;
+}
 
 describe("authentication guard + error envelope", () => {
   it("rejects missing / invalid bearer tokens with a stable envelope", async () => {
     const h = await newHarness();
-
     const missing = await h.get("/api/v1/orgs");
     expect(missing.status).toBe(401);
-    expect(missing.body).toEqual({ error: "unauthorized", message: "Missing Bearer token" });
+    expect(missing.body).toMatchObject({ error: "unauthorized" });
 
     const invalid = await h.get("/api/v1/orgs", "not-a-jwt");
     expect(invalid.status).toBe(401);
     expect(invalid.body.error).toBe("unauthorized");
 
-    // Wallet-scoped routes are protected too.
-    for (const path of ["/api/v1/me/payslips", "/api/v1/me/invoices", "/api/v1/me/disclosures"]) {
-      const res = await h.get(path);
-      expect(res.status).toBe(401);
-    }
-  });
-
-  it("returns a JSON 404 for unknown routes and 400 for malformed ids", async () => {
-    const h = await newHarness();
     const owner = await h.signIn("owner");
+    const malformedId = await h.get("/api/v1/orgs/not-a-uuid", owner.token);
+    expect(malformedId.status).toBe(400);
+    expect(malformedId.body.error).toBe("bad_request");
 
-    const notFound = await h.get("/api/v1/does-not-exist", owner.token);
-    expect(notFound.status).toBe(404);
-    expect(notFound.body.error).toBe("not_found");
-
-    const badUuid = await h.get("/api/v1/orgs/not-a-uuid", owner.token);
-    expect(badUuid.status).toBe(400);
-    expect(badUuid.body.error).toBe("bad_request");
+    const unknownRoute = await h.get("/api/v1/nope");
+    expect(unknownRoute.status).toBe(404);
+    expect(unknownRoute.body.error).toBe("not_found");
   });
 });
 
-describe("organizations and members", () => {
-  it("creates an organization with the caller as OWNER and lists it only for active members", async () => {
+describe("business workspaces and usernames", () => {
+  it("creates a workspace with a globally unique business username and lists it only for its owner", async () => {
     const h = await newHarness();
-    const owner = await h.signIn("owner");
-    const approver = await h.signIn("approver");
-    const stranger = await h.signIn("stranger");
+    const [owner, other] = await Promise.all([h.signIn("owner"), h.signIn("stranger")]);
 
     const created = await h.post("/api/v1/orgs", owner.token, {
       name: "Acme Nigeria Ltd",
-      countryCode: "ng",
+      username: "@Acme.NG",
+      countryCode: "NG",
       baseCurrency: "USDC",
     });
     expect(created.status).toBe(201);
-    const org = created.body.organization;
-    expect(org).toMatchObject({
+    expect(created.body.organization).toMatchObject({
       name: "Acme Nigeria Ltd",
+      username: "acme.ng",
       countryCode: "NG",
       baseCurrency: "USDC",
-      kybStatus: "UNVERIFIED",
-      role: "OWNER",
       createdBy: owner.userId,
     });
-    expect(org.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(created.body.organization.role).toBeUndefined();
+    const org = created.body.organization;
 
-    // Owner sees the org; others do not.
-    const ownerList = await h.get("/api/v1/orgs", owner.token);
-    expect(ownerList.status).toBe(200);
-    expect(ownerList.body.organizations).toHaveLength(1);
-    expect(ownerList.body.organizations[0]).toMatchObject({ id: org.id, role: "OWNER" });
+    // Duplicate usernames are rejected across the registry.
+    const dup = await h.post("/api/v1/orgs", other.token, { name: "Copycat Ltd", username: "acme.ng" });
+    expect(dup.status).toBe(409);
+    expect(dup.body).toMatchObject({
+      error: "username_taken",
+      message: "Username @acme.ng is already taken",
+      details: { username: "acme.ng" },
+    });
 
-    const approverListBefore = await h.get("/api/v1/orgs", approver.token);
-    expect(approverListBefore.body.organizations).toEqual([]);
-    expect((await h.get(`/api/v1/orgs/${org.id}`, stranger.token)).status).toBe(403);
-    expect((await h.get(`/api/v1/orgs/${org.id}`, approver.token)).status).toBe(403);
+    for (const bad of ["ab", "bad name", "-leading", "trailing-", "has@sign"]) {
+      const res = await h.post("/api/v1/orgs", owner.token, { name: "Bad Handle Ltd", username: bad });
+      expect(res.status, `username "${bad}" should be rejected`).toBe(400);
+    }
+    const missing = await h.post("/api/v1/orgs", owner.token, { name: "No Handle Ltd" });
+    expect(missing.status).toBe(400);
 
-    // Owner adds approver by checksummed address → stored lowercase, ACTIVE.
-    const added = await h.post(`/api/v1/orgs/${org.id}/members`, owner.token, {
-      walletAddress: approver.account.address,
-      role: "APPROVER",
+    expect((await h.get("/api/v1/orgs", owner.token)).body.organizations.map((o: any) => o.username)).toEqual(["acme.ng"]);
+    expect((await h.get("/api/v1/orgs", other.token)).body.organizations).toEqual([]);
+
+    expect((await h.get(`/api/v1/orgs/${org.id}`, owner.token)).body.organization.username).toBe("acme.ng");
+    expect((await h.get(`/api/v1/orgs/${org.id}`, other.token)).status).toBe(403);
+    expect((await h.patch(`/api/v1/orgs/${org.id}`, other.token, { name: "Hijacked" })).status).toBe(403);
+  });
+
+  it("lets only the owner update the workspace, renames the business username, and keeps supplier display names in sync", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const { owner, org } = fx;
+    const stranger = await h.signIn("approver");
+
+    const renamed = await h.patch(`/api/v1/orgs/${org.id}`, owner.token, {
+      name: "Acme Payments Ltd",
+      username: "acme.pay",
+      kybStatus: "VERIFIED",
+      payrollVaultAddress: `0x${"11".repeat(20)}`,
+      invoicePayAddress: `0x${"22".repeat(20)}`,
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.organization).toMatchObject({
+      name: "Acme Payments Ltd",
+      username: "acme.pay",
+      kybStatus: "VERIFIED",
+      payrollVaultAddress: `0x${"11".repeat(20)}`,
+      invoicePayAddress: `0x${"22".repeat(20)}`,
+    });
+
+    // The old handle is free again; the new one is reserved.
+    const freeRes = await h.post("/api/v1/orgs", stranger.token, { name: "New Co", username: "acme.ng" });
+    expect(freeRes.status).toBe(201);
+    const takenRes = await h.post("/api/v1/orgs", stranger.token, { name: "New Co 2", username: "acme.pay" });
+    expect(takenRes.status).toBe(409);
+    expect(takenRes.body.error).toBe("username_taken");
+
+    // Saving with your own current username is idempotent.
+    expect((await h.patch(`/api/v1/orgs/${org.id}`, owner.token, { username: "acme.pay" })).status).toBe(200);
+
+    // Renaming a supplier business updates what its buyers see as the supplier name.
+    expect((await h.get(`/api/v1/orgs/${org.id}/vendors/${fx.vendorRec.id}`, owner.token)).body.vendor.legalName).toBe(
+      "Lagos Cloud Hosting Ltd",
+    );
+    const supplierRename = await h.patch(`/api/v1/orgs/${fx.supplierOrg.id}`, fx.vendor.token, {
+      name: "Lagos Cloud Ltd",
+    });
+    expect(supplierRename.status).toBe(200);
+    const vendorAfter = await h.get(`/api/v1/orgs/${org.id}/vendors/${fx.vendorRec.id}`, owner.token);
+    expect(vendorAfter.body.vendor.legalName).toBe("Lagos Cloud Ltd");
+    expect(vendorAfter.body.vendor.businessUsername).toBe("lagoscloud.ng");
+
+    // Privileged actions are logged with metadata only (never amount fields).
+    const audit = await h.db.query<{ action: string; metadata: Record<string, unknown> }>(
+      "SELECT action, metadata FROM audit_log WHERE org_id = $1 ORDER BY id",
+      [org.id],
+    );
+    const actions = new Set(audit.rows.map((row) => row.action));
+    expect(actions.has("ORG_CREATED")).toBe(true);
+    expect(actions.has("ORG_UPDATED")).toBe(true);
+    const keys = collectKeyNames(audit.rows.map((row) => row.metadata));
+    expect(keys.some((key) => /amount|gross|netPay|salary|plaintext/i.test(key))).toBe(false);
+  });
+
+  it("retired surfaces (members, approvals, auditors, disclosures, audit log page) are no longer routed", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const orgId = fx.org.id;
+
+    for (const [method, path] of [
+      ["GET", "members"],
+      ["POST", "members"],
+      ["GET", "approvals"],
+      ["GET", "auditors"],
+      ["GET", "disclosure-grants"],
+      ["GET", "audit-log"],
+      ["GET", "auditor/access"],
+    ] as const) {
+      const res = await h.call(method, `/api/v1/orgs/${orgId}/${path}`, { token: fx.owner.token });
+      expect(res.status, `${method} /${path}`).toBe(404);
+    }
+
+    for (const path of ["/api/v1/me/invoices", "/api/v1/me/disclosures"]) {
+      const res = await h.get(path, fx.owner.token);
+      expect(res.status, path).toBe(404);
+    }
+  });
+});
+
+describe("employees by username: add, claim, release", () => {
+  it("adds an employee by username only, rejects duplicates and non-owners, and edits pending details", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const { owner, org } = fx;
+
+    const created = await h.post(`/api/v1/orgs/${org.id}/employees`, owner.token, {
+      username: "@Kemi.Ok",
+      fullName: "Kemi Okoro",
+      email: "kemi@acme.ng",
+      department: "Finance",
+      taxTemplateCode: "NG_PAYE",
+      taxBps: 800,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.employee).toMatchObject({
+      username: "kemi.ok",
+      fullName: "Kemi Okoro",
+      claimStatus: "PENDING_CLAIM",
+      walletAddress: null,
+      userId: null,
+      claimedAt: null,
+      taxBps: 800,
+    });
+    const kemi = created.body.employee;
+
+    // Duplicate usernames collide with employees and businesses alike (global registry).
+    const dupEmp = await h.post(`/api/v1/orgs/${org.id}/employees`, owner.token, {
+      username: "kemi.ok",
+      fullName: "Kemi Again",
+      taxBps: 500,
+    });
+    expect(dupEmp.status).toBe(409);
+    expect(dupEmp.body.error).toBe("username_taken");
+    const dupBusiness = await h.post(`/api/v1/orgs/${org.id}/employees`, owner.token, {
+      username: "acme.ng",
+      fullName: "Not a person",
+      taxBps: 500,
+    });
+    expect(dupBusiness.status).toBe(409);
+    expect(dupBusiness.body.error).toBe("username_taken");
+
+    // Only the business owner can use the directory.
+    for (const token of [fx.stranger.token, fx.employee.token, fx.vendor.token]) {
+      expect(
+        (await h.post(`/api/v1/orgs/${org.id}/employees`, token, { username: "nope.one", fullName: "No", taxBps: 0 })).status,
+      ).toBe(403);
+    }
+    expect((await h.get(`/api/v1/orgs/${org.id}/employees`, fx.stranger.token)).status).toBe(403);
+
+    // Search finds the pending employee by username.
+    const search = await h.get(`/api/v1/orgs/${org.id}/employees?search=kemi.ok`, owner.token);
+    expect(search.status).toBe(200);
+    expect(search.body.items.map((e: any) => e.id)).toEqual([kemi.id]);
+
+    // Pending username can be edited; pending details can be edited.
+    const renamed = await h.patch(`/api/v1/orgs/${org.id}/employees/${kemi.id}`, owner.token, {
+      username: "kemi.ng",
+      department: "People",
+      taxBps: 750,
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.employee).toMatchObject({ username: "kemi.ng", department: "People", taxBps: 750 });
+
+    const takenRename = await h.patch(`/api/v1/orgs/${org.id}/employees/${kemi.id}`, owner.token, {
+      username: "ada.ng",
+    });
+    expect(takenRename.status).toBe(409);
+    expect(takenRename.body.error).toBe("username_taken");
+
+    // Releasing a claim that never happened is a conflict.
+    expect((await h.post(`/api/v1/orgs/${org.id}/employees/${kemi.id}/release-claim`, owner.token)).status).toBe(409);
+  });
+
+  it("claims a pending employee username with a wallet, is idempotent, and rejects wrong claims", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const kemi = await h.signIn("ops");
+
+    const added = await h.post(`/api/v1/orgs/${fx.org.id}/employees`, fx.owner.token, {
+      username: "kemi.ok",
+      fullName: "Kemi Okoro",
+      taxBps: 750,
     });
     expect(added.status).toBe(201);
-    expect(added.body.member).toMatchObject({
-      orgId: org.id,
-      userId: approver.userId,
-      walletAddress: approver.address,
-      role: "APPROVER",
-      status: "ACTIVE",
-      invitedBy: owner.userId,
+    const employee = added.body.employee;
+
+    // Not found / wrong account type / not claimed yet.
+    const missing = await h.post("/api/v1/claims/employee", kemi.token, { username: "nobody.here" });
+    expect(missing.status).toBe(404);
+    expect(missing.body).toMatchObject({ error: "claim_not_found", details: { username: "nobody.here" } });
+
+    const wrongType = await h.post("/api/v1/claims/employee", kemi.token, { username: "acme.ng" });
+    expect(wrongType.status).toBe(409);
+    expect(wrongType.body).toMatchObject({
+      error: "claim_wrong_type",
+      details: { username: "acme.ng", accountType: "BUSINESS" },
     });
 
-    // Duplicate active member is rejected.
-    const dup = await h.post(`/api/v1/orgs/${org.id}/members`, owner.token, {
-      walletAddress: approver.address,
-      role: "APPROVER",
+    expect((await h.get("/api/v1/me/employee", kemi.token)).body.items).toEqual([]);
+
+    const claimed = await h.post("/api/v1/claims/employee", kemi.token, { username: "@Kemi.OK" });
+    expect(claimed.status).toBe(200);
+    expect(claimed.body.organization).toMatchObject({ id: fx.org.id, name: "Acme Nigeria Ltd", username: "acme.ng" });
+    expect(claimed.body.employee).toMatchObject({
+      id: employee.id,
+      username: "kemi.ok",
+      claimStatus: "CLAIMED",
+      walletAddress: kemi.address,
+      userId: kemi.userId,
     });
-    expect(dup.status).toBe(409);
-    expect(dup.body.error).toBe("conflict");
 
-    const approverListAfter = await h.get("/api/v1/orgs", approver.token);
-    expect(approverListAfter.body.organizations).toHaveLength(1);
-    expect(approverListAfter.body.organizations[0]).toMatchObject({ id: org.id, role: "APPROVER" });
+    // Idempotent when the same wallet claims again; other wallets are blocked.
+    const again = await h.post("/api/v1/claims/employee", kemi.token, { username: "kemi.ok" });
+    expect(again.status).toBe(200);
+    expect(again.body.employee.id).toBe(employee.id);
+    const stolen = await h.post("/api/v1/claims/employee", fx.stranger.token, { username: "kemi.ok" });
+    expect(stolen.status).toBe(409);
+    expect(stolen.body.error).toBe("claim_already_claimed");
 
-    const got = await h.get(`/api/v1/orgs/${org.id}`, approver.token);
-    expect(got.status).toBe(200);
-    expect(got.body.organization.id).toBe(org.id);
-    expect(got.body.organization).not.toHaveProperty("role");
+    // The owner sees the claimed state and wallet.
+    const listed = await h.get(`/api/v1/orgs/${fx.org.id}/employees/${employee.id}`, fx.owner.token);
+    expect(listed.body.employee).toMatchObject({ claimStatus: "CLAIMED", walletAddress: kemi.address });
+
+    // Claimed usernames cannot be renamed.
+    const lockedRename = await h.patch(`/api/v1/orgs/${fx.org.id}/employees/${employee.id}`, fx.owner.token, {
+      username: "kemi.new",
+    });
+    expect(lockedRename.status).toBe(409);
+    expect(lockedRename.body.error).toBe("conflict");
+
+    // Employee portal identity lists the employment.
+    const mine = await h.get("/api/v1/me/employee", kemi.token);
+    expect(mine.status).toBe(200);
+    expect(mine.body.items).toEqual([
+      expect.objectContaining({ employeeId: employee.id, orgName: "Acme Nigeria Ltd", username: "kemi.ok" }),
+    ]);
   });
 
-  it("enforces OWNER-only updates and protects the last active OWNER", async () => {
+  it("releases a claimed username back to PENDING_CLAIM so another wallet can claim it", async () => {
     const h = await newHarness();
     const fx = await setupOrg(h);
-    const orgId = fx.org.id;
+    const newWallet = await h.signIn("ops2");
 
-    // Non-owners cannot update the org or manage members.
-    const approverPatchOrg = await h.patch(`/api/v1/orgs/${orgId}`, fx.approver.token, { name: "Hijacked" });
-    expect(approverPatchOrg.status).toBe(403);
-    expect(approverPatchOrg.body).toMatchObject({
-      error: "forbidden",
-      message: "This action requires one of roles: OWNER",
+    const released = await h.post(`/api/v1/orgs/${fx.org.id}/employees/${fx.employeeRec.id}/release-claim`, fx.owner.token);
+    expect(released.status).toBe(200);
+    expect(released.body.employee).toMatchObject({
+      username: "ada.ng",
+      claimStatus: "PENDING_CLAIM",
+      walletAddress: null,
+      userId: null,
+      claimedAt: null,
     });
-    expect(
-      (await h.patch(`/api/v1/orgs/${orgId}/members/${fx.ops.userId}`, fx.approver.token, { role: "OWNER" })).status,
-    ).toBe(403);
-    expect((await h.del(`/api/v1/orgs/${orgId}/members/${fx.ops.userId}`, fx.approver.token)).status).toBe(403);
 
-    // Owner updates org profile + contract addresses (normalised lowercase).
-    const patched = await h.patch(`/api/v1/orgs/${orgId}`, fx.owner.token, {
-      name: "Acme NG Ltd",
-      kybStatus: "VERIFIED",
-      payrollVaultAddress: "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01",
-      invoicePayAddress: "0xCb20C1bb396Fb79577442E2F2E531359C2c20BE0",
+    // The previous employee wallet no longer lists the employment.
+    expect((await h.get("/api/v1/me/employee", fx.employee.token)).body.items).toEqual([]);
+    expect((await h.post(`/api/v1/orgs/${fx.org.id}/employees/${fx.employeeRec.id}/release-claim`, fx.employee.token)).status).toBe(403);
+
+    // The reserved username can be claimed by a different wallet.
+    const reclaimed = await h.post("/api/v1/claims/employee", newWallet.token, { username: "ada.ng" });
+    expect(reclaimed.status).toBe(200);
+    expect(reclaimed.body.employee).toMatchObject({ claimStatus: "CLAIMED", walletAddress: newWallet.address });
+
+    // Inactive employees cannot claim — the owner must reactivate them first.
+    const inactiveRes = await h.post(`/api/v1/orgs/${fx.org.id}/employees`, fx.owner.token, {
+      username: "inactive.one",
+      fullName: "Inactive Person",
+      taxBps: 0,
+    });
+    expect(inactiveRes.status).toBe(201);
+    expect(
+      (await h.patch(`/api/v1/orgs/${fx.org.id}/employees/${inactiveRes.body.employee.id}`, fx.owner.token, { status: "INACTIVE" }))
+        .status,
+    ).toBe(200);
+    const approver = await h.signIn("approver");
+    const inactiveClaim = await h.post("/api/v1/claims/employee", approver.token, { username: "inactive.one" });
+    expect(inactiveClaim.status).toBe(409);
+    expect(inactiveClaim.body.message).toMatch(/not active/i);
+  });
+});
+
+describe("suppliers by business username", () => {
+  it("links another Veyro business as a supplier, validates lookups, and updates terms", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const { owner, org } = fx;
+
+    // setupOrg linked Lagos Cloud Hosting Ltd by @lagoscloud.ng.
+    expect(fx.vendorRec).toMatchObject({
+      supplierOrgId: fx.supplierOrg.id,
+      businessUsername: "lagoscloud.ng",
+      legalName: "Lagos Cloud Hosting Ltd",
+      walletAddress: fx.vendor.address,
+      whtBps: 500,
+      paymentTermsDays: 30,
+      status: "ACTIVE",
+    });
+
+    const duplicate = await h.post(`/api/v1/orgs/${org.id}/vendors`, owner.token, {
+      businessUsername: "lagoscloud.ng",
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toBe("conflict");
+
+    const unknown = await h.post(`/api/v1/orgs/${org.id}/vendors`, owner.token, {
+      businessUsername: "nobody.here",
+    });
+    expect(unknown.status).toBe(404);
+    expect(unknown.body).toMatchObject({ error: "business_not_found", details: { username: "nobody.here" } });
+
+    const self = await h.post(`/api/v1/orgs/${org.id}/vendors`, owner.token, { businessUsername: "acme.ng" });
+    expect(self.status).toBe(400);
+
+    // A third business joins and is added by its username.
+    const abuja = await h.signIn("auditor");
+    const abujaOrgRes = await h.post("/api/v1/orgs", abuja.token, { name: "Abuja Power Ltd", username: "abujapower.ng" });
+    expect(abujaOrgRes.status).toBe(201);
+    const added = await h.post(`/api/v1/orgs/${org.id}/vendors`, owner.token, {
+      businessUsername: "@AbujaPower.NG",
+      whtBps: 750,
+      paymentTermsDays: 14,
+      contactEmail: "ap@abujapower.ng",
+    });
+    expect(added.status).toBe(201);
+    expect(added.body.vendor).toMatchObject({
+      supplierOrgId: abujaOrgRes.body.organization.id,
+      businessUsername: "abujapower.ng",
+      legalName: "Abuja Power Ltd",
+      walletAddress: abuja.address,
+      whtBps: 750,
+      paymentTermsDays: 14,
+      status: "ACTIVE",
+    });
+
+    // Only the owner manages suppliers.
+    for (const token of [fx.stranger.token, fx.employee.token, fx.vendor.token]) {
+      expect((await h.get(`/api/v1/orgs/${org.id}/vendors`, token)).status).toBe(403);
+      expect((await h.post(`/api/v1/orgs/${org.id}/vendors`, token, { businessUsername: "x.y" })).status).toBe(403);
+    }
+
+    const patched = await h.patch(`/api/v1/orgs/${org.id}/vendors/${fx.vendorRec.id}`, owner.token, {
+      whtBps: 600,
+      paymentTermsDays: 21,
+      status: "SUSPENDED",
+      contactEmail: "billing@lagoscloud.ng",
     });
     expect(patched.status).toBe(200);
-    expect(patched.body.organization).toMatchObject({
-      name: "Acme NG Ltd",
-      kybStatus: "VERIFIED",
-      payrollVaultAddress: "0xabcdef0123456789abcdef0123456789abcdef01",
-      invoicePayAddress: "0xcb20c1bb396fb79577442e2f2e531359c2c20be0",
-    });
+    expect(patched.body.vendor).toMatchObject({ whtBps: 600, paymentTermsDays: 21, status: "SUSPENDED" });
 
-    // Empty patch fails validation.
-    const emptyPatch = await h.patch(`/api/v1/orgs/${orgId}`, fx.owner.token, {});
-    expect(emptyPatch.status).toBe(400);
-    expect(emptyPatch.body.error).toBe("bad_request");
-
-    // Member list is visible to any member.
-    const members = await h.get(`/api/v1/orgs/${orgId}/members`, fx.approver.token);
-    expect(members.status).toBe(200);
-    expect(members.body.members).toHaveLength(5); // owner, approver, ops, worker (employee), vendor
-    const byRole = Object.fromEntries(members.body.members.map((m: any) => [m.walletAddress, m.role]));
-    expect(byRole[fx.owner.address]).toBe("OWNER");
-    expect(byRole[fx.employee.address]).toBe("WORKER");
-    expect(byRole[fx.vendor.address]).toBe("VENDOR");
-
-    // Role change in place.
-    const promoted = await h.patch(`/api/v1/orgs/${orgId}/members/${fx.ops.userId}`, fx.owner.token, {
-      role: "WORKER",
-    });
-    expect(promoted.status).toBe(200);
-    expect(promoted.body.member.role).toBe("WORKER");
-
-    // Revoke → access disappears immediately; re-add reactivates the same membership.
-    const revoked = await h.del(`/api/v1/orgs/${orgId}/members/${fx.ops.userId}`, fx.owner.token);
-    expect(revoked.status).toBe(200);
-    expect(revoked.body.member.status).toBe("REVOKED");
-    expect((await h.get(`/api/v1/orgs/${orgId}`, fx.ops.token)).status).toBe(403);
-    expect((await h.get("/api/v1/orgs", fx.ops.token)).body.organizations).toEqual([]);
-
-    const reactivated = await h.post(`/api/v1/orgs/${orgId}/members`, fx.owner.token, {
-      walletAddress: fx.ops.address,
-      role: "OPS_ADMIN",
-    });
-    expect(reactivated.status).toBe(201);
-    expect(reactivated.body.member).toMatchObject({ role: "OPS_ADMIN", status: "ACTIVE" });
-    expect((await h.get(`/api/v1/orgs/${orgId}`, fx.ops.token)).status).toBe(200);
-
-    // Last-OWNER protection: cannot demote, revoke or delete the only active OWNER.
-    const demoteSelf = await h.patch(`/api/v1/orgs/${orgId}/members/${fx.owner.userId}`, fx.owner.token, {
-      role: "APPROVER",
-    });
-    expect(demoteSelf.status).toBe(409);
-    expect(demoteSelf.body.message).toBe("Organization must keep at least one active OWNER");
-    expect((await h.del(`/api/v1/orgs/${orgId}/members/${fx.owner.userId}`, fx.owner.token)).status).toBe(409);
-    expect(
-      (await h.patch(`/api/v1/orgs/${orgId}/members/${fx.owner.userId}`, fx.owner.token, { status: "REVOKED" })).status,
-    ).toBe(409);
-
-    // With a second OWNER, one owner can step down.
-    const secondOwner = await h.post(`/api/v1/orgs/${orgId}/members`, fx.owner.token, {
-      walletAddress: fx.stranger.address,
-      role: "OWNER",
-    });
-    expect(secondOwner.status).toBe(201);
-    const stepDown = await h.patch(`/api/v1/orgs/${orgId}/members/${fx.owner.userId}`, fx.owner.token, {
-      role: "APPROVER",
-    });
-    expect(stepDown.status).toBe(200);
-    expect(stepDown.body.member.role).toBe("APPROVER");
-
-    // Unknown member → 404.
-    expect(
-      (await h.patch(`/api/v1/orgs/${orgId}/members/${RANDOM_UUID}`, fx.stranger.token, { role: "WORKER" })).status,
-    ).toBe(404);
-  });
-
-  it("validates member input", async () => {
-    const h = await newHarness();
-    const owner = await h.signIn("owner");
-    const org = (
-      await h.post("/api/v1/orgs", owner.token, { name: "Validation Ltd" })
-    ).body.organization;
-
-    const badRole = await h.post(`/api/v1/orgs/${org.id}/members`, owner.token, {
-      walletAddress: "0x1111111111111111111111111111111111111111",
-      role: "SUPERADMIN",
-    });
-    expect(badRole.status).toBe(400);
-    expect(badRole.body.error).toBe("bad_request");
-
-    const badWallet = await h.post(`/api/v1/orgs/${org.id}/members`, owner.token, {
-      walletAddress: "0x1234",
-      role: "APPROVER",
-    });
-    expect(badWallet.status).toBe(400);
-
-    const empty = await h.post("/api/v1/orgs", owner.token, { name: "   " });
-    expect(empty.status).toBe(400);
-  });
-});
-
-describe("employee and vendor directories", () => {
-  it("enforces directory roles, auto-provisions worker/vendor memberships and isolates organizations", async () => {
-    const h = await newHarness();
-    const fx = await setupOrg(h);
-    const orgId = fx.org.id;
-
-    // Approver can read but not write.
-    expect((await h.get(`/api/v1/orgs/${orgId}/employees`, fx.approver.token)).status).toBe(200);
-    const approverWrite = await h.post(`/api/v1/orgs/${orgId}/employees`, fx.approver.token, {
-      walletAddress: "0x2222222222222222222222222222222222222222",
-      fullName: "Blocked Person",
-      taxBps: 500,
-    });
-    expect(approverWrite.status).toBe(403);
-    expect(approverWrite.body.message).toContain("OWNER, OPS_ADMIN");
-
-    // Worker (auto-provisioned by directory) can see the org but nothing operational.
-    expect((await h.get(`/api/v1/orgs/${orgId}`, fx.employee.token)).status).toBe(200);
-    expect((await h.get(`/api/v1/orgs/${orgId}/employees`, fx.employee.token)).status).toBe(403);
-    expect((await h.get(`/api/v1/orgs/${orgId}/payroll-runs`, fx.employee.token)).status).toBe(403);
-    expect((await h.get(`/api/v1/orgs/${orgId}/audit-log`, fx.employee.token)).status).toBe(403);
-
-    // Vendor (auto-provisioned) gets the wallet-scoped /me views only.
-    expect((await h.get(`/api/v1/orgs/${orgId}`, fx.vendor.token)).status).toBe(200);
-    expect((await h.get(`/api/v1/orgs/${orgId}/vendors`, fx.vendor.token)).status).toBe(403);
-    const vendorMe = await h.get("/api/v1/me/invoices", fx.vendor.token);
-    expect(vendorMe.status).toBe(200);
-    expect(vendorMe.body.items).toEqual([]);
-
-    // Created records are normalised and complete.
-    const employee = fx.employeeRec;
-    expect(employee).toMatchObject({
-      orgId,
-      userId: fx.employee.userId,
-      walletAddress: fx.employee.address,
-      fullName: "Ada Obi",
-      email: "ada.obi@acme.ng",
-      countryCode: "NG",
-      taxId: "TIN-0012345",
-      department: "Engineering",
-      taxTemplateCode: "NG_PAYE",
-      taxBps: 700,
-      status: "ACTIVE",
-    });
-
-    // Duplicates → 409.
-    const dupEmployee = await h.post(`/api/v1/orgs/${orgId}/employees`, fx.ops.token, {
-      walletAddress: fx.employee.address,
-      fullName: "Ada Clone",
-      taxBps: 500,
-    });
-    expect(dupEmployee.status).toBe(409);
-    expect(dupEmployee.body.error).toBe("conflict");
-
-    // Validation.
-    for (const bad of [
-      { walletAddress: fx.employee.address, fullName: "X", taxBps: 10001 },
-      { walletAddress: "nope", fullName: "X", taxBps: 500 },
-      { walletAddress: "0x3333333333333333333333333333333333333333", fullName: "X", taxBps: 500, email: "not-an-email" },
-      { walletAddress: "0x3333333333333333333333333333333333333333", fullName: "X", taxBps: 500, countryCode: "NGA" },
-    ]) {
-      const res = await h.post(`/api/v1/orgs/${orgId}/employees`, fx.ops.token, bad);
-      expect(res.status).toBe(400);
-    }
-
-    // Search / status filters.
-    expect((await h.get(`/api/v1/orgs/${orgId}/employees?search=Ada`, fx.approver.token)).body.total).toBe(1);
-    expect((await h.get(`/api/v1/orgs/${orgId}/employees?search=Nobody`, fx.approver.token)).body.total).toBe(0);
-    expect((await h.get(`/api/v1/orgs/${orgId}/employees?status=INACTIVE`, fx.approver.token)).body.total).toBe(0);
-
-    // OPS_ADMIN updates employee.
-    const updated = await h.patch(`/api/v1/orgs/${orgId}/employees/${employee.id}`, fx.ops.token, {
-      department: "Platform",
-      taxBps: 800,
-      status: "INACTIVE",
-    });
-    expect(updated.status).toBe(200);
-    expect(updated.body.employee).toMatchObject({ department: "Platform", taxBps: 800, status: "INACTIVE" });
-    expect((await h.get(`/api/v1/orgs/${orgId}/employees?status=INACTIVE`, fx.owner.token)).body.total).toBe(1);
-    expect(
-      (await h.patch(`/api/v1/orgs/${orgId}/employees/${employee.id}`, fx.approver.token, { department: "X" })).status,
-    ).toBe(403);
-    expect((await h.get(`/api/v1/orgs/${orgId}/employees/${RANDOM_UUID}`, fx.owner.token)).status).toBe(404);
-
-    // Cross-organization isolation: same owner, second org cannot read org 1's employee.
-    const org2 = (await h.post("/api/v1/orgs", fx.owner.token, { name: "Second Org" })).body.organization;
-    expect((await h.get(`/api/v1/orgs/${org2.id}/employees/${employee.id}`, fx.owner.token)).status).toBe(404);
-    expect((await h.get(`/api/v1/orgs/${org2.id}/employees`, fx.owner.token)).body.total).toBe(0);
-
-    // Vendor directory.
-    const vendor = fx.vendorRec;
-    expect(vendor).toMatchObject({
-      orgId,
-      walletAddress: fx.vendor.address,
-      legalName: "Lagos Cloud Hosting Ltd",
-      countryCode: "NG",
-      taxId: "TIN-0098765",
-      whtBps: 500,
-      paymentTermsDays: 30,
-      contactEmail: "billing@lagoscloud.ng",
-      status: "ACTIVE",
-    });
-
-    const dupVendor = await h.post(`/api/v1/orgs/${orgId}/vendors`, fx.owner.token, {
-      legalName: "Lagos Cloud Clone",
-      walletAddress: fx.vendor.address,
-    });
-    expect(dupVendor.status).toBe(409);
-
-    // Defaults when optional fields are omitted.
-    const minimalVendor = await h.post(`/api/v1/orgs/${orgId}/vendors`, fx.owner.token, {
-      legalName: "Kigali Freight Ltd",
-      walletAddress: "0x4444444444444444444444444444444444444444",
-    });
-    expect(minimalVendor.status).toBe(201);
-    expect(minimalVendor.body.vendor).toMatchObject({
-      countryCode: "NG",
-      whtBps: 500,
-      paymentTermsDays: 30,
-      status: "ACTIVE",
-    });
-
-    for (const bad of [
-      { legalName: "Bad", walletAddress: "0x4444444444444444444444444444444444444444", whtBps: 10001 },
-      { legalName: "Bad", walletAddress: "0x4444444444444444444444444444444444444444", paymentTermsDays: 400 },
-      { legalName: "", walletAddress: "0x4444444444444444444444444444444444444444" },
-    ]) {
-      expect((await h.post(`/api/v1/orgs/${orgId}/vendors`, fx.owner.token, bad)).status).toBe(400);
-    }
-
-    // Filters + update.
-    expect((await h.get(`/api/v1/orgs/${orgId}/vendors?search=Lagos`, fx.approver.token)).body.total).toBe(1);
-    expect((await h.get(`/api/v1/orgs/${orgId}/vendors`, fx.approver.token)).body.total).toBe(2);
-    expect(
-      (await h.patch(`/api/v1/orgs/${orgId}/vendors/${vendor.id}`, fx.approver.token, { status: "SUSPENDED" })).status,
-    ).toBe(403);
-    const vendorUpdated = await h.patch(`/api/v1/orgs/${orgId}/vendors/${vendor.id}`, fx.ops.token, {
-      status: "SUSPENDED",
-      whtBps: 750,
-    });
-    expect(vendorUpdated.status).toBe(200);
-    expect(vendorUpdated.body.vendor).toMatchObject({ status: "SUSPENDED", whtBps: 750 });
-    expect((await h.get(`/api/v1/orgs/${orgId}/vendors?status=SUSPENDED`, fx.owner.token)).body.total).toBe(1);
-    expect((await h.get(`/api/v1/orgs/${orgId}/vendors/${RANDOM_UUID}`, fx.owner.token)).status).toBe(404);
-  });
-});
-
-describe("append-only audit log + wallet-scoped views", () => {
-  it("records privileged actions and lets only directory roles read them", async () => {
-    const h = await newHarness();
-    const fx = await setupOrg(h);
-    const orgId = fx.org.id;
-
-    // setupOrg performed: ORG_CREATED, 2× MEMBER_ADDED, EMPLOYEE_CREATED, VENDOR_CREATED.
-    await h.patch(`/api/v1/orgs/${orgId}`, fx.owner.token, { kybStatus: "VERIFIED" });
-    await h.patch(`/api/v1/orgs/${orgId}/employees/${fx.employeeRec.id}`, fx.ops.token, { department: "Platform" });
-    await h.patch(`/api/v1/orgs/${orgId}/members/${fx.ops.userId}`, fx.owner.token, { role: "APPROVER" });
-    await h.del(`/api/v1/orgs/${orgId}/members/${fx.ops.userId}`, fx.owner.token);
-
-    const log = await h.get(`/api/v1/orgs/${orgId}/audit-log`, fx.owner.token);
-    expect(log.status).toBe(200);
-    expect(log.body.total).toBe(9);
-    expect(log.body.limit).toBe(50);
-    const actions = log.body.items.map((item: any) => item.action).sort();
-    expect(actions).toEqual(
-      [
-        "EMPLOYEE_CREATED",
-        "EMPLOYEE_UPDATED",
-        "MEMBER_ADDED",
-        "MEMBER_ADDED",
-        "MEMBER_UPDATED",
-        "MEMBER_UPDATED",
-        "ORG_CREATED",
-        "ORG_UPDATED",
-        "VENDOR_CREATED",
-      ].sort(),
-    );
-    for (const item of log.body.items) {
-      expect(item.orgId).toBe(orgId);
-      expect(item.actorWallet).toBeTruthy();
-      expect(typeof item.createdAt).toBe("string");
-      const keys = Object.keys(item.metadata ?? {});
-      for (const forbidden of ["amount", "salary", "gross", "net", "grossAmount", "netAmount"]) {
-        expect(keys).not.toContain(forbidden);
-      }
-    }
-
-    // Filters + pagination.
-    const byAction = await h.get(`/api/v1/orgs/${orgId}/audit-log?action=ORG_CREATED`, fx.approver.token);
-    expect(byAction.status).toBe(200);
-    expect(byAction.body.total).toBe(1);
-    expect(byAction.body.items[0]).toMatchObject({
-      action: "ORG_CREATED",
-      entityType: "ORGANIZATION",
-      entityId: orgId,
-      actorUserId: fx.owner.userId,
-      actorWallet: fx.owner.address,
-    });
-
-    const byEntity = await h.get(`/api/v1/orgs/${orgId}/audit-log?entityType=EMPLOYEE&entityId=${fx.employeeRec.id}`, fx.owner.token);
-    expect(byEntity.body.total).toBe(2);
-
-    const page1 = await h.get(`/api/v1/orgs/${orgId}/audit-log?limit=3&offset=0`, fx.owner.token);
-    const page2 = await h.get(`/api/v1/orgs/${orgId}/audit-log?limit=3&offset=3`, fx.owner.token);
-    expect(page1.body.items).toHaveLength(3);
-    expect(page2.body.items).toHaveLength(3);
-    expect(page1.body.items[0].id).not.toBe(page2.body.items[0].id);
-
-    expect((await h.get(`/api/v1/orgs/${orgId}/audit-log?limit=500`, fx.owner.token)).status).toBe(400);
-    expect((await h.get(`/api/v1/orgs/${orgId}/audit-log`, fx.employee.token)).status).toBe(403);
-    expect((await h.get(`/api/v1/orgs/${orgId}/audit-log`, fx.stranger.token)).status).toBe(403);
-  });
-
-  it("serves empty wallet-scoped views with shape for fresh wallets", async () => {
-    const h = await newHarness();
-    const fx = await setupOrg(h);
-
-    const payslips = await h.get("/api/v1/me/payslips", fx.employee.token);
-    expect(payslips.status).toBe(200);
-    expect(payslips.body.items).toEqual([]);
-
-    const invoices = await h.get("/api/v1/me/invoices", fx.vendor.token);
-    expect(invoices.status).toBe(200);
-    expect(invoices.body.items).toEqual([]);
-
-    const disclosures = await h.get("/api/v1/me/disclosures", fx.employee.token);
-    expect(disclosures.status).toBe(200);
-    expect(disclosures.body).toEqual({ granted: [], shared: [] });
-
-    // Helper sanity: bytes32() produces handles accepted by the API schema.
-    expect(bytes32(1)).toMatch(/^0x[0-9a-f]{64}$/);
+    const search = await h.get(`/api/v1/orgs/${org.id}/vendors?search=lagoscloud`, owner.token);
+    expect(search.body.items.map((v: any) => v.id)).toEqual([fx.vendorRec.id]);
+    const suspended = await h.get(`/api/v1/orgs/${org.id}/vendors?status=SUSPENDED`, owner.token);
+    expect(suspended.body.items.map((v: any) => v.id)).toEqual([fx.vendorRec.id]);
+    expect((await h.get(`/api/v1/orgs/${org.id}/vendors/${fx.vendorRec.id}`, owner.token)).status).toBe(200);
+    expect((await h.get(`/api/v1/orgs/${org.id}/vendors/${fx.vendorRec.id}`, fx.stranger.token)).status).toBe(403);
   });
 });
 
@@ -477,7 +437,7 @@ describe("browser access (CORS)", () => {
     const h = await newHarness();
     const res = await h.app.inject({
       method: "OPTIONS",
-      url: `/api/v1/orgs/${RANDOM_UUID}`,
+      url: "/api/v1/orgs/00000000-0000-4000-8000-000000000000",
       headers: { origin: "https://app.example", "access-control-request-method": method, "access-control-request-headers": "authorization,content-type" },
     });
     expect(res.headers["access-control-allow-methods"]).toContain(method);

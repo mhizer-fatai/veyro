@@ -1,65 +1,46 @@
 import type { Harness, SignedIn } from "./harness.js";
 
-/** Days from now as an ISO timestamp (for disclosure expiry windows). */
-export function isoInDays(days: number, from: number = Date.now()): string {
-  return new Date(from + days * 24 * 60 * 60 * 1000).toISOString();
-}
-
 export interface OrgFixture {
+  /** Owner of the buyer business (Acme Nigeria Ltd). */
   owner: SignedIn;
-  approver: SignedIn;
-  ops: SignedIn;
+  /** Employee of Acme — claims @ada.ng. */
   employee: SignedIn;
+  /** Owner of the supplier business (Lagos Cloud Hosting Ltd). */
   vendor: SignedIn;
-  auditor: SignedIn;
+  /** Wallet with no relationship to either business. */
   stranger: SignedIn;
   org: any;
+  supplierOrg: any;
   employeeRec: any;
   vendorRec: any;
 }
 
 /**
- * Signs in the standard cast, creates an organization owned by `owner`, adds an
- * APPROVER and an OPS_ADMIN member, and seeds one employee + one vendor (which
- * also creates their WORKER / VENDOR memberships). Everything goes through the
- * real HTTP API so the fixture exercises the same code paths as production.
+ * Signs in the cast, creates the buyer business (@acme.ng), adds + claims one
+ * employee (@ada.ng), creates a second business (@lagoscloud.ng) and links it
+ * as a supplier by business username. Everything goes through the real API.
  */
 export async function setupOrg(h: Harness): Promise<OrgFixture> {
-  const [owner, approver, ops, employee, vendor, auditor, stranger] = await Promise.all([
+  const [owner, employee, vendor, stranger] = await Promise.all([
     h.signIn("owner"),
-    h.signIn("approver"),
-    h.signIn("ops"),
     h.signIn("employee"),
     h.signIn("vendor"),
-    h.signIn("auditor"),
     h.signIn("stranger"),
   ]);
 
   const orgRes = await h.post("/api/v1/orgs", owner.token, {
     name: "Acme Nigeria Ltd",
+    username: "acme.ng",
     countryCode: "NG",
     baseCurrency: "USDC",
   });
   if (orgRes.status !== 201) {
-    throw new Error(`setupOrg: create org failed (${orgRes.status}): ${JSON.stringify(orgRes.body)}`);
+    throw new Error(`setupOrg: create buyer org failed (${orgRes.status}): ${JSON.stringify(orgRes.body)}`);
   }
   const org = orgRes.body.organization;
 
-  for (const [member, role] of [
-    [approver, "APPROVER"],
-    [ops, "OPS_ADMIN"],
-  ] as const) {
-    const res = await h.post(`/api/v1/orgs/${org.id}/members`, owner.token, {
-      walletAddress: member.address,
-      role,
-    });
-    if (res.status !== 201) {
-      throw new Error(`setupOrg: add ${role} failed (${res.status}): ${JSON.stringify(res.body)}`);
-    }
-  }
-
   const empRes = await h.post(`/api/v1/orgs/${org.id}/employees`, owner.token, {
-    walletAddress: employee.address,
+    username: "ada.ng",
     fullName: "Ada Obi",
     email: "ada.obi@acme.ng",
     countryCode: "NG",
@@ -72,45 +53,48 @@ export async function setupOrg(h: Harness): Promise<OrgFixture> {
     throw new Error(`setupOrg: create employee failed (${empRes.status}): ${JSON.stringify(empRes.body)}`);
   }
 
-  const vendRes = await h.post(`/api/v1/orgs/${org.id}/vendors`, owner.token, {
-    legalName: "Lagos Cloud Hosting Ltd",
-    walletAddress: vendor.address,
+  const claimRes = await h.post("/api/v1/claims/employee", employee.token, { username: "ada.ng" });
+  if (claimRes.status !== 200) {
+    throw new Error(`setupOrg: claim employee failed (${claimRes.status}): ${JSON.stringify(claimRes.body)}`);
+  }
+
+  const supplierRes = await h.post("/api/v1/orgs", vendor.token, {
+    name: "Lagos Cloud Hosting Ltd",
+    username: "lagoscloud.ng",
     countryCode: "NG",
-    taxId: "TIN-0098765",
+    baseCurrency: "USDC",
+  });
+  if (supplierRes.status !== 201) {
+    throw new Error(`setupOrg: create supplier org failed (${supplierRes.status}): ${JSON.stringify(supplierRes.body)}`);
+  }
+  const supplierOrg = supplierRes.body.organization;
+
+  const vendorRes = await h.post(`/api/v1/orgs/${org.id}/vendors`, owner.token, {
+    businessUsername: "lagoscloud.ng",
     whtBps: 500,
     paymentTermsDays: 30,
     contactEmail: "billing@lagoscloud.ng",
   });
-  if (vendRes.status !== 201) {
-    throw new Error(`setupOrg: create vendor failed (${vendRes.status}): ${JSON.stringify(vendRes.body)}`);
+  if (vendorRes.status !== 201) {
+    throw new Error(`setupOrg: add supplier failed (${vendorRes.status}): ${JSON.stringify(vendorRes.body)}`);
   }
 
   return {
     owner,
-    approver,
-    ops,
     employee,
     vendor,
-    auditor,
     stranger,
     org,
-    employeeRec: empRes.body.employee,
-    vendorRec: vendRes.body.vendor,
+    supplierOrg,
+    employeeRec: claimRes.body.employee,
+    vendorRec: vendorRes.body.vendor,
   };
 }
 
-export interface PayslipInputOptions {
-  employeeId?: string;
-  taxBps?: number;
-  walletAddress?: string;
-}
-
-/** Builds one payslip entry with freshly generated ciphertext handles. */
-export function payslipInput(h: Harness, options: PayslipInputOptions = {}) {
+/** Builds one payslip entry (employee id + three fresh ciphertext handles). */
+export function payslipInput(h: Harness, employeeId: string) {
   return {
-    ...(options.employeeId ? { employeeId: options.employeeId } : {}),
-    walletAddress: options.walletAddress ?? `0x${h.nextHex().slice(2, 42)}`,
-    taxBps: options.taxBps ?? 700,
+    employeeId,
     grossHandle: h.nextHex(),
     taxHandle: h.nextHex(),
     netHandle: h.nextHex(),
@@ -128,12 +112,12 @@ export function payrollRunBody(
     label: "January 2027 payroll",
     periodStart: "2027-01-01",
     periodEnd: "2027-01-31",
-    payslips: [payslipInput(h, { employeeId: fx.employeeRec.id, walletAddress: fx.employee.address })],
+    payslips: [payslipInput(h, fx.employeeRec.id)],
     ...overrides,
   };
 }
 
-/** Builds a create-invoice request body (unique on-chain id, reference and number each call). */
+/** Builds a create-invoice (bill) request body (unique ids and number each call). */
 export function invoiceBody(
   h: Harness,
   fx: OrgFixture,
@@ -156,50 +140,41 @@ export function invoiceBody(
 }
 
 /**
- * Drives a fresh payroll run (created by `fx.ops` unless overridden) through
- * submit → approve → budget-check → certify → execute and returns the ids.
+ * Drives a fresh payroll run through the single-owner flow:
+ * create → confirm → budget-check → certify(passed) → execute.
  */
 export async function runExecutedPayroll(
   h: Harness,
   fx: OrgFixture,
-  options: { body?: Record<string, unknown>; maker?: SignedIn; approver?: SignedIn } = {},
+  options: { body?: Record<string, unknown>; owner?: SignedIn } = {},
 ) {
-  const maker = options.maker ?? fx.ops;
-  const approver = options.approver ?? fx.approver;
+  const owner = options.owner ?? fx.owner;
   const orgId = fx.org.id;
 
   const createRes = await h.post(
     `/api/v1/orgs/${orgId}/payroll-runs`,
-    maker.token,
+    owner.token,
     options.body ?? payrollRunBody(h, fx),
   );
   if (createRes.status !== 201) {
     throw new Error(`runExecutedPayroll: create failed (${createRes.status}): ${JSON.stringify(createRes.body)}`);
   }
   const run = createRes.body.run;
+  const payslips = createRes.body.payslips;
 
-  const submitRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/submit`, maker.token);
-  if (submitRes.status !== 200) {
-    throw new Error(`runExecutedPayroll: submit failed (${submitRes.status}): ${JSON.stringify(submitRes.body)}`);
-  }
-  const approvalId = submitRes.body.approval.id;
-
-  const decideRes = await h.post(`/api/v1/orgs/${orgId}/approvals/${approvalId}/decision`, approver.token, {
-    decision: "APPROVE",
-    note: "LGTM",
-  });
-  if (decideRes.status !== 200) {
-    throw new Error(`runExecutedPayroll: approve failed (${decideRes.status}): ${JSON.stringify(decideRes.body)}`);
+  const confirmRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/confirm`, owner.token);
+  if (confirmRes.status !== 200) {
+    throw new Error(`runExecutedPayroll: confirm failed (${confirmRes.status}): ${JSON.stringify(confirmRes.body)}`);
   }
 
-  const budgetRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/budget-check`, maker.token, {
+  const budgetRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/budget-check`, owner.token, {
     txHash: h.nextHex(),
   });
   if (budgetRes.status !== 200) {
     throw new Error(`runExecutedPayroll: budget-check failed (${budgetRes.status}): ${JSON.stringify(budgetRes.body)}`);
   }
 
-  const certifyRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/certify`, maker.token, {
+  const certifyRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/certify`, owner.token, {
     passed: true,
     txHash: h.nextHex(),
   });
@@ -207,16 +182,37 @@ export async function runExecutedPayroll(
     throw new Error(`runExecutedPayroll: certify failed (${certifyRes.status}): ${JSON.stringify(certifyRes.body)}`);
   }
 
-  const executeRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/execute`, maker.token, {
+  const executeRes = await h.post(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}/execute`, owner.token, {
     txHash: h.nextHex(),
   });
   if (executeRes.status !== 200) {
     throw new Error(`runExecutedPayroll: execute failed (${executeRes.status}): ${JSON.stringify(executeRes.body)}`);
   }
 
-  return {
-    run: executeRes.body.run,
-    payslips: createRes.body.payslips,
-    approvalId,
-  };
+  return { run: executeRes.body.run, payslips };
+}
+
+/**
+ * Creates a bill and confirms it (single-owner Review & confirm):
+ * DRAFT → APPROVED ("Ready to pay").
+ */
+export async function approvedInvoice(
+  h: Harness,
+  fx: OrgFixture,
+  overrides: Record<string, unknown> = {},
+  owner: SignedIn = fx.owner,
+) {
+  const orgId = fx.org.id;
+  const createRes = await h.post(`/api/v1/orgs/${orgId}/invoices`, owner.token, invoiceBody(h, fx, overrides));
+  if (createRes.status !== 201) {
+    throw new Error(`approvedInvoice: create failed (${createRes.status}): ${JSON.stringify(createRes.body)}`);
+  }
+  const created = createRes.body.invoice;
+
+  const confirmRes = await h.post(`/api/v1/orgs/${orgId}/invoices/${created.id}/confirm`, owner.token);
+  if (confirmRes.status !== 200) {
+    throw new Error(`approvedInvoice: confirm failed (${confirmRes.status}): ${JSON.stringify(confirmRes.body)}`);
+  }
+
+  return { invoice: confirmRes.body.invoice, created };
 }

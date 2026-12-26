@@ -1,10 +1,9 @@
 import { z } from "zod";
-import { walletSchema } from "../http/schema.js";
-
-export const orgRoleSchema = z.enum(["OWNER", "APPROVER", "OPS_ADMIN", "WORKER", "VENDOR", "AUDITOR"]);
+import { usernameSchema, walletSchema } from "../http/schema.js";
 
 export const createOrgBody = z.object({
   name: z.string().trim().min(1).max(120),
+  username: usernameSchema,
   countryCode: z
     .string()
     .regex(/^[A-Za-z]{2}$/, "countryCode must be a 2-letter ISO code")
@@ -15,6 +14,7 @@ export const createOrgBody = z.object({
 export const updateOrgBody = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
+    username: usernameSchema.optional(),
     countryCode: z
       .string()
       .regex(/^[A-Za-z]{2}$/, "countryCode must be a 2-letter ISO code")
@@ -25,15 +25,3 @@ export const updateOrgBody = z
     invoicePayAddress: walletSchema.nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: "At least one field must be provided" });
-
-export const addMemberBody = z.object({
-  walletAddress: walletSchema,
-  role: orgRoleSchema,
-});
-
-export const updateMemberBody = z
-  .object({
-    role: orgRoleSchema.optional(),
-    status: z.enum(["ACTIVE", "INVITED", "REVOKED"]).optional(),
-  })
-  .refine((value) => Object.keys(value).length > 0, { message: "At least one of role or status must be provided" });

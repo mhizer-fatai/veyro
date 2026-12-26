@@ -20,3 +20,12 @@ typechain-types/
 Thumbs.db
 coverage/
 lcov.info
+
+# Local design handoff — never committed/pushed
+/DESIGN.md
+/DESIGN_BRIEF.md
+/docs/design-reference/
+
+# Local AAS skill stacks (agent tooling notes) — never committed/pushed
+AAS-SKILL-STACK.md
+**/AAS-SKILL-STACK.md

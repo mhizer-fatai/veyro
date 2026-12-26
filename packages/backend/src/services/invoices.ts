@@ -1,12 +1,15 @@
 import type { Db } from "../db/types.js";
 import type { AuthContext } from "../auth/guard.js";
 import type { MembershipContext } from "./organizations.js";
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, isUniqueViolation } from "../errors.js";
+import { BadRequestError, ConflictError, NotFoundError, isUniqueViolation } from "../errors.js";
 import * as invoiceRepo from "../repositories/invoices.js";
-import type { InvoiceRecord, InvoiceStatus, VendorInvoiceRecord } from "../repositories/invoices.js";
+import type {
+  IncomingInvoiceRecord,
+  IncomingInvoiceSummary,
+  InvoiceRecord,
+  InvoiceStatus,
+} from "../repositories/invoices.js";
 import * as dirs from "../repositories/directories.js";
-import * as approvals from "../repositories/approvals.js";
-import type { ApprovalRecord } from "../repositories/approvals.js";
 import { insertAuditLog } from "../repositories/audit.js";
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MiB E2EE blob
@@ -37,18 +40,16 @@ export interface InvoiceWithAttachment extends InvoiceRecord {
   attachment: { ciphertextBase64: string; ivBase64: string; sha256: string | null } | null;
 }
 
+/**
+ * Bills (outbound supplier invoices) + Get paid (the same invoices seen by the
+ * supplier business). One owner confirms DRAFT → APPROVED ("Ready to pay").
+ */
 export function createInvoicesService(db: Db) {
-  async function assertMakerCanManage(actor: AuthContext, membership: MembershipContext, invoice: InvoiceRecord): Promise<void> {
-    if (membership.role === "OPS_ADMIN" && invoice.createdBy !== actor.userId) {
-      throw new ForbiddenError("Only the maker who created this invoice can perform this action");
-    }
-  }
-
   return {
     async createInvoice(actor: AuthContext, membership: MembershipContext, input: CreateInvoiceInput): Promise<InvoiceRecord> {
       const vendor = await dirs.getVendor(db, membership.orgId, input.vendorId);
-      if (!vendor) throw new NotFoundError("Vendor not found");
-      if (vendor.status !== "ACTIVE") throw new BadRequestError("Vendor is not active");
+      if (!vendor) throw new NotFoundError("Supplier not found");
+      if (vendor.status !== "ACTIVE") throw new BadRequestError("Supplier is not active");
 
       let ciphertext: Buffer | null = null;
       let iv: Buffer | null = null;
@@ -94,6 +95,7 @@ export function createInvoicesService(db: Db) {
             metadata: {
               invoiceNumber: invoice.invoiceNumber,
               vendorId: vendor.id,
+              supplierOrgId: vendor.supplierOrgId,
               onchainInvoiceId: invoice.onchainInvoiceId,
               hasAttachment: ciphertext !== null,
             },
@@ -122,37 +124,28 @@ export function createInvoicesService(db: Db) {
       return invoiceRepo.listInvoices(db, orgId, filters);
     },
 
-    async submitInvoice(
-      actor: AuthContext,
-      membership: MembershipContext,
-      invoiceId: string,
-    ): Promise<{ invoice: InvoiceRecord; approval: ApprovalRecord }> {
+    /** Single-owner Review & confirm: DRAFT → APPROVED ("Ready to pay"). */
+    async confirmInvoice(actor: AuthContext, membership: MembershipContext, invoiceId: string): Promise<InvoiceRecord> {
       return db.transaction(async (tx) => {
         const invoice = await invoiceRepo.getInvoice(tx, membership.orgId, invoiceId);
         if (!invoice) throw new NotFoundError("Invoice not found");
-        await assertMakerCanManage(actor, membership, invoice);
         if (invoice.status !== "DRAFT") {
-          throw new ConflictError(`Only DRAFT invoices can be submitted for approval (current status: ${invoice.status})`);
+          throw new ConflictError(`Only DRAFT bills can be confirmed (current status: ${invoice.status})`);
         }
-        const existing = await approvals.findPendingApproval(tx, "INVOICE", invoice.id);
-        if (existing) throw new ConflictError("This invoice already has a pending approval");
-
-        const updated = await invoiceRepo.updateInvoice(tx, membership.orgId, invoice.id, { status: "PENDING_APPROVAL" });
-        const approval = await approvals.createApproval(tx, {
-          orgId: membership.orgId,
-          entityType: "INVOICE",
-          entityId: invoice.id,
+        const updated = await invoiceRepo.updateInvoice(tx, membership.orgId, invoice.id, {
+          status: "APPROVED",
+          confirmedBy: actor.userId,
         });
         await insertAuditLog(tx, {
           orgId: membership.orgId,
           actorUserId: actor.userId,
           actorWallet: actor.walletAddress,
-          action: "INVOICE_SUBMITTED",
+          action: "INVOICE_CONFIRMED",
           entityType: "INVOICE",
           entityId: invoice.id,
-          metadata: { approvalId: approval.id, invoiceNumber: invoice.invoiceNumber },
+          metadata: { invoiceNumber: invoice.invoiceNumber, vendorId: invoice.vendorId },
         });
-        return { invoice: updated!, approval };
+        return updated!;
       });
     },
 
@@ -161,7 +154,7 @@ export function createInvoicesService(db: Db) {
         const invoice = await invoiceRepo.getInvoice(tx, orgId, invoiceId);
         if (!invoice) throw new NotFoundError("Invoice not found");
         if (invoice.status !== "APPROVED") {
-          throw new ConflictError(`Only APPROVED invoices can be paid (current status: ${invoice.status})`);
+          throw new ConflictError(`Only confirmed bills can be paid (current status: ${invoice.status})`);
         }
         const updated = await invoiceRepo.updateInvoice(tx, orgId, invoice.id, {
           status: "PAID",
@@ -196,7 +189,9 @@ export function createInvoicesService(db: Db) {
           const invoice = await invoiceRepo.getInvoice(tx, orgId, invoiceId);
           if (!invoice) throw new NotFoundError(`Invoice ${invoiceId} not found`);
           if (invoice.status !== "APPROVED") {
-            throw new ConflictError(`Invoice ${invoice.invoiceNumber} is ${invoice.status}; all invoices in a batch must be APPROVED`);
+            throw new ConflictError(
+              `Invoice ${invoice.invoiceNumber} is ${invoice.status}; all bills in a batch must be confirmed first`,
+            );
           }
           invoices.push(invoice);
         }
@@ -232,8 +227,7 @@ export function createInvoicesService(db: Db) {
       return db.transaction(async (tx) => {
         const invoice = await invoiceRepo.getInvoice(tx, membership.orgId, invoiceId);
         if (!invoice) throw new NotFoundError("Invoice not found");
-        await assertMakerCanManage(actor, membership, invoice);
-        const cancellable: InvoiceStatus[] = ["DRAFT", "PENDING_APPROVAL", "APPROVED"];
+        const cancellable: InvoiceStatus[] = ["DRAFT", "APPROVED"];
         if (!cancellable.includes(invoice.status)) {
           throw new ConflictError(`Invoice cannot be cancelled from status ${invoice.status}`);
         }
@@ -241,7 +235,6 @@ export function createInvoicesService(db: Db) {
           status: "CANCELLED",
           txHashCancelled: input.txHash ?? null,
         });
-        await approvals.closePendingApprovalsForEntity(tx, "INVOICE", invoice.id, "Invoice cancelled");
         await insertAuditLog(tx, {
           orgId: membership.orgId,
           actorUserId: actor.userId,
@@ -255,8 +248,18 @@ export function createInvoicesService(db: Db) {
       });
     },
 
-    async listInvoicesForVendorWallet(walletAddress: string): Promise<VendorInvoiceRecord[]> {
-      return invoiceRepo.listInvoicesByVendorWallet(db, walletAddress);
+    // -------------------------------- Get paid --------------------------------
+    async listIncomingInvoices(
+      orgId: string,
+      filters: { status?: InvoiceStatus; limit: number; offset: number },
+    ): Promise<{ items: IncomingInvoiceRecord[]; total: number; summary: IncomingInvoiceSummary }> {
+      return invoiceRepo.listIncomingInvoices(db, orgId, filters);
+    },
+
+    async getIncomingInvoice(orgId: string, invoiceId: string): Promise<IncomingInvoiceRecord> {
+      const invoice = await invoiceRepo.getIncomingInvoice(db, orgId, invoiceId);
+      if (!invoice) throw new NotFoundError("Incoming bill not found");
+      return invoice;
     },
 
     async getInvoiceRecord(orgId: string, invoiceId: string): Promise<InvoiceRecord | null> {

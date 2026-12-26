@@ -42,6 +42,19 @@ export async function updateEmployee(
   return { employee: await service.updateEmployee(auth, orgId, employeeId, body) };
 }
 
+export async function releaseEmployeeClaim(
+  service: DirectoriesService,
+  auth: AuthContext,
+  orgId: string,
+  employeeId: string,
+) {
+  return { employee: await service.releaseEmployeeClaim(auth, orgId, employeeId) };
+}
+
+export async function listMyEmployeeProfiles(service: DirectoriesService, auth: AuthContext) {
+  return { items: await service.listEmployeeProfilesForUser(auth.userId) };
+}
+
 export async function listVendors(service: DirectoriesService, orgId: string, query: DirectoryListQuery) {
   const { items, total } = await service.listVendors(orgId, query);
   return { items, total, limit: query.limit, offset: query.offset };

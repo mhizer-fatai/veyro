@@ -25,13 +25,13 @@ export async function getInvoice(service: InvoicesService, orgId: string, invoic
   return { invoice: await service.getInvoice(orgId, invoiceId, true) };
 }
 
-export async function submitInvoice(
+export async function confirmInvoice(
   service: InvoicesService,
   auth: AuthContext,
   membership: MembershipContext,
   invoiceId: string,
 ) {
-  return service.submitInvoice(auth, membership, invoiceId);
+  return { invoice: await service.confirmInvoice(auth, membership, invoiceId) };
 }
 
 export async function payInvoice(
@@ -63,6 +63,17 @@ export async function cancelInvoice(
   return { invoice: await service.recordCancel(auth, membership, invoiceId, body) };
 }
 
-export async function listMyInvoices(service: InvoicesService, auth: AuthContext) {
-  return { items: await service.listInvoicesForVendorWallet(auth.walletAddress) };
+// ---------------------------------- Get paid ----------------------------------
+
+export async function listIncomingInvoices(
+  service: InvoicesService,
+  orgId: string,
+  query: { status?: InvoiceStatus; limit: number; offset: number },
+) {
+  const { items, total, summary } = await service.listIncomingInvoices(orgId, query);
+  return { items, total, summary, limit: query.limit, offset: query.offset };
+}
+
+export async function getIncomingInvoice(service: InvoicesService, orgId: string, invoiceId: string) {
+  return { invoice: await service.getIncomingInvoice(orgId, invoiceId) };
 }

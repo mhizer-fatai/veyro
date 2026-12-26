@@ -26,13 +26,8 @@ export async function getPayrollRun(service: PayrollService, orgId: string, runI
   return service.getRun(orgId, runId);
 }
 
-export async function submitPayrollRun(
-  service: PayrollService,
-  auth: AuthContext,
-  membership: MembershipContext,
-  runId: string,
-) {
-  return service.submitRun(auth, membership, runId);
+export async function confirmPayrollRun(service: PayrollService, auth: AuthContext, orgId: string, runId: string) {
+  return { run: await service.confirmRun(auth, orgId, runId) };
 }
 
 export async function recordBudgetCheck(
@@ -73,11 +68,11 @@ export async function recordExecutePayroll(
 export async function cancelPayrollRun(
   service: PayrollService,
   auth: AuthContext,
-  membership: MembershipContext,
+  orgId: string,
   runId: string,
   body: { txHash?: string },
 ) {
-  return { run: await service.recordCancel(auth, membership, runId, body) };
+  return { run: await service.recordCancel(auth, orgId, runId, body) };
 }
 
 export async function listMyPayslips(service: PayrollService, auth: AuthContext) {

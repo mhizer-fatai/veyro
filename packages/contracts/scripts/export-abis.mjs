@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Exports compiled Foundry ABIs from `out/` into `abis/` for the backend and SDK packages.
+ * Exports compiled Foundry ABIs from `out/` into `abis/` for the backend and UI.
  *
  * Usage: npm run export-abis  (from packages/contracts)
  */

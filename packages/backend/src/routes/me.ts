@@ -2,13 +2,12 @@ import type { FastifyInstance } from "fastify";
 import { requireAuth } from "../auth/guard.js";
 import { bearerSecurity, routeSchema } from "../http/schema.js";
 import * as payrollController from "../controllers/payroll.js";
-import * as invoiceController from "../controllers/invoices.js";
-import * as complianceController from "../controllers/compliance.js";
+import * as directoriesController from "../controllers/directories.js";
 import type { RouteContext } from "./context.js";
 
 const TAGS = ["me"];
 
-/** Wallet-scoped views: any authenticated SIWE user can see what belongs to their own address. */
+/** Wallet-scoped views: any authenticated SIWE user sees only what belongs to their own wallet. */
 export async function meRoutes(app: FastifyInstance, opts: { ctx: RouteContext }): Promise<void> {
   const { services } = opts.ctx;
 
@@ -18,7 +17,7 @@ export async function meRoutes(app: FastifyInstance, opts: { ctx: RouteContext }
       preHandler: [requireAuth],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Payslips addressed to the authenticated wallet (handles only)",
+        summary: "Executed payslips addressed to the authenticated wallet (handles only)",
         security: bearerSecurity,
       }),
     },
@@ -26,28 +25,15 @@ export async function meRoutes(app: FastifyInstance, opts: { ctx: RouteContext }
   );
 
   app.get(
-    "/invoices",
+    "/employee",
     {
       preHandler: [requireAuth],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Invoices where the authenticated wallet is the vendor",
+        summary: "Employee records (employments) linked to the authenticated wallet",
         security: bearerSecurity,
       }),
     },
-    async (request) => invoiceController.listMyInvoices(services.invoices, request.auth!),
-  );
-
-  app.get(
-    "/disclosures",
-    {
-      preHandler: [requireAuth],
-      schema: routeSchema({
-        tags: TAGS,
-        summary: "Disclosure grants made by (granted) and shared with (shared, active) the authenticated wallet",
-        security: bearerSecurity,
-      }),
-    },
-    async (request) => complianceController.listMyDisclosures(services.compliance, request.auth!),
+    async (request) => directoriesController.listMyEmployeeProfiles(services.directories, request.auth!),
   );
 }

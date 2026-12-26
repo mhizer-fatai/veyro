@@ -44,6 +44,51 @@ export class ConflictError extends AppError {
   }
 }
 
+/** A global username is already used by a business or employee. */
+export class UsernameTakenError extends AppError {
+  constructor(username: string) {
+    super(409, "username_taken", `Username @${username} is already taken`, { username });
+  }
+}
+
+/** No pending claim exists for this employee username. */
+export class ClaimNotFoundError extends AppError {
+  constructor(username: string) {
+    super(404, "claim_not_found", `No invitation found for @${username}`, { username });
+  }
+}
+
+/** The username belongs to a different account type (e.g. a business). */
+export class ClaimWrongTypeError extends AppError {
+  constructor(
+    username: string,
+    public readonly accountType: "BUSINESS" | "EMPLOYEE",
+  ) {
+    super(
+      409,
+      "claim_wrong_type",
+      accountType === "BUSINESS"
+        ? `@${username} belongs to a Business account. Sign in as a Business instead.`
+        : `@${username} belongs to an Employee account. Sign in as an Employee instead.`,
+      { username, accountType },
+    );
+  }
+}
+
+/** Another wallet already claimed this username. */
+export class ClaimAlreadyClaimedError extends AppError {
+  constructor(username: string) {
+    super(409, "claim_already_claimed", `@${username} has already been claimed by another wallet`, { username });
+  }
+}
+
+/** No business exists for a supplier lookup username. */
+export class BusinessNotFoundError extends AppError {
+  constructor(username: string) {
+    super(404, "business_not_found", `No business on Veyro uses @${username}`, { username });
+  }
+}
+
 export class TooManyRequestsError extends AppError {
   constructor(message = "Too many requests", details?: unknown) {
     super(429, "rate_limited", message, details);

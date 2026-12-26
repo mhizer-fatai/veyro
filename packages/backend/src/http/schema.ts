@@ -15,6 +15,20 @@ export const walletSchema = z
 /** Ciphertext handle / tx hash / bytes32: lowercase 0x + 64 hex chars (matches DB CHECK). */
 export const bytes32Schema = z.string().regex(/^0x[0-9a-f]{64}$/, "must be a lowercase 0x-prefixed 32-byte hex value");
 
+/**
+ * Global @username: lowercase, 3–30 chars, letters/numbers/dots/underscores/hyphens,
+ * starting and ending with a letter or number. A leading "@" is accepted and stripped.
+ */
+export const usernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .transform((value) => value.replace(/^@/, ""))
+  .refine(
+    (value) => /^[a-z0-9][a-z0-9._-]{1,28}[a-z0-9]$/.test(value),
+    "must be 3–30 lowercase letters, numbers, dots, underscores or hyphens, starting and ending with a letter or number",
+  );
+
 export const uuidSchema = z.string().uuid("must be a UUID");
 
 export const isoDateTimeSchema = z
@@ -22,8 +36,6 @@ export const isoDateTimeSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/, "must be an ISO-8601 timestamp");
 
 export const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD");
-
-export const orgRoleSchema = z.enum(["OWNER", "APPROVER", "OPS_ADMIN", "WORKER", "VENDOR", "AUDITOR"]);
 
 export const paginationSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
