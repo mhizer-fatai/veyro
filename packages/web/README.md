@@ -1,121 +1,96 @@
 # @veyro/web
 
-Interim Veyro web app — **confidential payroll, accounts payable and vendor payments for African businesses** on BNB Smart Chain Testnet (97), built on the live `@veyro/backend` API.
-
-This is the testable baseline UI wired end-to-end to the real backend. The final UI design is teammate-owned; the in-browser Zama FHE SDK encrypted-draft builder and wallet decryption land on top of this app.
-
-## Stack
-
-- **React 19 + TypeScript 5.7 + Vite 7 + viem 2** — no UI framework, no component library
-- **Veyro Ledger design system** (`src/styles.css`) — warm ivory `#F6F3EC`, ink navy `#0E1B2A`, emerald `#0B6B53`, soft mint `#DCEFE7`, amber `#C98A2B`, brick `#B4463A`; Sora headings, Manrope body, JetBrains Mono for handles/addresses; 10–18px radii
-- Reference designs were produced in Stitch: project `17004816404835263046` (*Veyro — Confidential Payroll & B2B Payments*), design system `assets/16074654504007833482` (*Veyro Ledger*)
-- Hash-based routing (no router dependency), dependency-free data fetching hooks, accessible dialog/toast primitives
-
-## Quick start
-
-From the repo root:
+The Veyro web app. React 19, Vite, Tailwind, wagmi, Zama React SDK, BNB Smart Chain testnet.
 
 ```bash
 npm install
-npm run web:dev          # http://localhost:5173
+npm --workspace @veyro/web run dev     # http://localhost:5173
+npm --workspace @veyro/web run test
+npm --workspace @veyro/web run build
 ```
 
-Requires the backend on `http://127.0.0.1:4000` (`npm run backend:dev` from the repo root). Vite proxies `/api` to the backend so the browser stays same-origin at `http://localhost:5173`, which matches the backend's default `SIWE_DOMAIN=localhost:5173` and `SIWE_URI=http://localhost:5173`.
+## What works
 
-Scripts:
-
-| Command | What it does |
+| Page | What it does |
 |---|---|
-| `npm run web:dev` | Vite dev server on `:5173` with `/api` proxy |
-| `npm run web:typecheck` | `tsc --noEmit` |
-| `npm run web:build` | `tsc --noEmit && vite build` → `dist/` |
-| `npm run web:preview` | Preview the production build on `:5173` with the same proxy |
+| `/` | The public page. It loads no wallet or encryption code. "Get started" fetches that first, then moves |
+| `/app/start` | The way in: Business or Employee, then the wallet and one signature, then a new business or a username to claim. `?as=employee&claim=ada` opens the claim with the username filled in |
+| `/app` | For a business that pays: four figures (available, open to pay, after payment, tax withheld), each split by account, what was paid by month, the active payroll, pending claims, the business username, and one table of payrolls and bills with the owner's next action. The table is always last, so nothing uneven hangs below it. For any other business: Get paid. For an employee: their payslips |
+| `/app/payroll` | Every payroll, newest first, by state |
+| `/app/new` | Sets the first budget cap, then creates a payroll with pay encrypted in the browser. Only employees who claimed their username can be paid |
+| `/app/run/:id` | Public view, and a private view for the owner and each paid person. The owner confirms, checks the budget, pays or cancels here. Links each step to its transaction. Open to anyone, without an account |
+| `/app/bills` | The owner ticks confirmed bills and pays up to 10 in one transaction |
+| `/app/bills/new` | Creates a bill from a supplier, with its total encrypted in the browser |
+| `/app/bills/:id` | Public and private view. The owner confirms, pays or cancels here, and the supplier reads the amounts. Open to anyone, without an account |
+| `/app/get-paid` | The bills other businesses pay to this one, and the username they need for it |
+| `/app/employees` | Adds people by username and name, never by wallet. Copies the invite, and releases a claim |
+| `/app/suppliers` | Adds other businesses by their username |
+| `/app/funds` | The owner gets test USDC, converts it to cUSDC (public) and sends it to payroll or to bills (encrypted). The two contracts keep separate money |
+| `/app/settings` | Business profile and username, wallet, network, test BNB, contracts and sign out |
 
-These are also available inside `packages/web` directly (`npm run dev`, `npm run build`, `npm run typecheck`, `npm run preview`).
+The host must answer every path with `index.html`.
 
-## Wallet sign-in (SIWE only)
+## The server
 
-- **Browser wallet** — discovered via EIP-6963, falling back to `window.ethereum`. Switches to / adds BNB Smart Chain Testnet (chain 97), then signs the backend's EIP-4361 message (`personal_sign`). No wagmi, no passkeys, no smart-account/paymaster flow.
-- **Local test wallet** — a browser-generated EOA stored in `localStorage` (`veyro.localWallet.v1`). It signs a real EIP-191/SIWE message, so the backend issues a real JWT — nothing is faked. Use it for demos when no extension is installed, or to play multiple roles in separate browser profiles. *Advanced → generate new test wallet* creates a fresh identity in this browser.
-- Sessions are stored in `localStorage` (`veyro.session.v1`) and validated with `GET /auth/me` on load. A global 401 handler signs the user out with a notice.
+The app needs `packages/backend`. Set `VITE_API_URL` to its address, or leave it empty when it answers on the same host.
 
-## Routes & roles
+- `src/lib/api.ts` sends the calls. `src/lib/account.tsx` holds sign-in, both kinds of account, people, suppliers and records. Never send it an amount.
+- Sign-in is one free signature. The token stays in this tab (`sessionStorage`) and only works for the wallet that signed.
+- One wallet can own a business and be an employee of another. `useAccount` says which one is on screen, and the foot of the navigation switches.
+- **There is one payroll contract and one bill contract, and each has one owner.** Only that wallet can create, check and pay, so only it sees Payroll, Bills and Funds (`useCanPay`). Every other business can set up its people and suppliers, and get paid.
+- After a payroll or a bill is created, the app reads its encrypted references back from the contract and records them. If that fails, its page offers it again.
+- The owner confirms every payroll before the budget check and every bill before the payment. **The contracts do not know about this step**, so an owner who calls them directly can skip it.
+- The chain is ahead of the records after every step. The app compares the two and sends what is missing (`missingPosts` in `src/lib/records.ts`, `missingInvoicePosts` in `src/lib/invoices.ts`), so a closed tab does no harm.
 
-| Role | Home | Routes |
+- Addresses come from `packages/contracts/deployments/97.json`, ABIs from `packages/contracts/abis`.
+- One signature unlocks amounts. The app clears the keys after 15 minutes, on wallet change, and when the tab closes. They are kept in memory only.
+- The contract lets nobody read its balance. `useFunds` adds up the owner's deposits and takes off paid runs. The owner cannot pay a run until this shows enough, because the token sends zero without an error when payroll is short.
+- `src/lib/dashboard.ts` and `invoiceTasks` in `src/lib/invoices.ts` decide what waits for the owner. Keep them in step with the next step on the page itself (`Next` in `src/pages/Run.tsx` and `src/pages/Bill.tsx`).
+- In the code and on the contract a bill is an invoice. On screen it is always a bill.
+- The bill contract reports no deposits. The app reads them from the token's transfers to it. That contract checks no budget and knows no confirmation.
+- A bill's id and reference on the chain are random. Its number and due date stay on the server, because a plain number could be guessed from its hash. The supplier's wallet and the tax rate are public.
+- There is no withdraw function. Money sent to payroll only leaves as pay, and money sent to bills only as payments to suppliers.
+- The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
+
+The app's navigation is one white panel, `src/ui/SideNav.tsx`, in groups: money and business. From 80rem it stands beside the page, and a white bar on top names the business, the page and the kind of account. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. App pages are pale, and everything that holds something is a white sheet with one thin edge. The public page is white. Each screen has at most one photo card for its main figure: a pane of frosted glass (`.glass`) over the sand, with dark text. On the dashboard the four figures stand on four such panes. Nothing else is glass. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. The start stands on the dunes, with its cards in the same glass. A list is a `Group`: its name on top, its rows below. Forms sit in a `Box`. Main buttons are orange, and an orange line marks the open page in the navigation. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and lead figures, Inter everything you read. A question before something final is `useAsk()` from `src/ui/Ask.tsx`. What unfolds uses `src/ui/Unfold.tsx`: one quick step, uncovered by an edge with the slant of the mark.
+
+Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bars by month orange is people, blue is suppliers and gold is tax. While amounts are locked those bars have no parts and the same length. "After payment" turns red when an account is short.
+
+## On a phone
+
+- The top bar, the menu and the pay button leave room for the phone's own parts through `env(safe-area-inset-*)`: the time, signal and battery on top, the home bar below, the camera at the side when the phone lies flat. On an iPhone 16 that is 59 px on top and 34 px below.
+- The top bar stays in reach while the page scrolls under it. A line shows under it once the page has moved.
+- The photo card opens the page, right under the title or the view switch. Unlock, notes and checks go below it. The whole card then fits above the pay button in Safari on an iPhone 16, about 393 by 659 px.
+- Tablets get the same single column with a larger card. From 64rem most pages have two columns, and the payables table on `/app` gets its columns.
+
+## Motion
+
+| Move | When it plays | Where it lives |
 |---|---|---|
-| `OWNER`, `APPROVER`, `OPS_ADMIN` | `#/dashboard` | `/payroll`, `/payroll/:runId`, `/invoices`, `/invoices/:invoiceId`, `/employees`, `/vendors`, `/approvals`, `/team`, `/compliance`, `/audit`, `/gas`, `/settings` |
-| `WORKER` | `#/me` | `/me` (payslips), `/me/disclosures` |
-| `VENDOR` | `#/my-invoices` | `/my-invoices`, `/me/disclosures` |
-| `AUDITOR` | `#/auditor` | `/auditor` (read-only console) |
-| signed in, no org | `#/onboarding` | Onboarding: create workspace → add team → attach contracts + gas |
+| Crash zoom | The camera pulls back from the sand the first time a card shows. When a payment goes through, the camera rushes in, "Payment sent" stands on the photo, and the camera comes back | `Hero` in `src/ui/index.tsx`, `src/index.css` |
+| Whip pan | Between pages, up and down in the order of the navigation. An open menu slides away while the page swings | `src/ui/motion.ts` |
+| Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. A bill's row turns into its page the same way | `src/ui/motion.ts` |
+| Opening | On the public page the words land one by one, then the logo's strokes cover "amount". "Get started" rushes the camera into the dunes, and the app opens out of them | `src/pages/Landing.tsx`, `src/index.css` |
+| Shape morph | Locked strokes turn into figures on unlock, and back on lock | `src/ui/morph.ts` |
 
-Deep links that a role cannot access redirect to that role's home. The sidebar, topbar and workspace switcher always reflect the caller's actual role on the current organization. Orgs are switched with the sidebar workspace switcher.
+- Timing and keyframes sit in `src/index.css`. Move between pages with `useGo()`. Parts that two pages share carry the same `data-part`.
+- A tap ends a running move, and a tap on the navigation still works. The last tap always wins. A keyboard and the browser's back button change the page at once.
+- People who ask for less motion get short fades. Browsers without view transitions change the page at once.
+- "Payment sent" plays only after the chain confirms the payment.
+- After a font update, run `python3 scripts/glyphs.py`, so the strokes still turn into the right figures.
 
-## What is wired (real API calls)
+## Pictures
 
-- **Onboarding** — create organization (`POST /orgs`), add approver / ops admin (`POST /members`), employee (`POST /employees`), vendor (`POST /vendors`), auditor (`POST /auditors`), attach shared contracts (`PATCH /orgs/:id`), request testnet gas (`POST /relayer/gas`), refresh workspaces (`GET /orgs`).
-- **Command Center** — real payroll/invoice/employee/vendor/auditor/pending counts, active-run stepper, launch checklist derived from live data, pending approvals, approved auditors.
-- **Payroll runs** — list with status tabs; detail with encrypted totals, payslips, on-chain trail, auditor access grants and disclosures. Actions: submit for approval, cancel, record budget-check request, record the 1-bit certification (pass/fail), record execution, grant an approved auditor access to the run, share one executed payslip (employee wallet only), revoke a disclosure (grantor only).
-- **Invoices** — list with status tabs, vendor filter and batch-pay selection; detail with encrypted amounts, WHT, attachment metadata (ciphertext size + SHA-256, never contents), auditor grants and disclosures. Actions: submit, cancel, record payment, batch pay approved invoices, grant auditor access, share a paid invoice (vendor wallet), revoke a disclosure.
-- **Directories** — employees (tax template + rate, status) and vendors (WHT, terms, status), create/edit with validation.
-- **Approvals** — pending/approved/rejected/all inbox, approve or reject with a note; own requests have no decision buttons (maker-checker); gentle 15s auto-refresh while visible.
-- **Team & roles** — admin seats with role change, revoke and reactivate; automatic portal memberships (WORKER/VENDOR) are summarized with links to the directories; role guide for all six roles.
-- **Compliance & access** — approve/revoke auditors, record-level grant registry, all selective disclosures with grantor-only revoke.
-- **Audit log** — searchable/expandable metadata-only feed (no amount fields).
-- **Gas Station** — relayer status, balance, drip amount, cooldown, daily budget, last drip, request drip; handles `relayer_underfunded` and rate limits with clear guidance.
-- **Settings** — organization profile (owner-only edits), contract addresses (with "Use shared testnet deployment"), verified token/registry addresses, wallet session details.
-- **Portals** — worker payslips + disclosures; vendor invoices + disclosures; auditor granted runs/invoices + shared disclosures.
+One landscape runs through the public page, the empty screens and the photo cards. It is a photo by Carol M. Highsmith, graded to Veyro's orange. In the dunes the blue sky became a fade to white.
 
-## Deliberately deferred
-
-- **Encrypted draft creation.** Creating a `DRAFT` payroll run or invoice requires encrypting amounts with the Zama FHE SDK in the browser before calling the contracts. In this interim build the **New payroll run** / **New invoice** CTAs open an explainer modal instead; the final UI adds the draft builder. Lifecycle actions that record a contract transaction accept the transaction hash and optional handles exactly as the backend API expects.
-- **Local decryption.** Amounts are shown only as encrypted-handle lock pills. Decrypting handles with the user's wallet (FHE SDK + EIP-712) arrives with the final UI; the app never requests or displays plaintext amounts.
-
-## Environment variables
-
-Copy `.env.example` to `.env` only if you need to override defaults:
-
-| Variable | Default | Notes |
+| Files in `public/photo` | Photo | Rights field of its record |
 |---|---|---|
-| `VITE_API_BASE_URL` | `/api/v1` | Proxied by Vite to `http://127.0.0.1:4000`; set an absolute URL when hosting separately (backend `CORS_ORIGIN` must allow it) |
-| `VITE_CHAIN_ID` | `97` | BNB Smart Chain Testnet |
-| `VITE_BSC_RPC_URL` | official testnet RPC | Used when adding/switching the chain in a wallet |
-| `VITE_EXPLORER_URL` | `https://testnet.bscscan.com` | Tx and address links |
-| `VITE_PAYROLL_VAULT_ADDRESS` | shared deployment | Prefills "Use shared testnet deployment" |
-| `VITE_INVOICE_PAY_ADDRESS` | shared deployment | Same |
-| `VITE_COMPLIANCE_ACL_ADDRESS` | shared deployment | Shown/connected to the shared deployment |
+| `dunes`, `dunes-tall`, `sand` | [Imperial Sand Dunes, Southeastern California](https://www.loc.gov/item/2013630449/), Library of Congress | No known restrictions on publication |
 
-All Vite env values are public (no secrets).
+`public/shots` holds screenshots of this app with test data, for the public page. Take them again when these screens change: `run` at 1280 px wide, the others at 393 px.
 
-## Source map
+## Not built yet
 
-```
-packages/web/
-├─ index.html
-├─ vite.config.ts          :5173 dev/preview + /api proxy
-├─ src/
-│  ├─ main.tsx             entry
-│  ├─ App.tsx              session gate, hash routes, role guards, error boundary
-│  ├─ styles.css           "Veyro Ledger" tokens + all component & responsive styles
-│  ├─ lib/
-│  │  ├─ api.ts            typed fetch client for every used endpoint + error envelope
-│  │  ├─ types.ts          API record types
-│  │  ├─ config.ts         chain/contract/token constants, countries, tax templates
-│  │  ├─ wallet.ts         injected (EIP-6963/EIP-1193) + local test wallet, SIWE
-│  │  ├─ hooks.ts          hash router, useLoad, document title helpers
-│  │  └─ format.ts         address/handle/date/tax/wei + disclosure-state formatting
-│  ├─ state/SessionContext.tsx   token, user, orgs, current org, sign-in/out
-│  ├─ components/          Icon, ui primitives, Modal/Toast, WalletModal, AppShell,
-│  │                       dialogs (lifecycle, auditor grant, disclosure, draft explainer),
-│  │                       MyDisclosures
-│  └─ pages/               Landing, Onboarding, Dashboard, PayrollList, PayrollDetail,
-│                          InvoicesList, InvoiceDetail, Employees, Vendors, Approvals,
-│                          Team, Compliance, AuditLog, GasStation, Settings,
-│                          WorkerPortal, VendorPortal, AuditorConsole
-```
+Contracts for each business, sharing a payslip, attaching the bill itself, exporting records.
 
-## Verification performed
-
-- `npm run web:typecheck` and `npm run web:build` pass.
-- Headless Microsoft Edge (Playwright) end-to-end run against the live backend and Neon DB: **64/64 checks** across 7 personas (owner, approver, ops admin, employee, vendor, auditor, stranger) covering onboarding, directories, contract attach, gas request, payroll lifecycle (submit → approve → budget check → certify → execute), invoice lifecycle (submit → approve → pay → batch pay), auditor grants, selective disclosures, revocations, role route guards, maker-checker blocks, audit-log coverage, and zero amount fields in audit metadata — no uncaught page errors. The only console entry was the expected `503 relayer_underfunded` once demo drips drained the relayer; the UI surfaces it inline with faucet guidance.
-- Desktop (1440px) and mobile (390px) layouts checked; no horizontal overflow on landing or onboarding.
+The run list reads events straight from the RPC, 9,999 blocks at a time. It gets slower as the chain grows.

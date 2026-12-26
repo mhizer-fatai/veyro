@@ -1,577 +1,238 @@
-import { useState, type ReactNode } from "react";
-import { api } from "../lib/api";
-import { APP_CONFIG } from "../lib/config";
-import { formatDate, periodLabel, roleLabel, timeAgo } from "../lib/format";
-import { navigate, useLoad } from "../lib/hooks";
-import { useSession } from "../state/SessionContext";
-import type { Approval, Auditor, Employee, Invoice, Member, Paged, PayrollRun, PayrollRunStatus, Vendor } from "../lib/types";
-import { Icon, type IconName } from "../components/Icon";
-import { EncryptedDraftModal } from "../components/dialogs";
-import {
-  Button,
-  EmptyState,
-  EncryptedValue,
-  ErrorBlock,
-  LoadingBlock,
-  PageHeader,
-  ProgressRing,
-  RolePill,
-  SectionHeader,
-  StatusPill,
-  TxLink,
-  type Tone,
-} from "../components/ui";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { useState, type CSSProperties } from "react";
+import { Link } from "react-router";
+import type { Address } from "viem";
+import { useConnection } from "wagmi";
+import { INVOICES } from "../lib/chain";
+import { useAccount, useGetPaid, usePeople, useRecords, useSuppliers } from "../lib/account";
+import { byMonth, type Month, type Payment, type Task } from "../lib/dashboard";
+import { INVOICE } from "../lib/invoices";
+import { RUN, runSteps } from "../lib/payroll";
+import { addOrUndefined, useAmounts, useBudgetCapSet, useCanPay, useFunds, useInvoices, useRuns, useRunStates, useTotals, type RunListItem } from "../lib/runs";
+import { reviewOf } from "../lib/records";
+import { useSession } from "../lib/session";
+import { explain } from "../lib/tx";
+import { inviteMessage } from "../lib/username";
+import { Amount, buttonLook, Group, Page, Problem, Step, Title } from "../ui";
+import { linkLook, LockHead } from "../ui/Access";
+import { Copy, copyLink } from "../ui/Copy";
+import { useGo } from "../ui/motion";
+import { Unfold } from "../ui/Unfold";
+import { GetPaid } from "./GetPaid";
+import { Payables } from "./Payables";
+import { Payslips } from "./Payslips";
+import { fullDate, NewPayrollLink, ReadError } from "./Runs";
 
-interface OverviewData {
-  runs: Paged<PayrollRun>;
-  invoices: Paged<Invoice>;
-  employees: Paged<Employee>;
-  vendors: Paged<Vendor>;
-  auditors: Auditor[];
-  pending: Paged<Approval>;
-  members: Member[];
+/** The first screen: payslips for an employee, the whole business for whoever pays from it, and what comes in for every other business. */
+export function Home() {
+  const { address } = useConnection();
+  const { side } = useAccount();
+  const pays = useCanPay(address);
+  const runs = useRuns();
+  const head = <Title>Dashboard</Title>;
+  if (side === "employee") return <Payslips />;
+  if (pays.error) return <Page head={head}><ReadError error={pays.error} retry={pays.refetch} /></Page>;
+  if (pays.isLoading) return <Page head={head}><p className="text-muted" role="status">Reading BNB testnet</p></Page>;
+  if (!address || !(pays.payroll || pays.bills)) return <GetPaid />;
+  if (runs.isError) return <Page head={head}><ReadError error={runs.error} retry={runs.refetch} /></Page>;
+  if (runs.isPending) return <Page head={head}><p className="text-muted" role="status">Reading payroll from BNB testnet</p></Page>;
+  return <OwnerView address={address} runs={pays.payroll ? runs.data ?? [] : []} pays={pays} />;
 }
 
-const RUN_STEPS: Array<{ label: string; statuses: PayrollRunStatus[] }> = [
-  { label: "Draft", statuses: ["DRAFT"] },
-  { label: "Approval", statuses: ["AWAITING_APPROVAL"] },
-  { label: "Budget check", statuses: ["PENDING_BUDGET_CHECK", "CERTIFIED"] },
-  { label: "Certified", statuses: ["CERTIFIED"] },
-  { label: "Executed", statuses: ["EXECUTED"] },
-];
-
-function runStepIndex(status: PayrollRunStatus): number {
-  switch (status) {
-    case "DRAFT":
-      return 0;
-    case "AWAITING_APPROVAL":
-      return 1;
-    case "PENDING_BUDGET_CHECK":
-      return 2;
-    case "CERTIFIED":
-      return 3;
-    case "EXECUTED":
-      return 5;
-    default:
-      return -1;
-  }
+function NewBillLink() {
+  const { link } = useGo();
+  return <Link to="/app/bills/new" onClick={link("/app/bills/new", "next")} className={`${buttonLook("quiet")} max-sm:hidden`}><Plus aria-hidden="true" />New bill</Link>;
 }
 
-function runIsActive(run: PayrollRun): boolean {
-  return run.status === "DRAFT" || run.status === "AWAITING_APPROVAL" || run.status === "PENDING_BUDGET_CHECK" || run.status === "CERTIFIED";
-}
+function OwnerView({ address, runs, pays }: { address: Address; runs: RunListItem[]; pays: { payroll: boolean; bills: boolean } }) {
+  const session = useSession();
+  const every = useInvoices();
+  const invoices = pays.bills ? every.invoices : [];
+  const paid = invoices.filter((invoice) => invoice.status === INVOICE.PAID);
+  const bills = useAmounts([...invoices.map((invoice) => invoice.net), ...paid.map((invoice) => invoice.wht)], INVOICES, address, session.unlocked);
+  const bank = useFunds(address, session.unlocked, "bills");
+  const states = useRunStates(runs.map((run) => run.id));
+  const funds = useFunds(address, session.unlocked);
+  const totals = useTotals(address, session.unlocked, states ?? []);
+  const nets = new Map((states ?? []).map((state) => [state.id as string, totals.read(state.totalNet)]));
+  const hidden = funds.hiddenDeposits + bank.hiddenDeposits;
+  const failed = [funds, totals, bank, bills].find((one) => one.error);
 
-function StatCard({
-  label,
-  value,
-  caption,
-  icon,
-  tone = "default",
-}: {
-  label: string;
-  value: string | number;
-  caption: string;
-  icon: IconName;
-  tone?: "default" | "amber" | "emerald" | "navy";
-}) {
+  // A payroll over the cap can only be cancelled, so it is not money to pay.
+  const openRuns = (states ?? []).filter((state) => (state.status === RUN.CREATED || state.status === RUN.CERTIFIED) && !(state.budgetCertified && !state.budgetPassed));
+  const openBills = invoices.filter((invoice) => invoice.status === INVOICE.CREATED);
+  const owedRuns = session.unlocked && (states || runs.length === 0) ? openRuns.reduce<bigint | undefined>((sum, state) => addOrUndefined(sum, nets.get(state.id)), 0n) : undefined;
+  const payments: Payment[] = [
+    ...(states ?? []).filter((state) => state.status === RUN.EXECUTED).map((state) => ({ at: Number(state.executedAt || state.createdAt) * 1000, to: "people" as const, net: totals.read(state.totalNet), tax: totals.read(state.totalTax) })),
+    ...paid.map((invoice) => ({ at: Number(invoice.paidAt) * 1000, to: "suppliers" as const, net: bills.read(invoice.net), tax: bills.read(invoice.wht) })),
+  ];
+
+  const taxOf = (to: Payment["to"]) => session.unlocked ? payments.filter((one) => one.to === to).reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, one.tax), 0n) : undefined;
+
   return (
-    <article className={`stat-card stat-card--${tone}`}>
-      <div className="stat-card__top">
-        <span className="stat-card__label">{label}</span>
-        <span className="stat-card__icon" aria-hidden="true">
-          <Icon name={icon} size={17} />
-        </span>
+    <Page head={<LockHead title="Dashboard" action={<div className="flex gap-2">{pays.bills && <NewBillLink />}{pays.payroll && <NewPayrollLink />}</div>} />}>
+      {failed && <div className="mb-5"><ReadError error={failed.error} retry={failed.refetch} /></div>}
+      <div className="dash">
+        <SetUp pays={pays} funded={funds.count > 0} />
+        <Figures accounts={[
+          ...(pays.payroll ? [{ name: "Payroll", to: "/app/funds", left: funds.left, owed: owedRuns, tax: taxOf("people") }] : []),
+          ...(pays.bills ? [{ name: "Bills", to: "/app/funds?for=bills", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), tax: taxOf("suppliers") }] : []),
+        ]} />
+        <Months payments={payments} />
+        <ActivePayroll runs={runs} query="?view=private" net={(id) => nets.get(id)} />
+        <Waiting />
+        <Incoming />
+        <Payables runs={runs} invoices={invoices} query="?view=private" net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
       </div>
-      <div className="stat-card__value">{value}</div>
-      <div className="stat-card__caption">{caption}</div>
-    </article>
+      {hidden > 0 && <p className="mt-4 text-sm text-muted">{hidden} {hidden === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
+    </Page>
   );
 }
 
-export function Dashboard() {
-  const { currentOrg, user } = useSession();
-  const orgId = currentOrg!.id;
-  const org = currentOrg!;
-  const role = org.role;
-  const canMake = role === "OWNER" || role === "OPS_ADMIN";
-  const [draftModal, setDraftModal] = useState<null | "payroll" | "invoice">(null);
+type Account = { name: string; to: string; left?: bigint; owed?: bigint; tax?: bigint };
 
-  const state = useLoad<OverviewData>(async () => {
-    const [runs, invoices, employees, vendors, auditors, pending, members] = await Promise.all([
-      api.payroll.list(orgId, { limit: 5 }),
-      api.invoices.list(orgId, { limit: 5 }),
-      api.employees.list(orgId, { limit: 1 }),
-      api.vendors.list(orgId, { limit: 1 }),
-      api.compliance.listAuditors(orgId),
-      api.approvals.list(orgId, { status: "PENDING", limit: 4 }),
-      api.orgs.listMembers(orgId),
-    ]);
-    return {
-      runs,
-      invoices,
-      employees,
-      vendors,
-      auditors: auditors.auditors,
-      pending,
-      members: members.members,
-    };
-  }, [orgId]);
-
-  const data = state.data;
-  const approvedAuditors = data ? data.auditors.filter((auditor) => auditor.approved) : [];
-
-  const checklist: Array<{ label: string; done: boolean; to: string; action: string; hint: string }> = data
-    ? [
-        { label: "Create your workspace", done: true, to: "/settings", action: "Settings", hint: "Named, localized and owned by you." },
-        {
-          label: "Add a second signer",
-          done:
-            data.members.filter(
-              (member) => member.status === "ACTIVE" && (member.role === "OWNER" || member.role === "APPROVER" || member.role === "OPS_ADMIN"),
-            ).length > 1,
-          to: "/team",
-          action: "Add",
-          hint: "Approver or ops admin — maker-checker needs two people.",
-        },
-        { label: "Add an employee to payroll", done: data.employees.total > 0, to: "/employees", action: "Add", hint: "They get portal access automatically." },
-        { label: "Add a vendor to pay", done: data.vendors.total > 0, to: "/vendors", action: "Add", hint: "WHT rate is applied to their invoices." },
-        { label: "Approve an auditor", done: approvedAuditors.length > 0, to: "/compliance", action: "Approve", hint: "Auditors only see records you grant." },
-        {
-          label: "Attach on-chain contracts",
-          done: Boolean(org.payrollVaultAddress && org.invoicePayAddress),
-          to: "/settings",
-          action: "Attach",
-          hint: "Payroll vault and invoice pay addresses.",
-        },
-      ]
-    : [];
-  const doneCount = checklist.filter((item) => item.done).length;
-
-  const activeRun = data
-    ? data.runs.items.find(runIsActive) ?? null
-    : null;
-
-  const greetingName = user?.displayName?.split(" ")[0] ?? null;
-
-  let body: ReactNode;
-  if (state.loading && !data) {
-    body = <LoadingBlock label="Loading your command center…" />;
-  } else if (state.error && !data) {
-    body = <ErrorBlock message={state.error} onRetry={state.reload} />;
-  } else if (data) {
-    const activeIndex = activeRun ? runStepIndex(activeRun.status) : -1;
-    const pendingTotal = data.pending.total;
-    const awaiting = data.runs.items.filter((run) => run.status === "AWAITING_APPROVAL").length;
-    const executed = data.runs.items.filter((run) => run.status === "EXECUTED").length;
-
-    body = (
-      <>
-        <div className="dash-privacy">
-          <span className="dash-privacy__icon" aria-hidden="true">
-            <Icon name="shieldCheck" size={17} />
-          </span>
-          <p>
-            <strong>Privacy is on by default.</strong> Every amount on this page is an FHE ciphertext handle. Veyro's
-            backend stores zero plaintext amounts — only counterparties, statuses and approvals are visible.
-          </p>
-          <span className="dash-privacy__net">
-            <span className="pill pill--emerald pill--dot">{APP_CONFIG.tokens.confidentialSymbol}</span>
-            <span className="dash-privacy__chain">{APP_CONFIG.networkShort} · {APP_CONFIG.chainId}</span>
-          </span>
-        </div>
-
-        <div className="stat-grid">
-          <StatCard
-            label="Payroll runs"
-            value={data.runs.total}
-            caption={`${awaiting} awaiting approval · ${executed} executed recently`}
-            icon="clipboard"
-            tone="navy"
-          />
-          <StatCard
-            label="People on payroll"
-            value={data.employees.total}
-            caption={`${data.vendors.total} vendor${data.vendors.total === 1 ? "" : "s"} in directory`}
-            icon="users"
-            tone="emerald"
-          />
-          <StatCard
-            label="Pending approvals"
-            value={pendingTotal}
-            caption={pendingTotal > 0 ? "Maker-checker review needed" : "Nothing is waiting on review"}
-            icon="inbox"
-            tone={pendingTotal > 0 ? "amber" : "default"}
-          />
-          <StatCard
-            label="Approved auditors"
-            value={approvedAuditors.length}
-            caption="Record-scoped access only"
-            icon="shieldCheck"
-            tone={approvedAuditors.length > 0 ? "emerald" : "default"}
-          />
-        </div>
-
-        <div className="dash-grid">
-          <div className="dash-main">
-            <section className="panel">
-              <SectionHeader
-                title="Active payroll run"
-                subtitle="The run that most needs attention right now."
-                action={
-                  <a className="text-link" href="#/payroll">
-                    All runs <Icon name="arrowRight" size={13} />
-                  </a>
-                }
-              />
-              {activeRun ? (
-                <div className="run-focus">
-                  <div className="run-focus__top">
-                    <div>
-                      <div className="run-focus__title-row">
-                        <h3>{activeRun.label}</h3>
-                        <StatusPill status={activeRun.status} />
-                      </div>
-                      <p className="run-focus__meta">
-                        {periodLabel(activeRun.periodStart, activeRun.periodEnd)} · created {timeAgo(activeRun.createdAt)}
-                      </p>
-                    </div>
-                    <Button variant="primary" size="sm" icon="arrowRight" onClick={() => navigate(`/payroll/${activeRun.id}`)}>
-                      Open run
-                    </Button>
-                  </div>
-
-                  {activeRun.status === "CANCELLED" || activeRun.status === "EXECUTED" ? null : (
-                    <ol className="run-steps">
-                      {RUN_STEPS.map((step, index) => {
-                        const stateClass =
-                          activeIndex === 5 || index < activeIndex
-                            ? "is-done"
-                            : index === activeIndex
-                              ? "is-current"
-                              : activeRun.status === "CERTIFIED" && index === 2
-                                ? "is-done"
-                                : "";
-                        return (
-                          <li key={step.label} className={`run-step ${stateClass}`}>
-                            <span className="run-step__dot">{index < activeIndex || activeIndex === 5 ? <Icon name="check" size={11} /> : index + 1}</span>
-                            <span className="run-step__label">{step.label}</span>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
-
-                  <div className="run-focus__handles">
-                    <div className="handle-cell">
-                      <span>Total gross</span>
-                      <EncryptedValue value={activeRun.totalGrossHandle} />
-                    </div>
-                    <div className="handle-cell">
-                      <span>Total tax withheld</span>
-                      <EncryptedValue value={activeRun.totalTaxHandle} />
-                    </div>
-                    <div className="handle-cell">
-                      <span>Total net pay</span>
-                      <EncryptedValue value={activeRun.totalNetHandle} />
-                    </div>
-                    <div className="handle-cell">
-                      <span>Budget proof</span>
-                      {activeRun.budgetPassed === true ? (
-                        <span className="pill pill--emerald pill--dot">Passed</span>
-                      ) : activeRun.budgetPassed === false ? (
-                        <span className="pill pill--red pill--dot">Failed</span>
-                      ) : (
-                        <span className="pill pill--neutral">Not certified</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <EmptyState
-                  icon="clipboard"
-                  title="No active payroll run"
-                  description="Runs created and encrypted on-chain show up here with their approval, budget check and execution progress."
-                  action={
-                    canMake ? (
-                      <Button variant="secondary" size="sm" icon="plus" onClick={() => setDraftModal("payroll")}>
-                        New payroll run
-                      </Button>
-                    ) : (
-                      <a className="text-link" href="#/approvals">
-                        Review approvals <Icon name="arrowRight" size={13} />
-                      </a>
-                    )
-                  }
-                />
-              )}
-            </section>
-
-            <section className="panel">
-              <SectionHeader
-                title="Recent payroll runs"
-                subtitle="Encrypted totals, public statuses."
-                action={
-                  <a className="text-link" href="#/payroll">
-                    View all <Icon name="arrowRight" size={13} />
-                  </a>
-                }
-              />
-              {data.runs.items.length === 0 ? (
-                <EmptyState icon="clipboard" title="No payroll runs yet" description="Once a run is recorded it will appear here." />
-              ) : (
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Run</th>
-                        <th>Period</th>
-                        <th>Status</th>
-                        <th>Net pay (encrypted)</th>
-                        <th aria-label="Open" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.runs.items.map((run) => (
-                        <tr key={run.id} className="is-clickable" onClick={() => navigate(`/payroll/${run.id}`)}>
-                          <td>
-                            <div className="cell-strong">{run.label}</div>
-                            <div className="cell-sub mono">{run.onchainRunId.slice(0, 10)}…</div>
-                          </td>
-                          <td className="cell-muted">{periodLabel(run.periodStart, run.periodEnd)}</td>
-                          <td>
-                            <StatusPill status={run.status} dot />
-                          </td>
-                          <td>
-                            <EncryptedValue value={run.totalNetHandle} />
-                          </td>
-                          <td className="cell-action">
-                            <Icon name="chevronRight" size={16} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
-            <section className="panel">
-              <SectionHeader
-                title="Recent invoices"
-                subtitle="Vendor bills with encrypted amounts."
-                action={
-                  <a className="text-link" href="#/invoices">
-                    View all <Icon name="arrowRight" size={13} />
-                  </a>
-                }
-              />
-              {data.invoices.items.length === 0 ? (
-                <EmptyState icon="receipt" title="No invoices yet" description="Encrypted vendor invoices will appear here as soon as they are recorded." />
-              ) : (
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Invoice</th>
-                        <th>Due date</th>
-                        <th>Status</th>
-                        <th>Amount (encrypted)</th>
-                        <th aria-label="Open" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.invoices.items.map((invoice) => (
-                        <tr key={invoice.id} className="is-clickable" onClick={() => navigate(`/invoices/${invoice.id}`)}>
-                          <td>
-                            <div className="cell-strong">{invoice.invoiceNumber}</div>
-                            <div className="cell-sub mono">{invoice.onchainInvoiceId.slice(0, 10)}…</div>
-                          </td>
-                          <td className="cell-muted">{formatDate(invoice.dueDate)}</td>
-                          <td>
-                            <StatusPill status={invoice.status} dot />
-                          </td>
-                          <td>
-                            <EncryptedValue value={invoice.amountHandle} />
-                          </td>
-                          <td className="cell-action">
-                            <Icon name="chevronRight" size={16} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          </div>
-
-          <div className="dash-side">
-            <section className="panel panel--checklist">
-              <div className="checklist__head">
-                <div>
-                  <h2 className="section-title">Launch checklist</h2>
-                  <p className="section-sub">
-                    {doneCount === checklist.length ? "Your workspace is fully set up." : `${checklist.length - doneCount} step${checklist.length - doneCount === 1 ? "" : "s"} to a live run.`}
-                  </p>
-                </div>
-                <ProgressRing done={doneCount} total={checklist.length} size={56} stroke={5} />
-              </div>
-              <ul className="checklist">
-                {checklist.map((item) => (
-                  <li key={item.label} className={`checklist__item ${item.done ? "is-done" : ""}`}>
-                    <span className="checklist__mark" aria-hidden="true">
-                      {item.done ? <Icon name="check" size={13} /> : null}
-                    </span>
-                    <div className="checklist__text">
-                      <strong>{item.label}</strong>
-                      <small>{item.hint}</small>
-                    </div>
-                    {item.done ? (
-                      <span className="checklist__done">Done</span>
-                    ) : (
-                      <a className="checklist__link" href={`#${item.to}`}>
-                        {item.action}
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            <section className="panel">
-              <SectionHeader
-                title="Awaiting review"
-                action={
-                  <a className="text-link" href="#/approvals">
-                    All <Icon name="arrowRight" size={13} />
-                  </a>
-                }
-              />
-              {data.pending.items.length === 0 ? (
-                <div className="mini-empty">
-                  <Icon name="checkCircle" size={18} />
-                  <p>No approvals waiting. Maker-checker is armed for the next request.</p>
-                </div>
-              ) : (
-                <ul className="mini-list">
-                  {data.pending.items.map((approval) => (
-                    <li key={approval.id}>
-                      <button type="button" className="mini-item" onClick={() => navigate("/approvals")}>
-                        <span className={`approval-icon approval-icon--${approval.entityType === "PAYROLL_RUN" ? "navy" : "mint"}`}>
-                          <Icon name={approval.entityType === "PAYROLL_RUN" ? "clipboard" : "receipt"} size={15} />
-                        </span>
-                        <span className="mini-item__text">
-                          <strong>{approval.entity?.label ?? (approval.entityType === "PAYROLL_RUN" ? "Payroll run" : "Invoice")}</strong>
-                          <small>{approval.entityType === "PAYROLL_RUN" ? "Payroll run" : "Invoice"} · {timeAgo(approval.createdAt)}</small>
-                        </span>
-                        <Icon name="chevronRight" size={15} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="panel">
-              <SectionHeader
-                title="Approved auditors"
-                action={
-                  <a className="text-link" href="#/compliance">
-                    Manage <Icon name="arrowRight" size={13} />
-                  </a>
-                }
-              />
-              {approvedAuditors.length === 0 ? (
-                <div className="mini-empty">
-                  <Icon name="shieldCheck" size={18} />
-                  <p>
-                    No auditors approved yet. Approve a wallet to let it read records you grant, nothing more.
-                  </p>
-                </div>
-              ) : (
-                <ul className="auditor-list">
-                  {approvedAuditors.slice(0, 4).map((auditor) => (
-                    <li key={auditor.auditorWallet}>
-                      <span className="avatar avatar--amber avatar--sm">
-                        {(auditor.displayName ?? auditor.firm ?? auditor.auditorWallet.slice(2, 4)).slice(0, 2).toUpperCase()}
-                      </span>
-                      <div>
-                        <strong>{auditor.displayName ?? "External auditor"}</strong>
-                        <small>{auditor.firm ?? `${auditor.auditorWallet.slice(0, 6)}…${auditor.auditorWallet.slice(-4)}`}</small>
-                      </div>
-                      <span className={`pill pill--${"emerald" as Tone}`}>Approved</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="panel panel--role">
-              <SectionHeader title="Your role" subtitle={`Signed in as ${roleLabel(role)}.`} />
-              <div className="role-card">
-                <RolePill role={role} />
-                <p>
-                  {role === "OWNER" &&
-                    "You own this workspace: manage members, approve auditors and attach contracts. Approvals use maker-checker — you can never approve a request you created yourself."}
-                  {role === "APPROVER" &&
-                    "You review payroll runs and invoices, record budget checks and certify the 1-bit proof. You cannot approve requests you made yourself."}
-                  {role === "OPS_ADMIN" &&
-                    "You add employees and vendors, and create and submit payroll runs and invoices. A separate approver must sign off, and you only manage requests you created."}
-                </p>
-                {activeRun?.txHashExecuted && (
-                  <p className="role-card__tx">
-                    Last executed run tx <TxLink hash={activeRun.txHashExecuted} />
-                  </p>
-                )}
-              </div>
-            </section>
-          </div>
-        </div>
-      </>
-    );
-  }
-
+/** What a finance team checks first. Payroll and bills are two accounts that cannot cover for each other, so every total shows both. */
+function Figures({ accounts }: { accounts: Account[] }) {
+  const { link } = useGo();
+  const minus = (a?: bigint, b?: bigint) => (a === undefined || b === undefined ? undefined : a - b);
+  const all = accounts.map((one) => ({ ...one, after: minus(one.left, one.owed) }));
+  const isShort = all.some((one) => one.after !== undefined && one.after < 0n);
+  const cards = [
+    { name: "Available", key: "left", ink: "var(--color-ink)" },
+    { name: "Open to pay", key: "owed", ink: "var(--color-brand)" },
+    { name: "After payment", key: "after", ink: isShort ? "var(--color-red)" : all.every((one) => one.after !== undefined) ? "var(--color-green)" : "var(--color-field)" },
+    { name: "Tax withheld", key: "tax", ink: "var(--color-gold)" },
+  ] as const;
   return (
-    <>
-      <PageHeader
-        eyebrow="Command center"
-        title="Finance & Payroll Command Center"
-        subtitle={
-          <>
-            {greetingName ? `Welcome back, ${greetingName}.` : "Welcome back."} Here's {org.name}'s live snapshot —
-            statuses, approvals and audit trails stay visible while every amount stays encrypted.
-          </>
-        }
-        actions={
-          canMake ? (
-            <>
-              <Button variant="secondary" icon="receipt" onClick={() => setDraftModal("invoice")}>
-                New invoice
-              </Button>
-              <Button variant="primary" icon="plus" onClick={() => setDraftModal("payroll")}>
-                New payroll run
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="secondary" icon="clipboard" onClick={() => navigate("/payroll")}>
-                Payroll runs
-              </Button>
-              <Button variant="primary" icon="inbox" onClick={() => navigate("/approvals")}>
-                Review approvals
-              </Button>
-            </>
-          )
-        }
-      />
-      {body}
+    <section className="figures" aria-label="Figures in cUSDC">
+      {cards.map(({ name, key, ink }) => (
+        <div key={key} className="figure glass">
+          <h2><i className="swatch" style={{ "--ink": ink } as CSSProperties} aria-hidden="true" />{name} <span>cUSDC</span></h2>
+          <p className="figure-total"><Balance value={all.reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, one[key]), 0n)} /></p>
+          <dl>{all.map((one) => <div key={one.name}><dt>{key === "left" ? <Link to={one.to} onClick={link(one.to, "next")} className="underline underline-offset-4">{one.name}</Link> : one.name}</dt><dd><Balance value={one[key]} /></dd></div>)}</dl>
+        </div>
+      ))}
+    </section>
+  );
+}
 
-      <EncryptedDraftModal
-        open={draftModal !== null}
-        onClose={() => setDraftModal(null)}
-        kind={draftModal ?? "payroll"}
-        onOpenExisting={() => navigate(draftModal === "invoice" ? "/invoices" : "/payroll")}
-      />
-    </>
+/** The oldest payroll that is still open, and how far it has come. */
+function ActivePayroll({ runs, query, net }: { runs: RunListItem[]; query: string; net: (id: string) => bigint | undefined }) {
+  const states = useRunStates(runs.map((run) => run.id));
+  const { data: records } = useRecords();
+  const { link } = useGo();
+  const open = runs.filter((_, i) => { const status = states?.[i]?.status; return status === RUN.CREATED || status === RUN.CERTIFIED; });
+  const run = [...open].sort((a, b) => a.createdAt - b.createdAt)[0], state = states?.find((one) => one.id === run?.id);
+  if (!run || !state) return null;
+  const steps = runSteps(state, reviewOf(records?.get(run.id))), now = steps.findIndex((step) => !step.done), to = `/app/run/${run.id}${query}`;
+  return (
+    <Group title="Active payroll" action={<Link to={to} onClick={link(to, "next")} className={`inline-flex h-11 items-center text-[0.9375rem] ${linkLook}`}>Open payroll</Link>}>
+      <div className="active-run">
+        <div className="min-w-0"><p className="truncate text-lg font-medium">{run.label}</p><p className="text-sm text-muted">Created {fullDate(run.createdAt)}, {run.people} {run.people === 1 ? "person" : "people"}</p></div>
+        <ol className="track">{steps.map((step, i) => <li key={step.name} data-done={step.done ? "" : undefined} aria-current={i === now ? "step" : undefined}><Step done={step.done} />{step.name}</li>)}</ol>
+        <div className="active-net"><p className="text-sm text-muted">Net pay, cUSDC</p><p className="text-lg font-medium"><Amount value={net(run.id)} /></p></div>
+      </div>
+    </Group>
+  );
+}
+
+/** What stays after everything open is paid. Below zero it is red, with a minus. */
+function Balance({ value }: { value?: bigint }) {
+  if (value === undefined || value >= 0n) return <Amount value={value} />;
+  return <span className="text-red"><span aria-hidden="true">−</span><span className="sr-only">Short by </span><Amount value={-value} /></span>;
+}
+
+const monthName = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" });
+const parts = [{ key: "people", name: "People", ink: "var(--color-brand)" }, { key: "suppliers", name: "Suppliers", ink: "var(--color-blue)" }, { key: "tax", name: "Tax withheld", ink: "var(--color-gold)" }] as const;
+
+/** What went out each month, and the tax kept back. Folded, it shows the latest month. While amounts are locked every bar is the same, so its shape tells nothing. */
+function Months({ payments }: { payments: Payment[] }) {
+  const [open, setOpen] = useState(false);
+  const months = byMonth(payments).slice(0, 6), latest = months[0];
+  const sum = (month: Month) => addOrUndefined(addOrUndefined(month.people, month.suppliers), month.tax);
+  const most = Math.max(...months.map((month) => Number(sum(month) ?? 0n)), 1);
+  if (!latest) return null;
+  return (
+    <section className="group-box">
+      <h2 className="text-lg">
+        <button type="button" aria-expanded={open} aria-controls="months" onClick={() => setOpen(!open)} className="fold-head">
+          Paid by month<span className="fold-now">{monthName.format(new Date(`${latest.key}-15`))}<Amount value={sum(latest)} /></span><ChevronDown className="l-more" strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </h2>
+      <Unfold id="months" open={open}>{() => (
+        <div className="group-panel border-t border-line">
+          <div className="m-row m-head" aria-hidden="true"><span>Month</span>{parts.map((part) => <span key={part.key}><i className="swatch" style={{ "--ink": part.ink } as CSSProperties} />{part.name}</span>)}<span>Total, cUSDC</span></div>
+          {months.map((month) => {
+            const total = sum(month);
+            return (
+              <div key={month.key} className="m-row">
+                <span className="m-name font-medium">{monthName.format(new Date(`${month.key}-15`))}</span>
+                {parts.map((part) => <span key={part.key} className="m-cell"><span className="m-label"><i className="swatch" style={{ "--ink": part.ink } as CSSProperties} aria-hidden="true" />{part.name}</span><Amount value={month[part.key]} /></span>)}
+                <span className="m-cell font-medium"><span className="m-label">Total</span><Amount value={total} /></span>
+                <div className="m-bar" aria-hidden="true"><div className="split" style={{ width: total ? `${Math.max(4, (Number(total) / most) * 100)}%` : "100%" }}>{total ? parts.map((part) => month[part.key] ? <i key={part.key} style={{ "--part": Number(month[part.key]), "--ink": part.ink } as CSSProperties} /> : null) : <i style={{ "--part": 1, "--ink": "var(--color-line)" } as CSSProperties} />}</div></div>
+              </div>
+            );
+          })}
+        </div>
+      )}</Unfold>
+    </section>
+  );
+}
+
+/** Employees the business added who have not linked their wallet yet. Nobody can pay them until they do. */
+function Waiting() {
+  const [open, setOpen] = useState(false);
+  const waiting = usePeople().data?.filter((one) => one.claimStatus !== "CLAIMED") ?? [];
+  if (waiting.length === 0) return null;
+  return (
+    <section className="group-box">
+      <h2 className="text-lg">
+        <button type="button" aria-expanded={open} aria-controls="waiting" onClick={() => setOpen(!open)} className="fold-head">
+          Pending claims<span className="fold-now"><span className="max-sm:hidden">Cannot be paid yet</span><span className="num">{waiting.length}</span></span><ChevronDown className="l-more" strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </h2>
+      <Unfold id="waiting" open={open}>{() => (
+        <ul className="group-panel border-t border-line">{waiting.map((one) => <li key={one.id} className="flex min-h-15 items-center justify-between gap-4 border-t border-line py-2 first:border-0"><span className="min-w-0"><span className="block truncate font-medium">{one.fullName}</span><span className="block truncate text-sm text-muted">@{one.username}</span></span><Copy text={inviteMessage(one.username)} look={copyLink}>Copy invite message</Copy></li>)}</ul>
+      )}</Unfold>
+    </section>
+  );
+}
+
+/** The username other businesses pay to, and how many of their bills are still open. */
+function Incoming() {
+  const { company } = useAccount();
+  const { data } = useGetPaid();
+  const { link } = useGo();
+  if (!company) return null;
+  const open = data?.filter((one) => one.status === "APPROVED").length;
+  return (
+    <section className="group-box incoming">
+      <h2 className="text-lg"><Link to="/app/get-paid" onClick={link("/app/get-paid", "next")} className="underline-offset-4 hover:underline">Get paid</Link></h2>
+      <p className="min-w-0 truncate text-muted">{open ? `${open} ${open === 1 ? "bill" : "bills"} awaiting payment to you` : "Businesses pay you with this username"}</p>
+      <Copy text={`@${company.username}`} look={copyLink}>{`@${company.username}`}</Copy>
+    </section>
+  );
+}
+
+/** The steps before a business can pay anyone. Gone once they are done. */
+function SetUp({ pays, funded }: { pays: { payroll: boolean; bills: boolean }; funded: boolean }) {
+  const records = useRecords();
+  const people = usePeople();
+  const suppliers = useSuppliers();
+  const cap = useBudgetCapSet();
+  const { link } = useGo();
+  const steps: Task[] = [
+    ...(pays.payroll && people.data?.length === 0 ? [{ key: "people", title: "Add an employee", note: "By username, no wallet needed", to: "/app/employees" }] : []),
+    ...(pays.bills && suppliers.data?.length === 0 ? [{ key: "suppliers", title: "Add a supplier", note: "By their business username", to: "/app/suppliers" }] : []),
+    ...(!funded ? [{ key: "funds", title: "Add funds", note: "Test money, free", to: "/app/funds" }] : []),
+    ...(pays.payroll && cap.isSet === false ? [{ key: "cap", title: "Set a budget cap", note: "Payroll needs one before the first run", to: "/app/new" }] : []),
+  ];
+  const error = records.error ?? people.error ?? suppliers.error;
+  if (!error && steps.length === 0) return null;
+  return (
+    <Group title="Finish setup">
+      {error && <div className="py-4"><Problem>{explain(error)}</Problem></div>}
+      {steps.length > 0 && <ul className="setup">{steps.map((step) => <li key={step.key}><Link to={step.to} onClick={link(step.to, "match")} className="task"><span className="min-w-0 flex-1"><span className="task-title block leading-snug font-medium">{step.title}</span><span className="block text-sm text-muted">{step.note}</span></span><ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" /></Link></li>)}</ul>}
+    </Group>
   );
 }

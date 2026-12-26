@@ -1,0 +1,140 @@
+import { CalendarClock, Check, FileText, LockOpen, Percent, Send, Store, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
+import { isHex, type Hex } from "viem";
+import { useConnection } from "wagmi";
+import { invoicePayAbi } from "../generated/abi";
+import { CHAIN_ID, INVOICES } from "../lib/chain";
+import { useCompany, useConfirmInvoice, useGetPaid, useInvoiceBook, useNames, useSignIn } from "../lib/account";
+import { dueNote, formatDay, INVOICE, invoiceReview, invoiceSteps } from "../lib/invoices";
+import { checkMath, formatAmount, formatRate, shorten } from "../lib/payroll";
+import { useAmounts, useCanPay, useFunds, useInvoice, useRunTxs, type Invoice as InvoiceData } from "../lib/runs";
+import { useSession } from "../lib/session";
+import { explain, useAction, useSend } from "../lib/tx";
+import { Amount, Back, dangerLook, Group, Line, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
+import { AccessNote, linkLook, ViewSwitch, type View } from "../ui/Access";
+import { addFunds, NextStep, Proof, Steps, useReview, useJustPaid, type Step } from "../ui/NextStep";
+import { useAsk } from "../ui/Ask";
+import { MissingDetails } from "./NewBill";
+import { fullDate, ReadError } from "./Runs";
+
+const call = { address: INVOICES, abi: invoicePayAbi, chainId: CHAIN_ID } as const;
+
+export function Bill() {
+  const { id = "" } = useParams();
+  return isHex(id) && id.length === 66 ? <Loaded key={id} id={id} /> : <Missing />;
+}
+
+const Missing = () => (
+  <Page head={<Title>Bill not found</Title>}>
+    <p className="text-muted">This link does not match a bill on BNB testnet.</p>
+    <Link to="/app" className={`mt-6 inline-block ${linkLook}`}>Open Veyro</Link>
+  </Page>
+);
+
+/** The page stands right away with a locked amount, and fills in when the bill arrives. */
+function Loaded({ id }: { id: Hex }) {
+  const { invoice, missing, error, refetch } = useInvoice(id);
+  const { address } = useConnection();
+  const session = useSession();
+  const role = useCanPay(address);
+  const isOwner = role.bills;
+  const nameOf = useNames();
+  const [params] = useSearchParams();
+  const book = useInvoiceBook(invoice && isOwner ? [invoice] : []);
+  const incoming = useGetPaid().data?.find((one) => one.onchainInvoiceId === id.toLowerCase());
+  const isSupplier = !!invoice && !isOwner && invoice.vendor.toLowerCase() === address?.toLowerCase();
+  const [view, setView] = useState<View>(params.get("view") === "private" ? "private" : "public");
+  const open = view === "private" && session.unlocked;
+  const amounts = useAmounts(invoice ? [invoice.amount, invoice.wht, invoice.net] : [], INVOICES, address, open);
+  const justPaid = useJustPaid(invoice?.status, INVOICE.CREATED, INVOICE.PAID);
+  const txs = useRunTxs(id);
+
+  const back = isOwner ? <Back to="/app/bills">Bills</Back> : isSupplier ? <Back to="/app/get-paid">Get paid</Back> : null;
+  if (missing) return <Missing />;
+  if (error) return <Page head={<>{back}<Title>Bill</Title></>}><ReadError error={error} retry={refetch} /></Page>;
+
+  const record = isSupplier ? incoming : book.recordOf(id);
+  const review = isSupplier ? "none" : invoiceReview(record);
+  const status = invoice?.status ?? INVOICE.CREATED;
+  const isOpen = status === INVOICE.CREATED;
+  const amount = amounts.read(invoice?.amount), tax = amounts.read(invoice?.wht), net = amounts.read(invoice?.net);
+  const adds = amount !== undefined && tax !== undefined && net !== undefined ? checkMath([{ gross: amount, tax, net, taxBps: invoice!.whtBps }]) === 1 : undefined;
+  const title = record?.invoiceNumber ? `Bill ${record.invoiceNumber}` : invoice && !isSupplier ? `Bill from ${nameOf(invoice.vendor) ?? shorten(invoice.vendor)}` : "Bill";
+  const due = dueNote(record?.dueDate, status);
+
+  return (
+    <Page head={<>{back}<Title part="title">{title}</Title>{invoice ? <Steps steps={invoiceSteps(status, review)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this bill from BNB testnet</p>}</>} aside={
+      <>
+        <ViewSwitch view={view} setView={setView} name={isOwner ? "Business view" : isSupplier ? "Supplier view" : "Private view"} />
+        <div className="mt-3"><Statement total={isSupplier ? "You receive" : "Supplier receives"} value={net} news={justPaid ? "Payment sent" : undefined} facts={[{ name: "Bill total", value: <Amount value={amount} /> }, { name: "Tax withheld", value: <>{!!tax && "− "}<Amount value={tax} /></> }]} /></div>
+        <div className="mt-4 grid min-h-12 content-start gap-2 text-sm text-muted">
+          {adds !== undefined && (adds ? <p className="flex items-start gap-2 font-medium text-ink"><Check className="size-5 shrink-0 text-green" aria-hidden="true" />The total equals the payment plus tax.</p> : <Problem>The figures do not add up.</Problem>)}
+          <AccessNote view={view} checking={!invoice || role.isLoading || amounts.readable.isLoading} amounts={amounts} connect="Connect the wallet this bill pays, or the one that pays it." stepUnlocks={isOwner && isOpen && review === "confirmed"} quiet={isOwner && isOpen}
+            denied="Only the business that pays and the supplier can read them." />
+        </div>
+        {invoice && isOpen && isOwner && <Next id={id} invoice={invoice} title={title} book={book} showAmounts={view === "private"} onUnlock={() => { setView("private"); void session.unlock(); }} />}
+      </>
+    }>
+      {invoice && (
+        <Group title="Details"><dl>
+          {isSupplier && incoming && <Line icon={Store} name="Paid by">{incoming.buyerOrgName}</Line>}
+          <Line icon={Store} name={isSupplier ? "Paid to" : "Supplier"}><span className="inline-flex items-center gap-2.5"><WalletMark address={invoice.vendor} className="size-7" /><span className="min-w-0">{nameOf(invoice.vendor) && <span className="block">{nameOf(invoice.vendor)}</span>}<span className={nameOf(invoice.vendor) ? "block text-sm font-normal text-muted" : ""}><Wallet address={invoice.vendor} /></span></span></span></Line>
+          <Line icon={Percent} name="Withholding tax">{formatRate(invoice.whtBps)}</Line>
+          {record?.dueDate && <Line icon={CalendarClock} name="Pay by">{formatDay(record.dueDate)}{due?.tone === "red" && <span className="text-red">, {due.text}</span>}</Line>}
+          <Line icon={FileText} name="Created">{fullDate(Number(invoice.createdAt))}</Line>
+          {status === INVOICE.PAID && <Line icon={Send} name="Payment sent">{fullDate(Number(invoice.paidAt))}</Line>}
+        </dl></Group>
+      )}
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 px-1"><Proof txs={txs} />{isOwner && invoice && isOpen && <Cancel id={id} />}</div>
+    </Page>
+  );
+}
+
+function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; invoice: InvoiceData; title: string; book: ReturnType<typeof useInvoiceBook>; showAmounts: boolean; onUnlock: () => void }) {
+  const { address } = useConnection();
+  const session = useSession();
+  const { company } = useCompany();
+  const { run, step, error, busy } = useAction();
+  const write = useSend();
+  const txs = useRunTxs(id);
+  const record = book.recordOf(id);
+  const { login } = useSignIn();
+  const nameOf = useNames();
+  const ask = useAsk();
+  const confirm = useConfirmInvoice();
+  const review = useReview({
+    thing: "bill", book: { ...book, review: invoiceReview(record) },
+    add: { isPending: false, error: null, step: { note: "" } }, // the number is missing too, so a form asks for it below
+    confirm: { ...confirm, go: () => confirm.mutate(record!.id) },
+    summary: <p className="font-medium text-ink">{title}, {nameOf(invoice.vendor) ?? shorten(invoice.vendor)}, {record?.dueDate ? `pay by ${formatDay(record.dueDate)}, ` : ""}{formatRate(invoice.whtBps)} tax withheld.</p>,
+  });
+  const ready = !review.step;
+  const funds = useFunds(ready ? address : undefined, session.unlocked, "bills", ready ? [invoice.net] : []);
+  const { left, needed } = funds;
+  if (login && company && !record && !book.isLoading && !book.error) return <MissingDetails id={id} vendor={invoice.vendor} tx={txs.created} />;
+
+  const pay = () => run((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "payInvoice", args: [id] }); });
+  // The token pays zero without an error when the money is short, so check it before offering to pay.
+  const payStep = (): Step => {
+    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that the money for bills covers this one. If it is short, the supplier receives nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
+    if (funds.error) return { title: "Try again", note: "Could not check the money for bills. Nothing was sent.", go: funds.refetch };
+    if (left === undefined || needed === undefined) return { title: "Checking funds", note: "Adding up the money for bills.", wait: true };
+    const sums = showAmounts ? `You have ${formatAmount(left)} for bills. This one needs ${formatAmount(needed)}.` : "";
+    if (left >= needed) return { title: "Pay bill", icon: <Send aria-hidden="true" />, note: `${sums || "There is enough money for this bill."} The tax stays in the contract.`, go: pay };
+    const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Not enough money for this bill";
+    if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, link: addFunds("bills") };
+    return { lead, title: "Pay bill", note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: async () => { if (await ask({ title: "Pay without a full funds check?", note: "If the money is short, the supplier receives nothing.", yes: "Pay anyway" })) void pay(); }, link: addFunds("bills") };
+  };
+  const next = review.step ?? payStep();
+  const problem = error ?? (review.problem ? explain(review.problem) : null) ?? (ready && session.error ? explain(session.error) : null) ?? (ready && session.unlocked && funds.error ? explain(funds.error) : null);
+  return <NextStep next={next} step={step} busy={busy} problem={problem} />;
+}
+
+function Cancel({ id }: { id: Hex }) {
+  const { run, step, error, busy } = useAction();
+  const write = useSend();
+  const ask = useAsk();
+  const cancel = async () => await ask({ title: "Cancel this bill?", note: "You cannot undo this. You can create a new one.", yes: "Cancel bill", no: "Keep it", danger: true }) && run((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "cancelInvoice", args: [id] }); });
+  return <div><button type="button" className={dangerLook} onClick={cancel} disabled={busy}><Trash2 aria-hidden="true" />{step ?? "Cancel bill"}</button>{error && <Problem>{error}</Problem>}</div>;
+}

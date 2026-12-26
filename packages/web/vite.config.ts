@@ -1,25 +1,11 @@
-import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-
-// The backend runs on :4000. Proxying /api in dev + preview keeps the browser on
-// http://localhost:5173 (matching the backend SIWE_DOMAIN / SIWE_URI defaults).
-const apiProxy = {
-  "/api": {
-    target: process.env.VEYRO_API_TARGET ?? "http://127.0.0.1:4000",
-    changeOrigin: true,
-  },
-};
+import { defineConfig } from "vite";
 
 export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: 5173,
-    strictPort: true,
-    proxy: apiProxy,
-  },
-  preview: {
-    port: 5173,
-    strictPort: true,
-    proxy: apiProxy,
-  },
+  plugins: [react(), tailwindcss()],
+  // The SDK starts a web worker from its own files, so it must not be pre-bundled.
+  optimizeDeps: { exclude: ["@zama-fhe/sdk", "@fhevm/sdk"] },
+  worker: { format: "es" },
+  server: { port: 5173 },
 });

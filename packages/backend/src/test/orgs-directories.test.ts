@@ -431,3 +431,15 @@ describe("suppliers by business username", () => {
     expect((await h.get(`/api/v1/orgs/${org.id}/vendors/${fx.vendorRec.id}`, fx.stranger.token)).status).toBe(403);
   });
 });
+
+describe("browser access (CORS)", () => {
+  it.each(["GET", "POST", "PATCH", "DELETE"])("lets a web app on another origin call %s", async (method) => {
+    const h = await newHarness();
+    const res = await h.app.inject({
+      method: "OPTIONS",
+      url: "/api/v1/orgs/00000000-0000-4000-8000-000000000000",
+      headers: { origin: "https://app.example", "access-control-request-method": method, "access-control-request-headers": "authorization,content-type" },
+    });
+    expect(res.headers["access-control-allow-methods"]).toContain(method);
+  });
+});

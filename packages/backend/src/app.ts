@@ -79,6 +79,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   await app.register(cors, {
     origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(",").map((s) => s.trim()),
+    methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"], // the default leaves out PATCH and DELETE, so a browser could not call them
   });
 
   await app.register(rateLimit, { global: false });

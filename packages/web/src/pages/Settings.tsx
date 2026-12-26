@@ -1,380 +1,82 @@
+import { FileCode2, FileText, Fuel, LogOut, Network, UserRound, Wallet as WalletIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { errorMessage } from "../lib/api";
-import { APP_CONFIG, COUNTRIES } from "../lib/config";
-import { addressUrl, isAddress, shortAddress, titleCase } from "../lib/format";
-import { useDocumentTitle } from "../lib/hooks";
-import { useSession } from "../state/SessionContext";
-import { Icon } from "../components/Icon";
-import { useToast } from "../components/Modal";
-import {
-  AlertBanner,
-  Button,
-  CopyButton,
-  FormError,
-  FormField,
-  Input,
-  PageHeader,
-  SectionHeader,
-  Select,
-} from "../components/ui";
-
-const KYB_OPTIONS = ["UNVERIFIED", "IN_REVIEW", "VERIFIED"] as const;
+import { formatEther } from "viem";
+import { useBalance, useConnection, useDisconnect } from "wagmi";
+import { CHAIN_ID, INVOICES, VAULT } from "../lib/chain";
+import { useAccount, useChange, useGas, useSignIn, type Company } from "../lib/account";
+import { codeOf } from "../lib/api";
+import { useCanPay } from "../lib/runs";
+import { explain } from "../lib/tx";
+import { cleanUsername, usernameProblem } from "../lib/username";
+import { Box, Button, Field, Group, Handle, Line, Page, Problem, Title, Wallet } from "../ui";
+import { Copy, copyLink } from "../ui/Copy";
+import { Country } from "./Start";
 
 export function Settings() {
-  useDocumentTitle("Workspace settings");
-  const { currentOrg, session, user, updateOrg, signOut } = useSession();
-  const toast = useToast();
-  const org = currentOrg!;
-  const canEdit = org.role === "OWNER";
-
-  const [name, setName] = useState(org.name);
-  const [countryCode, setCountryCode] = useState(org.countryCode);
-  const [baseCurrency, setBaseCurrency] = useState(org.baseCurrency);
-  const [kybStatus, setKybStatus] = useState(org.kybStatus);
-  const [profileBusy, setProfileBusy] = useState(false);
-  const [profileError, setProfileError] = useState<string | null>(null);
-
-  const [vault, setVault] = useState(org.payrollVaultAddress ?? "");
-  const [invoicePay, setInvoicePay] = useState(org.invoicePayAddress ?? "");
-  const [contractsBusy, setContractsBusy] = useState(false);
-  const [contractsError, setContractsError] = useState<string | null>(null);
-  const [contractsFieldErrors, setContractsFieldErrors] = useState<Record<string, string>>({});
-
-  const kybChoices = (KYB_OPTIONS as readonly string[]).includes(kybStatus)
-    ? [...KYB_OPTIONS]
-    : [kybStatus, ...KYB_OPTIONS];
-  const countryChoices: Array<{ code: string; name: string }> = COUNTRIES.some((country) => country.code === countryCode)
-    ? [...COUNTRIES]
-    : [{ code: countryCode, name: countryCode }, ...COUNTRIES];
-
-  const saveProfile = async (event: FormEvent) => {
-    event.preventDefault();
-    setProfileError(null);
-    if (name.trim().length < 2) {
-      setProfileError("Organization name must be at least 2 characters.");
-      return;
-    }
-    setProfileBusy(true);
-    try {
-      const updated = await updateOrg({
-        name: name.trim(),
-        countryCode,
-        baseCurrency,
-        kybStatus,
-      });
-      setName(updated.name);
-      setCountryCode(updated.countryCode);
-      setBaseCurrency(updated.baseCurrency);
-      setKybStatus(updated.kybStatus);
-      toast.success("Organization profile saved.");
-    } catch (err) {
-      setProfileError(errorMessage(err));
-    } finally {
-      setProfileBusy(false);
-    }
-  };
-
-  const saveContracts = async (event: FormEvent) => {
-    event.preventDefault();
-    setContractsError(null);
-    const errors: Record<string, string> = {};
-    const trimmedVault = vault.trim();
-    const trimmedInvoice = invoicePay.trim();
-    if (trimmedVault && !isAddress(trimmedVault)) errors.vault = "Enter a valid 0x contract address or leave it blank.";
-    if (trimmedInvoice && !isAddress(trimmedInvoice)) errors.invoice = "Enter a valid 0x contract address or leave it blank.";
-    setContractsFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
-
-    setContractsBusy(true);
-    try {
-      const updated = await updateOrg({
-        payrollVaultAddress: trimmedVault || null,
-        invoicePayAddress: trimmedInvoice || null,
-      });
-      setVault(updated.payrollVaultAddress ?? "");
-      setInvoicePay(updated.invoicePayAddress ?? "");
-      toast.success(
-        updated.payrollVaultAddress && updated.invoicePayAddress
-          ? "Contracts attached to this workspace."
-          : "Contract settings saved.",
-      );
-    } catch (err) {
-      setContractsError(errorMessage(err));
-    } finally {
-      setContractsBusy(false);
-    }
-  };
-
-  const fillShared = () => {
-    setVault(APP_CONFIG.sharedContracts.payrollVault);
-    setInvoicePay(APP_CONFIG.sharedContracts.invoicePay);
-    setContractsFieldErrors({});
-    toast.toast("Shared testnet addresses filled in — press “Save contracts” to attach them.", "info");
-  };
-
-  const addressRow = (label: string, address: string, note?: string) => (
-    <div className="addr-row" key={label}>
-      <span>
-        {label}
-        {note && <small>{note}</small>}
-      </span>
-      <a
-        className="mono hash-link"
-        href={addressUrl(address)}
-        target="_blank"
-        rel="noreferrer"
-        title={address}
-      >
-        {shortAddress(address, 10, 6)}
-        <Icon name="externalLink" size={12} />
-      </a>
-      <CopyButton text={address} label={`Copy ${label} address`} />
-    </div>
+  const { address, chainId } = useConnection();
+  const { mutate: disconnect } = useDisconnect();
+  const { signOut } = useSignIn();
+  const { side, company, jobs } = useAccount();
+  const pays = useCanPay(address);
+  if (!address) return null;
+  return (
+    <Page head={<Title>Settings</Title>} aside={side === "business" && company ? <Profile key={company.id} company={company} /> : (
+      <Box data-part="block" className="py-2"><dl>{jobs.map((job) => <Line key={job.employeeId} icon={UserRound} name={`@${job.username}`}>{job.orgName}</Line>)}</dl></Box>
+    )}>
+      <Group title="Wallet and network">
+        <dl>
+          <Line icon={WalletIcon} name="Wallet"><Wallet address={address} /></Line>
+          <Line icon={Network} name="Network">{chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet"}</Line>
+          <Fees address={address} />
+          {pays.payroll && <Line icon={FileCode2} name="Payroll contract"><Wallet address={VAULT} /></Line>}
+          {pays.bills && <Line icon={FileText} name="Bill contract"><Wallet address={INVOICES} /></Line>}
+        </dl>
+      </Group>
+      <Button kind="quiet" className="mt-4" onClick={() => { signOut(); disconnect(); }}><LogOut aria-hidden="true" />Sign out</Button>
+    </Page>
   );
+}
 
+function Profile({ company }: { company: Company }) {
+  const [draft, setDraft] = useState({ name: company.name, username: company.username, countryCode: company.countryCode });
+  const [taken, setTaken] = useState("");
+  const save = useChange<typeof draft>((send, path, patch) => send("PATCH", path, patch));
+  const username = cleanUsername(draft.username);
+  const wrong = usernameProblem(draft.username) ?? (taken === username ? `@${taken} is taken. Try another one.` : null);
+  const same = draft.name.trim() === company.name && username === company.username && draft.countryCode === company.countryCode;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!wrong && !same && draft.name.trim()) save.mutate({ name: draft.name.trim(), username, countryCode: draft.countryCode }, { onError: (error) => codeOf(error) === "username_taken" && setTaken(username) });
+  };
+  return (
+    <Box data-part="block" className="pt-5 pb-5">
+      <div className="flex items-center justify-between gap-4"><h2 className="text-lg">Business profile</h2><Copy text={`@${company.username}`} look={copyLink}>Copy username</Copy></div>
+      <form onSubmit={submit} noValidate className="mt-3 grid gap-4">
+        <Field id="name" label="Business name" problem={draft.name.trim() ? null : "Enter your business name"}>{(props) => <input {...props} value={draft.name} maxLength={120} autoComplete="organization" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />}</Field>
+        <Field id="username" label="Business username" problem={wrong} hint="Other businesses use this to pay you.">{(props) => <Handle {...props} value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} />}</Field>
+        <Field id="country" label="Country">{(props) => <Country {...props} value={draft.countryCode} onChange={(countryCode) => setDraft({ ...draft, countryCode })} />}</Field>
+        {save.error && codeOf(save.error) !== "username_taken" && <Problem>{explain(save.error)}</Problem>}
+        <Button type="submit" kind="quiet" disabled={same || !!wrong || !draft.name.trim() || save.isPending}>{save.isPending ? "Saving" : "Save changes"}</Button>
+      </form>
+    </Box>
+  );
+}
+
+/** Every transaction costs a little test BNB. The server hands some out, so nobody has to look for a faucet. */
+function Fees({ address }: { address: `0x${string}` }) {
+  const balance = useBalance({ address, chainId: CHAIN_ID });
+  const { status, ask } = useGas();
+  if (!balance.data) return null;
+  const low = !!status?.enabled && balance.data.value < BigInt(status.minBalanceWei);
+  const later = status?.nextEligibleAt && new Date(status.nextEligibleAt).getTime() > Date.now() ? new Date(status.nextEligibleAt) : null;
   return (
     <>
-      <PageHeader
-        eyebrow="Workspace"
-        title="Settings"
-        subtitle={`Organization profile, attached contracts and network details for ${org.name}.`}
-      />
-
-      {!canEdit && (
-        <AlertBanner tone="info" icon="info">
-          <span>
-            You're viewing settings as <strong>{titleCase(org.role)}</strong>. Only an owner can change organization or
-            contract settings.
-          </span>
-        </AlertBanner>
-      )}
-
-      <div className="detail-grid">
-        <div className="detail-main">
-          {/* --------------------------------------------------------- Profile */}
-          <section className="panel">
-            <SectionHeader
-              title="Organization profile"
-              subtitle="Shown across the workspace and on documents generated for your team and vendors."
-            />
-            <form className="form-stack" onSubmit={saveProfile} noValidate>
-              <FormField label="Organization name" htmlFor="set-name" required>
-                <Input
-                  id="set-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  disabled={!canEdit}
-                  maxLength={120}
-                />
-              </FormField>
-              <div className="form-grid form-grid--3">
-                <FormField label="Country" htmlFor="set-country">
-                  <Select id="set-country" value={countryCode} onChange={(event) => setCountryCode(event.target.value)} disabled={!canEdit}>
-                    {countryChoices.map((country) => (
-                      <option key={country.code} value={country.code}>
-                        {country.name} ({country.code})
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-                <FormField label="Base currency" htmlFor="set-currency">
-                  <Select id="set-currency" value={baseCurrency} onChange={(event) => setBaseCurrency(event.target.value)} disabled={!canEdit}>
-                    {["USDC", "USDT", "USD"].map((currency) => (
-                      <option key={currency} value={currency}>
-                        {currency}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-                <FormField label="KYB status" htmlFor="set-kyb" hint="Workflow tracking only — not on-chain verification.">
-                  <Select id="set-kyb" value={kybStatus} onChange={(event) => setKybStatus(event.target.value)} disabled={!canEdit}>
-                    {kybChoices.map((status) => (
-                      <option key={status} value={status}>
-                        {titleCase(status)}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-              </div>
-              <FormError message={profileError} />
-              {canEdit && (
-                <div className="form-actions">
-                  <Button variant="primary" type="submit" loading={profileBusy}>
-                    Save profile
-                  </Button>
-                </div>
-              )}
-            </form>
-          </section>
-
-          {/* ------------------------------------------------------- Contracts */}
-          <section className="panel">
-            <SectionHeader
-              title="On-chain contracts"
-              subtitle="The VeyroPayrollVault and VeyroInvoicePay addresses this workspace uses. Mirrors packages/contracts/deployments/97.json."
-              action={
-                canEdit ? (
-                  <Button variant="secondary" size="sm" icon="sparkle" onClick={fillShared}>
-                    Use shared testnet deployment
-                  </Button>
-                ) : undefined
-              }
-            />
-            <form className="form-stack" onSubmit={saveContracts} noValidate>
-              <FormField
-                label="VeyroPayrollVault address"
-                htmlFor="set-vault"
-                error={contractsFieldErrors.vault}
-                hint="Confidential payroll runs and PAYE tax escrow live here."
-              >
-                <Input
-                  id="set-vault"
-                  className="mono input--mono"
-                  value={vault}
-                  onChange={(event) => setVault(event.target.value)}
-                  disabled={!canEdit}
-                  placeholder="0x…"
-                  spellCheck={false}
-                  autoComplete="off"
-                  invalid={Boolean(contractsFieldErrors.vault)}
-                />
-              </FormField>
-              <FormField
-                label="VeyroInvoicePay address"
-                htmlFor="set-invoice"
-                error={contractsFieldErrors.invoice}
-                hint="Confidential vendor invoices, WHT and batch payments live here."
-              >
-                <Input
-                  id="set-invoice"
-                  className="mono input--mono"
-                  value={invoicePay}
-                  onChange={(event) => setInvoicePay(event.target.value)}
-                  disabled={!canEdit}
-                  placeholder="0x…"
-                  spellCheck={false}
-                  autoComplete="off"
-                  invalid={Boolean(contractsFieldErrors.invoice)}
-                />
-              </FormField>
-              <FormError message={contractsError} />
-              {canEdit ? (
-                <div className="form-actions form-actions--between">
-                  <span className="soft-count">
-                    {org.payrollVaultAddress && org.invoicePayAddress
-                      ? "Both contracts are attached."
-                      : "Attach both contracts to enable on-chain workflows."}
-                  </span>
-                  <Button variant="primary" type="submit" loading={contractsBusy}>
-                    Save contracts
-                  </Button>
-                </div>
-              ) : (
-                <p className="field__hint">Only an owner can change contract addresses.</p>
-              )}
-            </form>
-            <div className="addr-list addr-list--detached">
-              <div className="addr-row">
-                <span>Payroll vault status</span>
-                <span>
-                  {org.payrollVaultAddress ? (
-                    <span className="pill pill--emerald pill--dot">Attached</span>
-                  ) : (
-                    <span className="pill pill--amber">Not attached</span>
-                  )}
-                </span>
-              </div>
-              <div className="addr-row">
-                <span>Invoice pay status</span>
-                <span>
-                  {org.invoicePayAddress ? (
-                    <span className="pill pill--emerald pill--dot">Attached</span>
-                  ) : (
-                    <span className="pill pill--amber">Not attached</span>
-                  )}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* ---------------------------------------------------------- Network */}
-          <section className="panel">
-            <SectionHeader
-              title="Network & verified tokens"
-              subtitle="Only Zama registry-verified confidential wrappers are supported. No mock or custom tokens."
-            />
-            <div className="addr-list">
-              <div className="addr-row">
-                <span>Network</span>
-                <span>
-                  {APP_CONFIG.networkName} · chain {APP_CONFIG.chainId}
-                </span>
-                <span className="addr-row__spacer" />
-              </div>
-              {addressRow("Confidential token (ERC-7984)", APP_CONFIG.tokens.confidential, `${APP_CONFIG.tokens.confidentialSymbol} — registry-verified wrapper`)}
-              {addressRow("Underlying stablecoin", APP_CONFIG.tokens.underlying, `${APP_CONFIG.tokens.underlyingSymbol} — registry underlying`)}
-              {addressRow("Zama wrapper registry", APP_CONFIG.tokens.wrapperRegistry)}
-              {addressRow("VeyroComplianceACL (shared)", APP_CONFIG.sharedContracts.complianceAcl)}
-              {addressRow("VeyroPayrollVault (shared)", APP_CONFIG.sharedContracts.payrollVault)}
-              {addressRow("VeyroInvoicePay (shared)", APP_CONFIG.sharedContracts.invoicePay)}
-            </div>
-          </section>
-        </div>
-
-        {/* ---------------------------------------------------------- Side rail */}
-        <aside className="detail-side">
-          <section className="panel">
-            <SectionHeader title="Session" />
-            <dl className="facts">
-              <div>
-                <dt>Signed in wallet</dt>
-                <dd className="fact-mono">
-                  <span className="mono break">{user?.walletAddress}</span>
-                  {user?.walletAddress && <CopyButton text={user.walletAddress} label="Copy wallet address" />}
-                </dd>
-              </div>
-              <div>
-                <dt>Wallet type</dt>
-                <dd>{session?.walletKind === "local" ? "Local test wallet (this browser only)" : "Browser wallet (EIP-1193)"}</dd>
-              </div>
-              <div>
-                <dt>Membership</dt>
-                <dd>{titleCase(org.role)} of {org.name}</dd>
-              </div>
-              <div>
-                <dt>Workspace created</dt>
-                <dd>{new Date(org.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</dd>
-              </div>
-            </dl>
-            <div className="form-actions form-actions--top">
-              <Button variant="ghost" icon="logout" onClick={() => signOut()}>
-                Sign out of this wallet
-              </Button>
-            </div>
-            {session?.walletKind === "local" && (
-              <p className="field__hint">
-                Your test wallet key is stored only in this browser. Signing out keeps it so you can sign back into the
-                same workspaces.
-              </p>
-            )}
-          </section>
-
-          <section className="panel panel--tip">
-            <div className="tip">
-              <span className="tip__icon">
-                <Icon name="shieldCheck" size={16} />
-              </span>
-              <div>
-                <strong>Owner-only changes</strong>
-                <p>
-                  Organization profile and contract addresses can only be changed by an OWNER. Every update is written
-                  to the audit log with your wallet address.
-                </p>
-              </div>
-            </div>
-          </section>
-        </aside>
-      </div>
+      <Line icon={Fuel} name="Test BNB for fees">
+        <span className="inline-flex flex-wrap items-center justify-end gap-x-4"><span className="num">{Number(formatEther(balance.data.value)).toFixed(4)}</span>
+          {low && !later && !ask.isSuccess && <button type="button" className="-my-2.5 h-12 font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55" disabled={ask.isPending} onClick={() => ask.mutate(undefined, { onSuccess: () => setTimeout(() => void balance.refetch(), 4000) })}>{ask.isPending ? "Sending" : "Get some"}</button>}</span>
+      </Line>
+      {low && later && <p className="pb-3 text-right text-sm text-muted">{ask.isSuccess ? "Sent. It arrives in a few seconds." : `You can get more after ${later.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`}</p>}
+      {ask.error && <div className="pb-3"><Problem>{explain(ask.error)}</Problem></div>}
     </>
   );
 }

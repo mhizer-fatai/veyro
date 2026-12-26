@@ -1,535 +1,127 @@
-import { useMemo, useState, type FormEvent } from "react";
-import { api, errorMessage } from "../lib/api";
-import { TAX_TEMPLATES } from "../lib/config";
-import { bpsToPercentInput, formatBps, formatDate, isAddress, percentToBps, shortAddress } from "../lib/format";
-import { useDocumentTitle, useLoad } from "../lib/hooks";
-import { useSession } from "../state/SessionContext";
-import type { Employee } from "../lib/types";
-import { Icon } from "../components/Icon";
-import { Modal, useToast } from "../components/Modal";
-import {
-  AlertBanner,
-  Button,
-  EmptyState,
-  ErrorBlock,
-  FormField,
-  Input,
-  LoadingBlock,
-  PageHeader,
-  Select,
-  StatusPill,
-  Tabs,
-} from "../components/ui";
+import { Plus, Trash2, Unlink } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { codeOf, type Send } from "../lib/api";
+import { useChange, usePeople, type Employee } from "../lib/account";
+import { formatRate, parseRate, shorten } from "../lib/payroll";
+import { explain } from "../lib/tx";
+import { cleanUsername, inviteMessage, usernameProblem } from "../lib/username";
+import { Box, Button, Chip, dangerLook, field, Field, Group, Handle, More, Page, Problem, Title, WalletMark } from "../ui";
+import { useAsk } from "../ui/Ask";
+import { Copy, copyLink } from "../ui/Copy";
+import { ReadError } from "./Runs";
 
-const DEFAULT_RATE: Record<string, string> = { NG_PAYE: "7.5", KE_PAYE: "10", GH_PAYE: "10", CONTRACTOR_0: "0" };
+type Draft = { username: string; fullName: string; department: string | null; taxBps: number };
 
-function templateLabel(code: string): string {
-  return TAX_TEMPLATES.find((template) => template.code === code)?.label ?? code;
-}
-
-function AddEmployeeModal({
-  orgId,
-  countryCode,
-  onClose,
-  onDone,
-}: {
-  orgId: string;
-  countryCode: string;
-  onClose: () => void;
-  onDone: (employee: Employee) => void;
-}) {
-  const [fullName, setFullName] = useState("");
-  const [walletAddress, setWalletAddress] = useState("");
-  const [email, setEmail] = useState("");
-  const [department, setDepartment] = useState("");
-  const [taxTemplateCode, setTaxTemplateCode] = useState("NG_PAYE");
-  const [taxPercent, setTaxPercent] = useState("7.5");
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const errors: Record<string, string> = {};
-    if (fullName.trim().length < 2) errors.name = "Enter the employee's full name.";
-    if (!isAddress(walletAddress)) errors.wallet = "Enter a valid 0x wallet address.";
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email or leave it blank.";
-    const bps = percentToBps(taxPercent);
-    if (bps === null) errors.rate = "Enter a percentage between 0 and 100.";
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0 || bps === null) return;
-
-    setBusy(true);
-    setError(null);
-    try {
-      const created = await api.employees.create(orgId, {
-        fullName: fullName.trim(),
-        walletAddress: walletAddress.trim().toLowerCase(),
-        ...(email.trim() ? { email: email.trim() } : {}),
-        ...(department.trim() ? { department: department.trim() } : {}),
-        countryCode,
-        taxTemplateCode,
-        taxBps: bps,
-      });
-      onDone(created.employee);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      busy={busy}
-      icon="userPlus"
-      title="Add an employee"
-      subtitle="Links a wallet to your payroll directory. The wallet gets an employee portal automatically — no invitation email needed."
-      size="md"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="add-employee-form" loading={busy} icon="plus">
-            Add employee
-          </Button>
-        </>
-      }
-    >
-      <form id="add-employee-form" className="form-stack" onSubmit={submit} noValidate>
-        <div className="form-grid form-grid--2">
-          <FormField label="Full name" htmlFor="ae-name" required error={fieldErrors.name}>
-            <Input
-              id="ae-name"
-              value={fullName}
-              onChange={(event) => setFullName(event.target.value)}
-              placeholder="e.g. Ada Okafor"
-              maxLength={120}
-              invalid={Boolean(fieldErrors.name)}
-              data-autofocus
-            />
-          </FormField>
-          <FormField label="Email" htmlFor="ae-email" error={fieldErrors.email} hint="Optional">
-            <Input
-              id="ae-email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="ada@company.ng"
-              maxLength={200}
-              invalid={Boolean(fieldErrors.email)}
-            />
-          </FormField>
-        </div>
-        <FormField
-          label="Wallet address"
-          htmlFor="ae-wallet"
-          required
-          error={fieldErrors.wallet}
-          hint={`The employee signs in with this wallet. Country defaults to ${countryCode}.`}
-        >
-          <Input
-            id="ae-wallet"
-            className="mono input--mono"
-            value={walletAddress}
-            onChange={(event) => setWalletAddress(event.target.value)}
-            placeholder="0x…"
-            spellCheck={false}
-            autoComplete="off"
-            invalid={Boolean(fieldErrors.wallet)}
-          />
-        </FormField>
-        <div className="form-grid form-grid--2">
-          <FormField label="Department" htmlFor="ae-dept" hint="Optional">
-            <Input
-              id="ae-dept"
-              value={department}
-              onChange={(event) => setDepartment(event.target.value)}
-              placeholder="e.g. Finance"
-              maxLength={80}
-            />
-          </FormField>
-          <FormField label="Tax template" htmlFor="ae-template">
-            <Select
-              id="ae-template"
-              value={taxTemplateCode}
-              onChange={(event) => {
-                setTaxTemplateCode(event.target.value);
-                setTaxPercent(DEFAULT_RATE[event.target.value] ?? "0");
-              }}
-            >
-              {TAX_TEMPLATES.map((template) => (
-                <option key={template.code} value={template.code}>
-                  {template.label}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-        </div>
-        <FormField
-          label="Withholding rate (%)"
-          htmlFor="ae-rate"
-          required
-          error={fieldErrors.rate}
-          hint="Set this to match your payroll policy. It is applied homomorphically — the rate is public, the amounts are not."
-        >
-          <Input
-            id="ae-rate"
-            type="number"
-            min={0}
-            max={100}
-            step="0.01"
-            value={taxPercent}
-            onChange={(event) => setTaxPercent(event.target.value)}
-            invalid={Boolean(fieldErrors.rate)}
-          />
-        </FormField>
-        {error && <AlertBanner tone="red">{error}</AlertBanner>}
-      </form>
-    </Modal>
-  );
-}
-
-function EditEmployeeModal({
-  orgId,
-  employee,
-  onClose,
-  onDone,
-}: {
-  orgId: string;
-  employee: Employee;
-  onClose: () => void;
-  onDone: (employee: Employee) => void;
-}) {
-  const [fullName, setFullName] = useState(employee.fullName);
-  const [email, setEmail] = useState(employee.email ?? "");
-  const [department, setDepartment] = useState(employee.department ?? "");
-  const [taxTemplateCode, setTaxTemplateCode] = useState(employee.taxTemplateCode);
-  const [taxPercent, setTaxPercent] = useState(bpsToPercentInput(employee.taxBps));
-  const [status, setStatus] = useState(employee.status);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const errors: Record<string, string> = {};
-    if (fullName.trim().length < 2) errors.name = "Enter the employee's full name.";
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email or leave it blank.";
-    const bps = percentToBps(taxPercent);
-    if (bps === null) errors.rate = "Enter a percentage between 0 and 100.";
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0 || bps === null) return;
-
-    setBusy(true);
-    setError(null);
-    try {
-      const updated = await api.employees.update(orgId, employee.id, {
-        fullName: fullName.trim(),
-        email: email.trim() || null,
-        department: department.trim() || null,
-        taxTemplateCode,
-        taxBps: bps,
-        status,
-      });
-      onDone(updated.employee);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      busy={busy}
-      icon="edit"
-      title={`Edit ${employee.fullName}`}
-      subtitle={`Wallet ${shortAddress(employee.walletAddress, 8, 6)} stays linked to this employee.`}
-      size="md"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button variant="primary" type="submit" form="edit-employee-form" loading={busy}>
-            Save changes
-          </Button>
-        </>
-      }
-    >
-      <form id="edit-employee-form" className="form-stack" onSubmit={submit} noValidate>
-        <div className="form-grid form-grid--2">
-          <FormField label="Full name" htmlFor="ee-name" required error={fieldErrors.name}>
-            <Input id="ee-name" value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={120} invalid={Boolean(fieldErrors.name)} />
-          </FormField>
-          <FormField label="Email" htmlFor="ee-email" error={fieldErrors.email}>
-            <Input id="ee-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Optional" maxLength={200} invalid={Boolean(fieldErrors.email)} />
-          </FormField>
-        </div>
-        <div className="form-grid form-grid--2">
-          <FormField label="Department" htmlFor="ee-dept">
-            <Input id="ee-dept" value={department} onChange={(event) => setDepartment(event.target.value)} placeholder="Optional" maxLength={80} />
-          </FormField>
-          <FormField label="Employment status" htmlFor="ee-status">
-            <Select id="ee-status" value={status} onChange={(event) => setStatus(event.target.value)}>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-              <option value="TERMINATED">Terminated</option>
-            </Select>
-          </FormField>
-        </div>
-        <div className="form-grid form-grid--2">
-          <FormField label="Tax template" htmlFor="ee-template">
-            <Select
-              id="ee-template"
-              value={taxTemplateCode}
-              onChange={(event) => {
-                setTaxTemplateCode(event.target.value as Employee["taxTemplateCode"]);
-                setTaxPercent(DEFAULT_RATE[event.target.value] ?? "0");
-              }}
-            >
-              {TAX_TEMPLATES.map((template) => (
-                <option key={template.code} value={template.code}>
-                  {template.label}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          <FormField label="Withholding rate (%)" htmlFor="ee-rate" required error={fieldErrors.rate}>
-            <Input id="ee-rate" type="number" min={0} max={100} step="0.01" value={taxPercent} onChange={(event) => setTaxPercent(event.target.value)} invalid={Boolean(fieldErrors.rate)} />
-          </FormField>
-        </div>
-        <AlertBanner tone="info" icon="info">
-          Changing status here affects future payroll runs only. Already executed payslips keep their own snapshot.
-        </AlertBanner>
-        {error && <AlertBanner tone="red">{error}</AlertBanner>}
-      </form>
-    </Modal>
-  );
-}
-
-type StatusTab = "ALL" | "ACTIVE" | "INACTIVE" | "TERMINATED";
-
+/** Who the business pays. The business adds a username, and the person links their own wallet to it. */
 export function Employees() {
-  useDocumentTitle("Employees");
-  const { currentOrg, user } = useSession();
-  const orgId = currentOrg!.id;
-  const role = currentOrg!.role;
-  const canWrite = role === "OWNER" || role === "OPS_ADMIN";
-  const toast = useToast();
-
-  const [tab, setTab] = useState<StatusTab>("ALL");
-  const [search, setSearch] = useState("");
-  const [addOpen, setAddOpen] = useState(false);
-  const [editing, setEditing] = useState<Employee | null>(null);
-
-  const state = useLoad<Employee[]>(async () => {
-    const response = await api.employees.list(orgId, { limit: 100 });
-    return response.items;
-  }, [orgId]);
-
-  const employees = useMemo(() => state.data ?? [], [state.data]);
-  const counts = useMemo(() => {
-    const map: Record<StatusTab, number> = { ALL: employees.length, ACTIVE: 0, INACTIVE: 0, TERMINATED: 0 };
-    for (const employee of employees) {
-      if (employee.status === "ACTIVE") map.ACTIVE += 1;
-      else if (employee.status === "INACTIVE") map.INACTIVE += 1;
-      else if (employee.status === "TERMINATED") map.TERMINATED += 1;
-    }
-    return map;
-  }, [employees]);
-
-  const query = search.trim().toLowerCase();
-  const filtered = employees.filter(
-    (employee) =>
-      (tab === "ALL" || employee.status === tab) &&
-      (!query ||
-        employee.fullName.toLowerCase().includes(query) ||
-        employee.walletAddress.toLowerCase().includes(query) ||
-        (employee.department ?? "").toLowerCase().includes(query) ||
-        (employee.email ?? "").toLowerCase().includes(query)),
-  );
-
+  const { data: people, error, refetch } = usePeople();
+  const waiting = people?.filter((one) => one.claimStatus !== "CLAIMED").length ?? 0;
   return (
-    <>
-      <PageHeader
-        eyebrow="People"
-        title="Employees"
-        subtitle="Your payroll directory. Each wallet gets an employee portal automatically and can see only its own encrypted payslips."
-        actions={
-          <>
-            <Button variant="ghost" size="sm" icon="refresh" onClick={state.reload} loading={state.loading}>
-              Refresh
-            </Button>
-            {canWrite && (
-              <Button variant="primary" icon="userPlus" onClick={() => setAddOpen(true)}>
-                Add employee
-              </Button>
-            )}
-          </>
-        }
-      />
+    <Page head={<Title>Employees</Title>} aside={<Add list={people ?? []} />}>
+      {error ? <ReadError error={error} retry={refetch} />
+        : !people ? <p className="text-muted" role="status">Reading your list</p>
+        : <Group title={people.length === 0 ? "No employees yet" : `${people.length} ${people.length === 1 ? "employee" : "employees"}`} action={waiting > 0 && <p className="text-sm text-muted">{waiting} pending</p>}>
+          {people.length === 0 ? <p className="py-5 text-muted">Add someone by username and name. Then send them the message, so they can claim it with their own wallet.</p>
+            : <ul>{people.map((one) => <li key={one.id} className="border-t border-line first:border-0"><Edit person={one} /></li>)}</ul>}
+        </Group>}
+    </Page>
+  );
+}
 
-      {state.loading && !state.data ? (
-        <LoadingBlock label="Loading employees…" />
-      ) : state.error && !state.data ? (
-        <ErrorBlock message={state.error} onRetry={state.reload} />
-      ) : (
-        <div className="panel panel--flush">
-          <div className="panel__tabs panel__tabs--split">
-            <Tabs
-              tabs={[
-                { id: "ALL", label: "All", count: counts.ALL },
-                { id: "ACTIVE", label: "Active", count: counts.ACTIVE },
-                { id: "INACTIVE", label: "Inactive", count: counts.INACTIVE },
-                { id: "TERMINATED", label: "Terminated", count: counts.TERMINATED },
-              ]}
-              active={tab}
-              onChange={(id) => setTab(id as StatusTab)}
-            />
-            <div className="panel__filter">
-              <div className="search-field">
-                <Icon name="search" size={15} />
-                <input
-                  type="search"
-                  className="search-field__input"
-                  placeholder="Search name, wallet, department…"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  aria-label="Search employees"
-                />
-              </div>
-            </div>
-          </div>
+/** The server keeps whoever was removed, with their username. Someone who comes back gets their old entry again. */
+async function addPerson(send: Send, path: string, person: Draft) {
+  try {
+    return await send("POST", `${path}/employees`, { ...person, department: person.department ?? undefined });
+  } catch (error) {
+    if (codeOf(error) !== "username_taken") throw error;
+    const { items } = await send<{ items: Employee[] }>("GET", `${path}/employees?status=INACTIVE&limit=100&search=${encodeURIComponent(person.username)}`);
+    const old = items.find((one) => one.username === person.username);
+    if (!old) throw error;
+    const { username: _, ...rest } = person;
+    return send("PATCH", `${path}/employees/${old.id}`, { ...rest, status: "ACTIVE" });
+  }
+}
 
-          {filtered.length === 0 ? (
-            <EmptyState
-              icon="users"
-              title={employees.length === 0 ? "No employees yet" : "No employees match your search"}
-              description={
-                employees.length === 0
-                  ? "Add the people you pay. They'll be able to sign in with their wallet and view their own encrypted payslips after a run executes."
-                  : "Try a different status or clear the search."
-              }
-              action={
-                employees.length === 0 && canWrite ? (
-                  <Button variant="secondary" size="sm" icon="userPlus" onClick={() => setAddOpen(true)}>
-                    Add employee
-                  </Button>
-                ) : employees.length > 0 && (search || tab !== "ALL") ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setSearch("");
-                      setTab("ALL");
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : !canWrite && employees.length === 0 ? (
-                  <span className="muted">An owner or ops admin can add employees.</span>
-                ) : undefined
-              }
-            />
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Employee</th>
-                    <th>Department</th>
-                    <th>Country</th>
-                    <th>Tax template</th>
-                    <th>Withheld</th>
-                    <th>Status</th>
-                    <th>Added</th>
-                    {canWrite && <th aria-label="Actions" />}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((employee) => {
-                    const isMe = employee.walletAddress.toLowerCase() === (user?.walletAddress ?? "").toLowerCase();
-                    return (
-                      <tr key={employee.id}>
-                        <td>
-                          <div className="person-cell">
-                            <span className="avatar avatar--mint">{employee.fullName.slice(0, 2).toUpperCase()}</span>
-                            <div>
-                              <div className="cell-strong">
-                                {employee.fullName}
-                                {isMe && <span className="you-tag">You</span>}
-                              </div>
-                              <div className="cell-sub mono" title={employee.walletAddress}>
-                                {shortAddress(employee.walletAddress, 8, 6)}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="cell-muted">{employee.department ?? <span className="muted">—</span>}</td>
-                        <td className="cell-muted">{employee.countryCode}</td>
-                        <td>{templateLabel(employee.taxTemplateCode)}</td>
-                        <td className="nowrap">{formatBps(employee.taxBps)}</td>
-                        <td>
-                          <StatusPill status={employee.status} dot />
-                        </td>
-                        <td className="cell-muted nowrap">{formatDate(employee.createdAt)}</td>
-                        {canWrite && (
-                          <td className="cell-action">
-                            <Button variant="ghost" size="sm" icon="edit" onClick={() => setEditing(employee)}>
-                              Edit
-                            </Button>
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+function Add({ list }: { list: Employee[] }) {
+  const [draft, setDraft] = useState({ fullName: "", username: "", department: "", rate: "" });
+  const [tried, setTried] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  const [taken, setTaken] = useState("");
+  const add = useChange<Draft>(addPerson);
+  const username = cleanUsername(draft.username), rate = parseRate(draft.rate);
+  const problems = {
+    fullName: draft.fullName.trim() ? null : "Enter their name",
+    username: usernameProblem(draft.username) ?? (list.some((one) => one.username === username) ? `@${username} is already on your list` : taken === username ? `@${username} is taken. Try another one.` : null),
+    rate: rate === null ? "Enter 0 to 100" : null,
+  };
+  const show = (key: keyof typeof problems) => (tried ? problems[key] : null);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    setAdded(null);
+    if (Object.values(problems).some(Boolean) || rate === null) return;
+    add.mutate({ username, fullName: draft.fullName.trim(), department: draft.department.trim() || null, taxBps: rate }, {
+      onSuccess: () => { setDraft({ fullName: "", username: "", department: "", rate: draft.rate }); setTried(false); setAdded(username); },
+      onError: (error) => codeOf(error) === "username_taken" && setTaken(username),
+    });
+  };
+  const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
+  return (
+    <Box data-part="block" className="py-6">
+      <h2 className="text-xl">Add an employee</h2>
+      <p className="mt-1.5 text-muted">You choose a username. They link their own wallet to it, so you never type an address.</p>
+      <form onSubmit={submit} noValidate className="mt-5 grid grid-cols-[1fr_6.5rem] items-start gap-3">
+        <Field id="full-name" label="Full name" problem={show("fullName")} className="col-span-2">{(props) => <input {...props} value={draft.fullName} maxLength={120} autoComplete="off" onChange={(e) => set({ fullName: e.target.value })} />}</Field>
+        <Field id="username" label="Username" problem={show("username")} className="col-span-2">{(props) => <Handle {...props} value={draft.username} onChange={(e) => set({ username: e.target.value })} />}</Field>
+        <Field id="department" label="Department, optional">{(props) => <input {...props} value={draft.department} maxLength={80} autoComplete="off" onChange={(e) => set({ department: e.target.value })} />}</Field>
+        <Field id="rate" label="Tax rate, %" problem={show("rate")}>{(props) => <input {...props} value={draft.rate} inputMode="decimal" autoComplete="off" onChange={(e) => set({ rate: e.target.value })} />}</Field>
+        <Button type="submit" className="col-span-2 mt-1 h-12" disabled={add.isPending}>{!add.isPending && <Plus aria-hidden="true" />}{add.isPending ? "Saving" : "Add employee"}</Button>
+      </form>
+      {add.error && codeOf(add.error) !== "username_taken" && <div className="mt-4"><Problem>{explain(add.error)}</Problem></div>}
+      {added && list.some((one) => one.username === added && one.claimStatus !== "CLAIMED") && <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 border-t border-line pt-3"><p role="status" className="font-medium">@{added} is added</p><Copy text={inviteMessage(added)} look={copyLink}>Copy invite message</Copy></div>}
+    </Box>
+  );
+}
+
+function Edit({ person }: { person: Employee }) {
+  const ask = useAsk();
+  const claimed = person.claimStatus === "CLAIMED";
+  const [draft, setDraft] = useState({ fullName: person.fullName, username: person.username, department: person.department ?? "", rate: String(person.taxBps / 100) });
+  const change = useChange<object>((send, path, patch) => send("PATCH", `${path}/employees/${person.id}`, patch));
+  const release = useChange((send, path) => send("POST", `${path}/employees/${person.id}/release-claim`));
+  const rate = parseRate(draft.rate), username = cleanUsername(draft.username), usernameWrong = claimed ? null : usernameProblem(draft.username);
+  const patch = {
+    ...(draft.fullName.trim() !== person.fullName && { fullName: draft.fullName.trim() }),
+    ...(!claimed && username !== person.username && { username }),
+    ...((draft.department.trim() || null) !== person.department && { department: draft.department.trim() || null }),
+    ...(rate !== null && rate !== person.taxBps && { taxBps: rate }),
+  };
+  const busy = change.isPending || release.isPending, error = change.error ?? release.error;
+  const id = (name: string) => `${name}-${person.id}`;
+  const remove = async () => { if (await ask({ title: `Remove ${person.fullName}?`, note: "They no longer show up in new payrolls. What you already paid stays as it is.", yes: "Remove", danger: true })) change.mutate({ status: "INACTIVE" }); };
+  const free = async () => { if (await ask({ title: `Release @${person.username}?`, note: `This unlinks the wallet ${shorten(person.walletAddress ?? "")}. You cannot pay ${person.fullName} until someone claims the username again. Do this if the wrong person claimed it, or if they lost their wallet.`, yes: "Release", danger: true })) release.mutate(); };
+  return (
+    <details className="group">
+      <summary className="flex min-h-18 list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
+        {person.walletAddress ? <WalletMark address={person.walletAddress} /> : <span className="no-wallet" aria-hidden="true" />}
+        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{person.fullName}</span><span className="block truncate text-sm text-muted">@{person.username}{person.department && `, ${person.department}`}</span></span>
+        <span className="hidden text-sm whitespace-nowrap text-muted sm:block">{formatRate(person.taxBps)} tax</span>
+        <Chip tone={claimed ? "green" : "orange"}>{claimed ? "Claimed" : "Pending claim"}</Chip>
+        <More />
+      </summary>
+      {claimed ? <p className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line text-sm text-muted">Gets paid in {shorten(person.walletAddress ?? "")}<button type="button" className={dangerLook} disabled={busy} onClick={free}><Unlink aria-hidden="true" />Release claim</button></p>
+        : <p className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line text-sm text-muted">Awaiting @{person.username}. You can pay them once they claim it.<Copy text={inviteMessage(person.username)} look={copyLink}>Copy invite message</Copy></p>}
+      <form onSubmit={(e) => { e.preventDefault(); if (Object.keys(patch).length) change.mutate(patch); }} noValidate className="grid grid-cols-[1fr_6.5rem] items-start gap-3 border-t border-line pt-4 pb-3">
+        <Field id={id("name")} label="Full name" className="col-span-2">{(props) => <input {...props} className={`${field} mt-1`} value={draft.fullName} maxLength={120} autoComplete="off" aria-invalid={!draft.fullName.trim()} onChange={(e) => setDraft({ ...draft, fullName: e.target.value })} />}</Field>
+        {!claimed && <Field id={id("username")} label="Username" problem={usernameWrong} className="col-span-2">{(props) => <Handle {...props} value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} />}</Field>}
+        <Field id={id("department")} label="Department">{(props) => <input {...props} value={draft.department} maxLength={80} autoComplete="off" onChange={(e) => setDraft({ ...draft, department: e.target.value })} />}</Field>
+        <Field id={id("rate")} label="Tax rate, %">{(props) => <input {...props} value={draft.rate} inputMode="decimal" autoComplete="off" aria-invalid={rate === null} onChange={(e) => setDraft({ ...draft, rate: e.target.value })} />}</Field>
+        <div className="col-span-2 flex items-center justify-between gap-4">
+          <button type="button" className={dangerLook} disabled={busy} onClick={remove}><Trash2 aria-hidden="true" />Remove</button>
+          <Button type="submit" kind="quiet" disabled={busy || !Object.keys(patch).length || !draft.fullName.trim() || rate === null || !!usernameWrong}>{busy ? "Saving" : "Save"}</Button>
         </div>
-      )}
-
-      <div className="info-strip">
-        <Icon name="info" size={16} />
-        <p>
-          <strong>Portal access is automatic.</strong> Adding an employee creates an active WORKER membership for that
-          wallet and links it to this directory — no invitation email, password or seed phrase required.
-        </p>
-      </div>
-
-      {addOpen && (
-        <AddEmployeeModal
-          orgId={orgId}
-          countryCode={currentOrg!.countryCode}
-          onClose={() => setAddOpen(false)}
-          onDone={(employee) => {
-            setAddOpen(false);
-            toast.success(`${employee.fullName} added. Portal access is ready for ${shortAddress(employee.walletAddress)}.`);
-            state.reload();
-          }}
-        />
-      )}
-
-      {editing && (
-        <EditEmployeeModal
-          orgId={orgId}
-          employee={editing}
-          onClose={() => setEditing(null)}
-          onDone={(employee) => {
-            setEditing(null);
-            toast.success(`${employee.fullName} updated.`);
-            state.reload();
-          }}
-        />
-      )}
-    </>
+        {error && <div className="col-span-2"><Problem>{explain(error)}</Problem></div>}
+      </form>
+    </details>
   );
 }
