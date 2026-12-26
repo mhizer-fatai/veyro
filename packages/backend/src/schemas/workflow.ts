@@ -1,12 +1,5 @@
 import { z } from "zod";
-import {
-  bytes32Schema,
-  dateOnlySchema,
-  isoDateTimeSchema,
-  paginationSchema,
-  uuidSchema,
-  walletSchema,
-} from "../http/schema.js";
+import { bytes32Schema, dateOnlySchema, paginationSchema, usernameSchema, uuidSchema } from "../http/schema.js";
 
 // ---------------------------------------------------------------------------
 // Payroll
@@ -15,7 +8,6 @@ import {
 export const payrollRunStatusSchema = z.enum([
   "DRAFT",
   "PENDING_BUDGET_CHECK",
-  "AWAITING_APPROVAL",
   "CERTIFIED",
   "EXECUTED",
   "CANCELLED",
@@ -34,9 +26,7 @@ export const createPayrollRunBody = z.object({
   payslips: z
     .array(
       z.object({
-        employeeId: uuidSchema.optional(),
-        walletAddress: walletSchema,
-        taxBps: z.number().int().min(0).max(10000),
+        employeeId: uuidSchema,
         grossHandle: bytes32Schema,
         taxHandle: bytes32Schema,
         netHandle: bytes32Schema,
@@ -67,26 +57,11 @@ export const executePayrollBody = z.object({
 
 export const cancelBody = z.object({ txHash: bytes32Schema.optional() });
 
-export const auditorGrantBody = z.object({
-  auditorWallet: walletSchema,
-  txHash: bytes32Schema,
-});
-
-export const disclosureBody = z.object({
-  onchainGrantId: bytes32Schema,
-  viewerWallet: walletSchema,
-  label: z.string().trim().min(1).max(120).optional(),
-  expiresAt: isoDateTimeSchema,
-  txHashGranted: bytes32Schema.optional(),
-});
-
-export const revokeDisclosureBody = z.object({ txHashRevoked: bytes32Schema.optional() });
-
 // ---------------------------------------------------------------------------
-// Invoices
+// Bills / invoices + Get paid
 // ---------------------------------------------------------------------------
 
-export const invoiceStatusSchema = z.enum(["DRAFT", "PENDING_APPROVAL", "APPROVED", "PAID", "CANCELLED"]);
+export const invoiceStatusSchema = z.enum(["DRAFT", "APPROVED", "PAID", "CANCELLED"]);
 
 export const createInvoiceBody = z.object({
   onchainInvoiceId: bytes32Schema,
@@ -114,6 +89,10 @@ export const listInvoicesQuery = paginationSchema.extend({
   vendorId: uuidSchema.optional(),
 });
 
+export const listIncomingInvoicesQuery = paginationSchema.extend({
+  status: invoiceStatusSchema.optional(),
+});
+
 export const payInvoiceBody = z.object({ txHash: bytes32Schema });
 
 export const batchPayInvoicesBody = z.object({
@@ -122,58 +101,7 @@ export const batchPayInvoicesBody = z.object({
 });
 
 // ---------------------------------------------------------------------------
-// Approvals
+// Username claim (Employee)
 // ---------------------------------------------------------------------------
 
-export const approvalStatusSchema = z.enum(["PENDING", "APPROVED", "REJECTED"]);
-export const approvalEntitySchema = z.enum(["PAYROLL_RUN", "INVOICE"]);
-
-export const listApprovalsQuery = paginationSchema.extend({
-  status: approvalStatusSchema.optional(),
-  entityType: approvalEntitySchema.optional(),
-  entityId: uuidSchema.optional(),
-});
-
-export const approvalDecisionBody = z.object({
-  decision: z.enum(["APPROVE", "REJECT"]),
-  note: z.string().trim().max(500).optional(),
-});
-
-// ---------------------------------------------------------------------------
-// Compliance: auditors, access grants, disclosures, audit log
-// ---------------------------------------------------------------------------
-
-export const addAuditorBody = z.object({
-  auditorWallet: walletSchema,
-  displayName: z.string().trim().min(1).max(120).optional(),
-  firm: z.string().trim().min(1).max(120).optional(),
-  txHashSet: bytes32Schema.optional(),
-});
-
-export const updateAuditorBody = z
-  .object({
-    approved: z.boolean().optional(),
-    displayName: z.string().trim().min(1).max(120).optional(),
-    firm: z.string().trim().min(1).max(120).optional(),
-    txHashSet: bytes32Schema.optional(),
-  })
-  .refine((value) => Object.keys(value).length > 0, { message: "At least one field must be provided" });
-
-export const disclosureEntitySchema = z.enum(["PAYSLIP", "INVOICE"]);
-
-export const listAuditorGrantsQuery = z.object({
-  auditorWallet: walletSchema.optional(),
-  entityType: approvalEntitySchema.optional(),
-  entityId: uuidSchema.optional(),
-});
-
-export const listDisclosuresQuery = paginationSchema.extend({
-  entityType: disclosureEntitySchema.optional(),
-  entityId: uuidSchema.optional(),
-});
-
-export const auditLogQuery = paginationSchema.extend({
-  action: z.string().trim().min(1).max(80).optional(),
-  entityType: z.string().trim().min(1).max(40).optional(),
-  entityId: z.string().trim().min(1).max(80).optional(),
-});
+export const claimEmployeeBody = z.object({ username: usernameSchema });

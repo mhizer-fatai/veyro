@@ -4,7 +4,6 @@ import { dateOnly, iso } from "./mappers.js";
 export type PayrollRunStatus =
   | "DRAFT"
   | "PENDING_BUDGET_CHECK"
-  | "AWAITING_APPROVAL"
   | "CERTIFIED"
   | "EXECUTED"
   | "CANCELLED";
@@ -24,7 +23,7 @@ export interface PayrollRunRecord {
   budgetPassed: boolean | null;
   taxEscrowHandle: string | null;
   createdBy: string | null;
-  approvedBy: string | null;
+  confirmedBy: string | null;
   txHashCreated: string | null;
   txHashBudgetRequested: string | null;
   txHashBudgetCertified: string | null;
@@ -63,7 +62,7 @@ interface PayrollRunRow {
   budget_passed: boolean | null;
   tax_escrow_handle: string | null;
   created_by: string | null;
-  approved_by: string | null;
+  confirmed_by: string | null;
   tx_hash_created: string | null;
   tx_hash_budget_requested: string | null;
   tx_hash_budget_certified: string | null;
@@ -89,7 +88,7 @@ interface PayslipRow {
 
 const RUN_COLUMNS = `id, org_id, onchain_run_id, label, to_char(period_start, 'YYYY-MM-DD') AS period_start,
   to_char(period_end, 'YYYY-MM-DD') AS period_end, status, total_gross_handle, total_tax_handle,
-  total_net_handle, within_budget_handle, budget_passed, tax_escrow_handle, created_by, approved_by,
+  total_net_handle, within_budget_handle, budget_passed, tax_escrow_handle, created_by, confirmed_by,
   tx_hash_created, tx_hash_budget_requested, tx_hash_budget_certified, tx_hash_executed,
   tx_hash_cancelled, created_at, updated_at, executed_at`;
 
@@ -112,7 +111,7 @@ function mapRun(row: PayrollRunRow): PayrollRunRecord {
     budgetPassed: row.budget_passed,
     taxEscrowHandle: row.tax_escrow_handle,
     createdBy: row.created_by,
-    approvedBy: row.approved_by,
+    confirmedBy: row.confirmed_by,
     txHashCreated: row.tx_hash_created,
     txHashBudgetRequested: row.tx_hash_budget_requested,
     txHashBudgetCertified: row.tx_hash_budget_certified,
@@ -236,7 +235,7 @@ export interface PayrollRunPatch {
   withinBudgetHandle?: string | null;
   budgetPassed?: boolean | null;
   taxEscrowHandle?: string | null;
-  approvedBy?: string | null;
+  confirmedBy?: string | null;
   txHashCreated?: string | null;
   txHashBudgetRequested?: string | null;
   txHashBudgetCertified?: string | null;
@@ -262,7 +261,7 @@ export async function updatePayrollRun(
   if (patch.withinBudgetHandle !== undefined) columns.within_budget_handle = patch.withinBudgetHandle;
   if (patch.budgetPassed !== undefined) columns.budget_passed = patch.budgetPassed;
   if (patch.taxEscrowHandle !== undefined) columns.tax_escrow_handle = patch.taxEscrowHandle;
-  if (patch.approvedBy !== undefined) columns.approved_by = patch.approvedBy;
+  if (patch.confirmedBy !== undefined) columns.confirmed_by = patch.confirmedBy;
   if (patch.txHashCreated !== undefined) columns.tx_hash_created = patch.txHashCreated;
   if (patch.txHashBudgetRequested !== undefined) columns.tx_hash_budget_requested = patch.txHashBudgetRequested;
   if (patch.txHashBudgetCertified !== undefined) columns.tx_hash_budget_certified = patch.txHashBudgetCertified;
@@ -372,7 +371,7 @@ export async function listPayslipsByWallet(db: DbExecutor, walletAddress: string
      FROM payslips p
      JOIN payroll_runs r ON r.id = p.run_id
      JOIN organizations o ON o.id = r.org_id
-     WHERE p.wallet_address = $1
+     WHERE p.wallet_address = $1 AND r.status = 'EXECUTED'
      ORDER BY p.created_at DESC, p.position ASC`,
     [walletAddress],
   );

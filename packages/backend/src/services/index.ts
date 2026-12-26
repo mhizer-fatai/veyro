@@ -4,10 +4,8 @@ import { createOrganizationsService } from "./organizations.js";
 import { createDirectoriesService } from "./directories.js";
 import { createPayrollService } from "./payroll.js";
 import { createInvoicesService } from "./invoices.js";
-import { createApprovalsService } from "./approvals.js";
-import { createComplianceService } from "./compliance.js";
+import { createClaimsService } from "./claims.js";
 import { createRelayerService } from "./relayer.js";
-import { createAuditService } from "./audit.js";
 
 export interface ServiceDeps {
   relayerChain: RelayerChain | null;
@@ -21,10 +19,8 @@ export function createServices(db: Db, deps: ServiceDeps) {
     directories: createDirectoriesService(db),
     payroll: createPayrollService(db),
     invoices: createInvoicesService(db),
-    approvals: createApprovalsService(db),
-    compliance: createComplianceService(db),
+    claims: createClaimsService(db),
     relayer: createRelayerService({ db, chain: deps.relayerChain, config: deps.relayerConfig }),
-    audit: createAuditService(db),
   };
 }
 

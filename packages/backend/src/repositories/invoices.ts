@@ -1,7 +1,7 @@
 import type { DbExecutor } from "../db/types.js";
 import { dateOnly, iso } from "./mappers.js";
 
-export type InvoiceStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "PAID" | "CANCELLED";
+export type InvoiceStatus = "DRAFT" | "APPROVED" | "PAID" | "CANCELLED";
 
 export interface InvoiceRecord {
   id: string;
@@ -19,7 +19,7 @@ export interface InvoiceRecord {
   netHandle: string | null;
   attachmentSha256: string | null;
   createdBy: string | null;
-  approvedBy: string | null;
+  confirmedBy: string | null;
   txHashCreated: string | null;
   txHashPaid: string | null;
   txHashCancelled: string | null;
@@ -43,7 +43,7 @@ interface InvoiceRow {
   net_handle: string | null;
   attachment_sha256: string | null;
   created_by: string | null;
-  approved_by: string | null;
+  confirmed_by: string | null;
   tx_hash_created: string | null;
   tx_hash_paid: string | null;
   tx_hash_cancelled: string | null;
@@ -53,7 +53,7 @@ interface InvoiceRow {
 
 const INVOICE_COLUMNS = `id, org_id, vendor_id, onchain_invoice_id, reference_hash, invoice_number, po_number,
   to_char(due_date, 'YYYY-MM-DD') AS due_date, wht_bps, status, amount_handle, wht_handle, net_handle,
-  attachment_sha256, created_by, approved_by, tx_hash_created, tx_hash_paid, tx_hash_cancelled,
+  attachment_sha256, created_by, confirmed_by, tx_hash_created, tx_hash_paid, tx_hash_cancelled,
   created_at, paid_at`;
 
 function mapInvoice(row: InvoiceRow): InvoiceRecord {
@@ -73,7 +73,7 @@ function mapInvoice(row: InvoiceRow): InvoiceRecord {
     netHandle: row.net_handle,
     attachmentSha256: row.attachment_sha256,
     createdBy: row.created_by,
-    approvedBy: row.approved_by,
+    confirmedBy: row.confirmed_by,
     txHashCreated: row.tx_hash_created,
     txHashPaid: row.tx_hash_paid,
     txHashCancelled: row.tx_hash_cancelled,
@@ -182,7 +182,7 @@ export interface InvoicePatch {
   amountHandle?: string | null;
   whtHandle?: string | null;
   netHandle?: string | null;
-  approvedBy?: string | null;
+  confirmedBy?: string | null;
   txHashCreated?: string | null;
   txHashPaid?: string | null;
   txHashCancelled?: string | null;
@@ -200,7 +200,7 @@ export async function updateInvoice(
   if (patch.amountHandle !== undefined) columns.amount_handle = patch.amountHandle;
   if (patch.whtHandle !== undefined) columns.wht_handle = patch.whtHandle;
   if (patch.netHandle !== undefined) columns.net_handle = patch.netHandle;
-  if (patch.approvedBy !== undefined) columns.approved_by = patch.approvedBy;
+  if (patch.confirmedBy !== undefined) columns.confirmed_by = patch.confirmedBy;
   if (patch.txHashCreated !== undefined) columns.tx_hash_created = patch.txHashCreated;
   if (patch.txHashPaid !== undefined) columns.tx_hash_paid = patch.txHashPaid;
   if (patch.txHashCancelled !== undefined) columns.tx_hash_cancelled = patch.txHashCancelled;
@@ -255,28 +255,96 @@ export async function listInvoices(
   return { total: Number(totalResult.rows[0]?.count ?? "0"), items: result.rows.map(mapInvoice) };
 }
 
-export interface VendorInvoiceRecord extends InvoiceRecord {
-  orgName: string;
-  vendorLegalName: string | null;
+// ---------------------------------------------------------------------------
+// Get paid — the payee (supplier) business side of the same invoices
+// ---------------------------------------------------------------------------
+
+export interface IncomingInvoiceRecord extends InvoiceRecord {
+  buyerOrgName: string;
+  buyerOrgUsername: string;
 }
 
-export async function listInvoicesByVendorWallet(db: DbExecutor, walletAddress: string): Promise<VendorInvoiceRecord[]> {
-  const result = await db.query<InvoiceRow & { org_name: string; vendor_legal_name: string | null }>(
-    `SELECT i.id, i.org_id, i.vendor_id, i.onchain_invoice_id, i.reference_hash, i.invoice_number, i.po_number,
-            to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.wht_bps, i.status, i.amount_handle, i.wht_handle,
-            i.net_handle, i.attachment_sha256, i.created_by, i.approved_by, i.tx_hash_created, i.tx_hash_paid,
-            i.tx_hash_cancelled, i.created_at, i.paid_at,
-            o.name AS org_name, v.legal_name AS vendor_legal_name
-     FROM invoices i
-     JOIN organizations o ON o.id = i.org_id
-     JOIN vendors v ON v.id = i.vendor_id
-     WHERE v.wallet_address = $1
-     ORDER BY i.created_at DESC, i.id DESC`,
-    [walletAddress],
-  );
-  return result.rows.map((row) => ({
+export interface IncomingInvoiceSummary {
+  awaitingPayment: number;
+  paid: number;
+}
+
+type IncomingRow = InvoiceRow & { buyer_org_name: string; buyer_org_username: string };
+
+const INCOMING_COLUMNS = `i.id, i.org_id, i.vendor_id, i.onchain_invoice_id, i.reference_hash, i.invoice_number,
+  i.po_number, to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.wht_bps, i.status, i.amount_handle,
+  i.wht_handle, i.net_handle, i.attachment_sha256, i.created_by, i.confirmed_by, i.tx_hash_created,
+  i.tx_hash_paid, i.tx_hash_cancelled, i.created_at, i.paid_at,
+  b.name AS buyer_org_name, b.username AS buyer_org_username`;
+
+const INCOMING_FROM = `FROM invoices i
+  JOIN vendors v ON v.id = i.vendor_id
+  JOIN organizations b ON b.id = i.org_id`;
+
+// Draft and newly confirmed bills belong to the payer's private workspace until
+// they are confirmed (APPROVED); PAID and CANCELLED stay visible for history.
+const INCOMING_VISIBLE = `i.status IN ('APPROVED', 'PAID', 'CANCELLED')`;
+
+function mapIncoming(row: IncomingRow): IncomingInvoiceRecord {
+  return {
     ...mapInvoice(row),
-    orgName: row.org_name,
-    vendorLegalName: row.vendor_legal_name,
-  }));
+    buyerOrgName: row.buyer_org_name,
+    buyerOrgUsername: row.buyer_org_username,
+  };
+}
+
+export async function listIncomingInvoices(
+  db: DbExecutor,
+  orgId: string,
+  filters: { status?: InvoiceStatus; limit: number; offset: number },
+): Promise<{ items: IncomingInvoiceRecord[]; total: number; summary: IncomingInvoiceSummary }> {
+  const where = [`v.supplier_org_id = $1`, INCOMING_VISIBLE];
+  const values: unknown[] = [orgId];
+  let index = 2;
+  if (filters.status) {
+    where.push(`i.status = $${index}`);
+    values.push(filters.status);
+    index += 1;
+  }
+
+  const summaryResult = await db.query<{ awaiting: string; paid: string }>(
+    `SELECT count(*) FILTER (WHERE i.status = 'APPROVED')::text AS awaiting,
+            count(*) FILTER (WHERE i.status = 'PAID')::text AS paid
+       ${INCOMING_FROM}
+      WHERE v.supplier_org_id = $1 AND ${INCOMING_VISIBLE}`,
+    [orgId],
+  );
+  const totalResult = await db.query<{ count: string }>(
+    `SELECT count(*)::text AS count ${INCOMING_FROM} WHERE ${where.join(" AND ")}`,
+    values,
+  );
+  const result = await db.query<IncomingRow>(
+    `SELECT ${INCOMING_COLUMNS} ${INCOMING_FROM}
+      WHERE ${where.join(" AND ")}
+      ORDER BY i.created_at DESC, i.id DESC LIMIT $${index} OFFSET $${index + 1}`,
+    [...values, filters.limit, filters.offset],
+  );
+
+  return {
+    total: Number(totalResult.rows[0]?.count ?? "0"),
+    summary: {
+      awaitingPayment: Number(summaryResult.rows[0]?.awaiting ?? "0"),
+      paid: Number(summaryResult.rows[0]?.paid ?? "0"),
+    },
+    items: result.rows.map(mapIncoming),
+  };
+}
+
+export async function getIncomingInvoice(
+  db: DbExecutor,
+  orgId: string,
+  invoiceId: string,
+): Promise<IncomingInvoiceRecord | null> {
+  const result = await db.query<IncomingRow>(
+    `SELECT ${INCOMING_COLUMNS} ${INCOMING_FROM}
+      WHERE v.supplier_org_id = $1 AND i.id = $2 AND ${INCOMING_VISIBLE}`,
+    [orgId, invoiceId],
+  );
+  const row = result.rows[0];
+  return row ? mapIncoming(row) : null;
 }

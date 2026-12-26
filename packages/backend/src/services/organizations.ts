@@ -1,25 +1,28 @@
-import type { Db, DbExecutor } from "../db/types.js";
+import type { Db } from "../db/types.js";
 import type { AuthContext } from "../auth/guard.js";
-import { BadRequestError, ConflictError, NotFoundError } from "../errors.js";
+import { ConflictError, NotFoundError, UsernameTakenError, isUniqueViolation } from "../errors.js";
 import * as orgs from "../repositories/organizations.js";
-import type { OrgRole, OrganizationRecord, OrganizationWithRole, MemberRecord } from "../repositories/organizations.js";
+import type { OrganizationRecord } from "../repositories/organizations.js";
+import * as usernames from "../repositories/usernames.js";
 import { insertAuditLog } from "../repositories/audit.js";
 
+/** Resolved ownership context attached by the org owner guard. */
 export interface MembershipContext {
   orgId: string;
   userId: string;
   walletAddress: string;
-  role: OrgRole;
 }
 
 export interface CreateOrganizationInput {
   name: string;
+  username: string;
   countryCode?: string;
   baseCurrency?: string;
 }
 
 export interface UpdateOrganizationInput {
   name?: string;
+  username?: string;
   countryCode?: string;
   kybStatus?: string;
   baseCurrency?: string;
@@ -27,78 +30,47 @@ export interface UpdateOrganizationInput {
   invoicePayAddress?: string | null;
 }
 
+/**
+ * Business workspaces. There is exactly one account type on this side: the
+ * wallet that creates a workspace is its owner and performs every action.
+ */
 export function createOrganizationsService(db: Db) {
-  async function updateMemberInternal(
-    actor: AuthContext,
-    membership: MembershipContext,
-    targetUserId: string,
-    patch: { role?: OrgRole; status?: "ACTIVE" | "INVITED" | "REVOKED" },
-  ): Promise<MemberRecord> {
-    return db.transaction(async (tx) => {
-      const target = await orgs.getMember(tx, membership.orgId, targetUserId);
-      if (!target) throw new NotFoundError("Member not found");
-
-      const isActiveOwner = target.role === "OWNER" && target.status === "ACTIVE";
-      const demotingOwner = patch.role !== undefined && patch.role !== "OWNER";
-      const deactivatingOwner = patch.status !== undefined && patch.status !== "ACTIVE";
-      if (isActiveOwner && (demotingOwner || deactivatingOwner)) {
-        const owners = await orgs.countActiveOwners(tx, membership.orgId);
-        if (owners <= 1) throw new ConflictError("Organization must keep at least one active OWNER");
-      }
-
-      if (patch.status === "ACTIVE" && target.status !== "ACTIVE") {
-        // Reactivation keeps the existing role unless a new one is supplied.
-      }
-
-      const updated = await orgs.updateMember(tx, membership.orgId, targetUserId, patch);
-      if (!updated) throw new NotFoundError("Member not found");
-
-      await insertAuditLog(tx, {
-        orgId: membership.orgId,
-        actorUserId: actor.userId,
-        actorWallet: actor.walletAddress,
-        action: "MEMBER_UPDATED",
-        entityType: "ORG_MEMBER",
-        entityId: targetUserId,
-        metadata: {
-          previousRole: target.role,
-          previousStatus: target.status,
-          role: updated.role,
-          status: updated.status,
-        },
-      });
-      return updated;
-    });
-  }
-
   return {
-    async createOrganization(actor: AuthContext, input: CreateOrganizationInput): Promise<OrganizationWithRole> {
-      return db.transaction(async (tx) => {
-        const org = await orgs.createOrganization(tx, {
-          name: input.name,
-          countryCode: (input.countryCode ?? "NG").toUpperCase(),
-          createdBy: actor.userId,
+    async createOrganization(actor: AuthContext, input: CreateOrganizationInput): Promise<OrganizationRecord> {
+      try {
+        return await db.transaction(async (tx) => {
+          // Reserve the globally unique business username first.
+          await usernames.createUsername(tx, {
+            username: input.username,
+            accountType: "BUSINESS",
+            claimedBy: actor.userId,
+          });
+          const org = await orgs.createOrganization(tx, {
+            name: input.name,
+            username: input.username,
+            countryCode: (input.countryCode ?? "NG").toUpperCase(),
+            baseCurrency: input.baseCurrency,
+            createdBy: actor.userId,
+          });
+          await insertAuditLog(tx, {
+            orgId: org.id,
+            actorUserId: actor.userId,
+            actorWallet: actor.walletAddress,
+            action: "ORG_CREATED",
+            entityType: "ORGANIZATION",
+            entityId: org.id,
+            metadata: { name: org.name, username: org.username, countryCode: org.countryCode },
+          });
+          return org;
         });
-        if (input.baseCurrency) {
-          await orgs.updateOrganization(tx, org.id, { baseCurrency: input.baseCurrency });
-        }
-        await orgs.addMember(tx, { orgId: org.id, userId: actor.userId, role: "OWNER", invitedBy: null });
-        await insertAuditLog(tx, {
-          orgId: org.id,
-          actorUserId: actor.userId,
-          actorWallet: actor.walletAddress,
-          action: "ORG_CREATED",
-          entityType: "ORGANIZATION",
-          entityId: org.id,
-          metadata: { name: org.name, countryCode: org.countryCode },
-        });
-        const fresh = (await orgs.getOrganizationById(tx, org.id)) ?? org;
-        return { ...fresh, role: "OWNER" as const };
-      });
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new UsernameTakenError(input.username);
+        throw err;
+      }
     },
 
-    async listOrganizations(actor: AuthContext): Promise<OrganizationWithRole[]> {
-      return orgs.listOrganizationsForUser(db, actor.userId);
+    async listOrganizations(actor: AuthContext): Promise<OrganizationRecord[]> {
+      return orgs.listOrganizationsByOwner(db, actor.userId);
     },
 
     async getOrganization(orgId: string): Promise<OrganizationRecord> {
@@ -112,105 +84,34 @@ export function createOrganizationsService(db: Db) {
       membership: MembershipContext,
       patch: UpdateOrganizationInput,
     ): Promise<OrganizationRecord> {
-      return db.transaction(async (tx) => {
-        const existing = await orgs.getOrganizationById(tx, membership.orgId);
-        if (!existing) throw new NotFoundError("Organization not found");
-        const updated = await orgs.updateOrganization(tx, membership.orgId, patch);
-        if (!updated) throw new NotFoundError("Organization not found");
-        await insertAuditLog(tx, {
-          orgId: membership.orgId,
-          actorUserId: actor.userId,
-          actorWallet: actor.walletAddress,
-          action: "ORG_UPDATED",
-          entityType: "ORGANIZATION",
-          entityId: membership.orgId,
-          metadata: { fields: Object.keys(patch) },
-        });
-        return updated;
-      });
-    },
+      try {
+        return await db.transaction(async (tx) => {
+          const existing = await orgs.getOrganizationById(tx, membership.orgId);
+          if (!existing) throw new NotFoundError("Organization not found");
 
-    async listMembers(orgId: string): Promise<MemberRecord[]> {
-      return orgs.listMembers(db, orgId);
-    },
-
-    async getMembership(orgId: string, userId: string): Promise<MembershipContext | null> {
-      const role = await orgs.getOrganizationRole(db, orgId, userId);
-      if (!role) return null;
-      const user = await orgs.findUserById(db, userId);
-      return { orgId, userId, walletAddress: user?.walletAddress ?? "", role };
-    },
-
-    async addMember(
-      actor: AuthContext,
-      membership: MembershipContext,
-      input: { walletAddress: string; role: OrgRole },
-    ): Promise<MemberRecord> {
-      return db.transaction(async (tx) => {
-        const user = await orgs.findOrCreateUserByWallet(tx, input.walletAddress);
-        const existing = await orgs.getMember(tx, membership.orgId, user.id);
-        let member: MemberRecord;
-        if (existing) {
-          if (existing.status === "ACTIVE") {
-            throw new ConflictError("Wallet is already an active member of this organization");
+          if (patch.username !== undefined && patch.username !== existing.username) {
+            const renamed = await usernames.renameUsername(tx, existing.username, patch.username);
+            if (!renamed) throw new ConflictError("Business username cannot be updated right now");
           }
-          const updated = await orgs.updateMember(tx, membership.orgId, user.id, {
-            role: input.role,
-            status: "ACTIVE",
-          });
-          member = updated!;
-        } else {
-          member = await orgs.addMember(tx, {
+
+          const updated = await orgs.updateOrganization(tx, membership.orgId, patch);
+          if (!updated) throw new NotFoundError("Organization not found");
+
+          await insertAuditLog(tx, {
             orgId: membership.orgId,
-            userId: user.id,
-            role: input.role,
-            invitedBy: actor.userId,
-            status: "ACTIVE",
+            actorUserId: actor.userId,
+            actorWallet: actor.walletAddress,
+            action: "ORG_UPDATED",
+            entityType: "ORGANIZATION",
+            entityId: membership.orgId,
+            metadata: { fields: Object.keys(patch) },
           });
-        }
-        await insertAuditLog(tx, {
-          orgId: membership.orgId,
-          actorUserId: actor.userId,
-          actorWallet: actor.walletAddress,
-          action: existing ? "MEMBER_REACTIVATED" : "MEMBER_ADDED",
-          entityType: "ORG_MEMBER",
-          entityId: user.id,
-          metadata: { walletAddress: user.walletAddress, role: input.role },
+          return updated;
         });
-        return member;
-      });
-    },
-
-    async updateMember(
-      actor: AuthContext,
-      membership: MembershipContext,
-      targetUserId: string,
-      patch: { role?: OrgRole; status?: "ACTIVE" | "INVITED" | "REVOKED" },
-    ): Promise<MemberRecord> {
-      if (Object.keys(patch).length === 0) {
-        throw new BadRequestError("At least one of role or status must be provided");
+      } catch (err) {
+        if (isUniqueViolation(err) && patch.username) throw new UsernameTakenError(patch.username);
+        throw err;
       }
-      return updateMemberInternal(actor, membership, targetUserId, patch);
-    },
-
-    async revokeMember(actor: AuthContext, membership: MembershipContext, targetUserId: string): Promise<MemberRecord> {
-      return updateMemberInternal(actor, membership, targetUserId, { status: "REVOKED" });
-    },
-
-    /** Ensures a directory contact can sign in and see their own workspace (idempotent, never downgrades). */
-    async ensureRoleMembership(
-      tx: DbExecutor,
-      input: { orgId: string; userId: string; role: OrgRole; invitedBy: string | null },
-    ): Promise<void> {
-      const existing = await orgs.getMember(tx, input.orgId, input.userId);
-      if (existing) return;
-      await orgs.addMember(tx, {
-        orgId: input.orgId,
-        userId: input.userId,
-        role: input.role,
-        invitedBy: input.invitedBy,
-        status: "ACTIVE",
-      });
     },
   };
 }

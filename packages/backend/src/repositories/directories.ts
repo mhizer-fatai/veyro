@@ -3,13 +3,18 @@ import { iso } from "./mappers.js";
 
 // ---------------------------------------------------------------------------
 // Employees directory (off-chain PII — never written on-chain)
+// Added by @username; wallet binds when the employee claims the username.
 // ---------------------------------------------------------------------------
+
+export type ClaimStatus = "PENDING_CLAIM" | "CLAIMED";
 
 export interface EmployeeRecord {
   id: string;
   orgId: string;
+  username: string;
   userId: string | null;
-  walletAddress: string;
+  walletAddress: string | null;
+  claimStatus: ClaimStatus;
   fullName: string;
   email: string | null;
   countryCode: string;
@@ -18,6 +23,7 @@ export interface EmployeeRecord {
   taxTemplateCode: string;
   taxBps: number;
   status: string;
+  claimedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -25,8 +31,9 @@ export interface EmployeeRecord {
 interface EmployeeRow {
   id: string;
   org_id: string;
+  username: string;
   user_id: string | null;
-  wallet_address: string;
+  wallet_address: string | null;
   full_name: string;
   email: string | null;
   country_code: string;
@@ -35,19 +42,22 @@ interface EmployeeRow {
   tax_template_code: string;
   tax_bps: number;
   status: string;
+  claimed_at: unknown;
   created_at: unknown;
   updated_at: unknown;
 }
 
-const EMPLOYEE_COLUMNS = `id, org_id, user_id, wallet_address, full_name, email, country_code, tax_id,
-  department, tax_template_code, tax_bps, status, created_at, updated_at`;
+const EMPLOYEE_COLUMNS = `id, org_id, username, user_id, wallet_address, full_name, email, country_code,
+  tax_id, department, tax_template_code, tax_bps, status, claimed_at, created_at, updated_at`;
 
 function mapEmployee(row: EmployeeRow): EmployeeRecord {
   return {
     id: row.id,
     orgId: row.org_id,
+    username: row.username,
     userId: row.user_id,
     walletAddress: row.wallet_address,
+    claimStatus: row.user_id ? "CLAIMED" : "PENDING_CLAIM",
     fullName: row.full_name,
     email: row.email,
     countryCode: row.country_code.trim(),
@@ -56,6 +66,7 @@ function mapEmployee(row: EmployeeRow): EmployeeRecord {
     taxTemplateCode: row.tax_template_code,
     taxBps: row.tax_bps,
     status: row.status,
+    claimedAt: iso(row.claimed_at),
     createdAt: iso(row.created_at) ?? "",
     updatedAt: iso(row.updated_at) ?? "",
   };
@@ -63,7 +74,7 @@ function mapEmployee(row: EmployeeRow): EmployeeRecord {
 
 export interface CreateEmployeeInput {
   orgId: string;
-  walletAddress: string;
+  username: string;
   fullName: string;
   email?: string | null;
   countryCode: string;
@@ -71,19 +82,17 @@ export interface CreateEmployeeInput {
   department?: string | null;
   taxTemplateCode: string;
   taxBps: number;
-  userId?: string | null;
 }
 
 export async function createEmployee(db: DbExecutor, input: CreateEmployeeInput): Promise<EmployeeRecord> {
   const result = await db.query<EmployeeRow>(
     `INSERT INTO employees
-       (org_id, user_id, wallet_address, full_name, email, country_code, tax_id, department, tax_template_code, tax_bps)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       (org_id, username, full_name, email, country_code, tax_id, department, tax_template_code, tax_bps)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      RETURNING ${EMPLOYEE_COLUMNS}`,
     [
       input.orgId,
-      input.userId ?? null,
-      input.walletAddress,
+      input.username,
       input.fullName,
       input.email ?? null,
       input.countryCode,
@@ -105,7 +114,16 @@ export async function getEmployee(db: DbExecutor, orgId: string, employeeId: str
   return row ? mapEmployee(row) : null;
 }
 
+export async function getEmployeeByUsername(db: DbExecutor, username: string): Promise<EmployeeRecord | null> {
+  const result = await db.query<EmployeeRow>(`SELECT ${EMPLOYEE_COLUMNS} FROM employees WHERE username = $1`, [
+    username,
+  ]);
+  const row = result.rows[0];
+  return row ? mapEmployee(row) : null;
+}
+
 export interface EmployeePatch {
+  username?: string;
   fullName?: string;
   email?: string | null;
   countryCode?: string;
@@ -114,7 +132,6 @@ export interface EmployeePatch {
   taxTemplateCode?: string;
   taxBps?: number;
   status?: string;
-  userId?: string | null;
 }
 
 export async function updateEmployee(
@@ -124,6 +141,7 @@ export async function updateEmployee(
   patch: EmployeePatch,
 ): Promise<EmployeeRecord | null> {
   const columns: Record<string, unknown> = {};
+  if (patch.username !== undefined) columns.username = patch.username;
   if (patch.fullName !== undefined) columns.full_name = patch.fullName;
   if (patch.email !== undefined) columns.email = patch.email;
   if (patch.countryCode !== undefined) columns.country_code = patch.countryCode;
@@ -132,7 +150,6 @@ export async function updateEmployee(
   if (patch.taxTemplateCode !== undefined) columns.tax_template_code = patch.taxTemplateCode;
   if (patch.taxBps !== undefined) columns.tax_bps = patch.taxBps;
   if (patch.status !== undefined) columns.status = patch.status;
-  if (patch.userId !== undefined) columns.user_id = patch.userId;
 
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -154,6 +171,41 @@ export async function updateEmployee(
   return row ? mapEmployee(row) : null;
 }
 
+/** Binds the claiming wallet to a pending employee record. */
+export async function bindEmployeeClaim(
+  db: DbExecutor,
+  employeeId: string,
+  userId: string,
+  walletAddress: string,
+): Promise<EmployeeRecord | null> {
+  const result = await db.query<EmployeeRow>(
+    `UPDATE employees
+        SET user_id = $2, wallet_address = $3, claimed_at = now(), updated_at = now()
+      WHERE id = $1
+      RETURNING ${EMPLOYEE_COLUMNS}`,
+    [employeeId, userId, walletAddress],
+  );
+  const row = result.rows[0];
+  return row ? mapEmployee(row) : null;
+}
+
+/** Clears the claimant's wallet, returning the employee record to PENDING_CLAIM. */
+export async function releaseEmployeeClaim(
+  db: DbExecutor,
+  orgId: string,
+  employeeId: string,
+): Promise<EmployeeRecord | null> {
+  const result = await db.query<EmployeeRow>(
+    `UPDATE employees
+        SET user_id = NULL, wallet_address = NULL, claimed_at = NULL, updated_at = now()
+      WHERE org_id = $1 AND id = $2
+      RETURNING ${EMPLOYEE_COLUMNS}`,
+    [orgId, employeeId],
+  );
+  const row = result.rows[0];
+  return row ? mapEmployee(row) : null;
+}
+
 export async function listEmployees(
   db: DbExecutor,
   orgId: string,
@@ -168,7 +220,9 @@ export async function listEmployees(
     index += 1;
   }
   if (filters.search) {
-    where.push(`(full_name ILIKE $${index} OR wallet_address ILIKE $${index} OR coalesce(email, '') ILIKE $${index})`);
+    where.push(
+      `(username ILIKE $${index} OR full_name ILIKE $${index} OR coalesce(wallet_address, '') ILIKE $${index} OR coalesce(email, '') ILIKE $${index})`,
+    );
     values.push(`%${filters.search}%`);
     index += 1;
   }
@@ -184,15 +238,59 @@ export async function listEmployees(
   return { total: Number(totalResult.rows[0]?.count ?? "0"), items: result.rows.map(mapEmployee) };
 }
 
+export interface EmployeeProfileRecord {
+  employeeId: string;
+  orgId: string;
+  orgName: string;
+  username: string;
+  fullName: string;
+  status: string;
+  claimedAt: string | null;
+}
+
+/** Linked employments for the authenticated wallet (Employee portal identity). */
+export async function listEmployeeProfilesByUser(
+  db: DbExecutor,
+  userId: string,
+): Promise<EmployeeProfileRecord[]> {
+  const result = await db.query<{
+    employee_id: string;
+    org_id: string;
+    org_name: string;
+    username: string;
+    full_name: string;
+    status: string;
+    claimed_at: unknown;
+  }>(
+    `SELECT e.id AS employee_id, e.org_id, o.name AS org_name, e.username, e.full_name, e.status, e.claimed_at
+       FROM employees e
+       JOIN organizations o ON o.id = e.org_id
+      WHERE e.user_id = $1
+      ORDER BY e.claimed_at DESC NULLS LAST, e.created_at DESC`,
+    [userId],
+  );
+  return result.rows.map((row) => ({
+    employeeId: row.employee_id,
+    orgId: row.org_id,
+    orgName: row.org_name,
+    username: row.username,
+    fullName: row.full_name,
+    status: row.status,
+    claimedAt: iso(row.claimed_at),
+  }));
+}
+
 // ---------------------------------------------------------------------------
-// Vendors directory
+// Vendors (suppliers) — references to other Veyro Business accounts
 // ---------------------------------------------------------------------------
 
 export interface VendorRecord {
   id: string;
   orgId: string;
+  supplierOrgId: string | null;
+  businessUsername: string | null;
   legalName: string;
-  walletAddress: string;
+  walletAddress: string | null;
   countryCode: string;
   taxId: string | null;
   whtBps: number;
@@ -206,8 +304,10 @@ export interface VendorRecord {
 interface VendorRow {
   id: string;
   org_id: string;
+  supplier_org_id: string | null;
+  business_username: string | null;
   legal_name: string;
-  wallet_address: string;
+  wallet_address: string | null;
   country_code: string;
   tax_id: string | null;
   wht_bps: number;
@@ -218,13 +318,18 @@ interface VendorRow {
   updated_at: unknown;
 }
 
-const VENDOR_COLUMNS = `id, org_id, legal_name, wallet_address, country_code, tax_id, wht_bps,
-  payment_terms_days, contact_email, status, created_at, updated_at`;
+const VENDOR_FROM = `FROM vendors v LEFT JOIN organizations sup ON sup.id = v.supplier_org_id`;
+
+const VENDOR_SELECT = `SELECT v.id, v.org_id, v.supplier_org_id, sup.username AS business_username, v.legal_name,
+  v.wallet_address, v.country_code, v.tax_id, v.wht_bps, v.payment_terms_days, v.contact_email, v.status,
+  v.created_at, v.updated_at ${VENDOR_FROM}`;
 
 function mapVendor(row: VendorRow): VendorRecord {
   return {
     id: row.id,
     orgId: row.org_id,
+    supplierOrgId: row.supplier_org_id,
+    businessUsername: row.business_username,
     legalName: row.legal_name,
     walletAddress: row.wallet_address,
     countryCode: row.country_code.trim(),
@@ -240,48 +345,55 @@ function mapVendor(row: VendorRow): VendorRecord {
 
 export interface CreateVendorInput {
   orgId: string;
+  supplierOrgId: string;
   legalName: string;
-  walletAddress: string;
+  walletAddress?: string | null;
   countryCode: string;
-  taxId?: string | null;
   whtBps: number;
   paymentTermsDays: number;
   contactEmail?: string | null;
 }
 
 export async function createVendor(db: DbExecutor, input: CreateVendorInput): Promise<VendorRecord> {
-  const result = await db.query<VendorRow>(
+  const inserted = await db.query<{ id: string }>(
     `INSERT INTO vendors
-       (org_id, legal_name, wallet_address, country_code, tax_id, wht_bps, payment_terms_days, contact_email)
+       (org_id, supplier_org_id, legal_name, wallet_address, country_code, wht_bps, payment_terms_days, contact_email)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING ${VENDOR_COLUMNS}`,
+     RETURNING id`,
     [
       input.orgId,
+      input.supplierOrgId,
       input.legalName,
-      input.walletAddress,
+      input.walletAddress ?? null,
       input.countryCode,
-      input.taxId ?? null,
       input.whtBps,
       input.paymentTermsDays,
       input.contactEmail ?? null,
     ],
   );
-  return mapVendor(result.rows[0]!);
+  return (await getVendor(db, input.orgId, inserted.rows[0]!.id))!;
 }
 
 export async function getVendor(db: DbExecutor, orgId: string, vendorId: string): Promise<VendorRecord | null> {
-  const result = await db.query<VendorRow>(`SELECT ${VENDOR_COLUMNS} FROM vendors WHERE org_id = $1 AND id = $2`, [
-    orgId,
-    vendorId,
-  ]);
+  const result = await db.query<VendorRow>(`${VENDOR_SELECT} WHERE v.org_id = $1 AND v.id = $2`, [orgId, vendorId]);
+  const row = result.rows[0];
+  return row ? mapVendor(row) : null;
+}
+
+export async function getVendorBySupplierOrg(
+  db: DbExecutor,
+  orgId: string,
+  supplierOrgId: string,
+): Promise<VendorRecord | null> {
+  const result = await db.query<VendorRow>(
+    `${VENDOR_SELECT} WHERE v.org_id = $1 AND v.supplier_org_id = $2 LIMIT 1`,
+    [orgId, supplierOrgId],
+  );
   const row = result.rows[0];
   return row ? mapVendor(row) : null;
 }
 
 export interface VendorPatch {
-  legalName?: string;
-  countryCode?: string;
-  taxId?: string | null;
   whtBps?: number;
   paymentTermsDays?: number;
   contactEmail?: string | null;
@@ -295,9 +407,6 @@ export async function updateVendor(
   patch: VendorPatch,
 ): Promise<VendorRecord | null> {
   const columns: Record<string, unknown> = {};
-  if (patch.legalName !== undefined) columns.legal_name = patch.legalName;
-  if (patch.countryCode !== undefined) columns.country_code = patch.countryCode;
-  if (patch.taxId !== undefined) columns.tax_id = patch.taxId;
   if (patch.whtBps !== undefined) columns.wht_bps = patch.whtBps;
   if (patch.paymentTermsDays !== undefined) columns.payment_terms_days = patch.paymentTermsDays;
   if (patch.contactEmail !== undefined) columns.contact_email = patch.contactEmail;
@@ -315,12 +424,12 @@ export async function updateVendor(
   sets.push(`updated_at = now()`);
   values.push(orgId, vendorId);
 
-  const result = await db.query<VendorRow>(
-    `UPDATE vendors SET ${sets.join(", ")} WHERE org_id = $${index} AND id = $${index + 1} RETURNING ${VENDOR_COLUMNS}`,
+  const result = await db.query<{ id: string }>(
+    `UPDATE vendors v SET ${sets.join(", ")} WHERE v.org_id = $${index} AND v.id = $${index + 1} RETURNING v.id`,
     values,
   );
-  const row = result.rows[0];
-  return row ? mapVendor(row) : null;
+  if (result.rowCount === 0) return null;
+  return getVendor(db, orgId, vendorId);
 }
 
 export async function listVendors(
@@ -328,26 +437,28 @@ export async function listVendors(
   orgId: string,
   filters: { status?: string; search?: string; limit: number; offset: number },
 ): Promise<{ items: VendorRecord[]; total: number }> {
-  const where = ["org_id = $1"];
+  const where = ["v.org_id = $1"];
   const values: unknown[] = [orgId];
   let index = 2;
   if (filters.status) {
-    where.push(`status = $${index}`);
+    where.push(`v.status = $${index}`);
     values.push(filters.status);
     index += 1;
   }
   if (filters.search) {
-    where.push(`(legal_name ILIKE $${index} OR wallet_address ILIKE $${index} OR coalesce(tax_id, '') ILIKE $${index})`);
+    where.push(
+      `(v.legal_name ILIKE $${index} OR coalesce(v.wallet_address, '') ILIKE $${index} OR coalesce(sup.username, '') ILIKE $${index} OR coalesce(v.tax_id, '') ILIKE $${index})`,
+    );
     values.push(`%${filters.search}%`);
     index += 1;
   }
   const totalResult = await db.query<{ count: string }>(
-    `SELECT count(*)::text AS count FROM vendors WHERE ${where.join(" AND ")}`,
+    `SELECT count(*)::text AS count ${VENDOR_FROM} WHERE ${where.join(" AND ")}`,
     values,
   );
   const result = await db.query<VendorRow>(
-    `SELECT ${VENDOR_COLUMNS} FROM vendors WHERE ${where.join(" AND ")}
-     ORDER BY created_at DESC, id DESC LIMIT $${index} OFFSET $${index + 1}`,
+    `${VENDOR_SELECT} WHERE ${where.join(" AND ")}
+     ORDER BY v.created_at DESC, v.id DESC LIMIT $${index} OFFSET $${index + 1}`,
     [...values, filters.limit, filters.offset],
   );
   return { total: Number(totalResult.rows[0]?.count ?? "0"), items: result.rows.map(mapVendor) };

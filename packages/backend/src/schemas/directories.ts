@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { paginationSchema, walletSchema } from "../http/schema.js";
+import { paginationSchema, usernameSchema } from "../http/schema.js";
 
 export const listDirectoryQuery = paginationSchema.extend({
   status: z.string().trim().min(1).max(30).optional(),
@@ -9,7 +9,7 @@ export const listDirectoryQuery = paginationSchema.extend({
 export const taxTemplateCodeSchema = z.enum(["NG_PAYE", "KE_PAYE", "GH_PAYE", "CONTRACTOR_0"]);
 
 export const createEmployeeBody = z.object({
-  walletAddress: walletSchema,
+  username: usernameSchema,
   fullName: z.string().trim().min(1).max(120),
   email: z.string().email().max(200).optional(),
   countryCode: z
@@ -24,6 +24,7 @@ export const createEmployeeBody = z.object({
 
 export const updateEmployeeBody = z
   .object({
+    username: usernameSchema.optional(),
     fullName: z.string().trim().min(1).max(120).optional(),
     email: z.string().email().max(200).nullable().optional(),
     countryCode: z
@@ -38,14 +39,9 @@ export const updateEmployeeBody = z
   })
   .refine((value) => Object.keys(value).length > 0, { message: "At least one field must be provided" });
 
+/** Suppliers are other Veyro businesses, added by their business username. */
 export const createVendorBody = z.object({
-  legalName: z.string().trim().min(1).max(160),
-  walletAddress: walletSchema,
-  countryCode: z
-    .string()
-    .regex(/^[A-Za-z]{2}$/, "countryCode must be a 2-letter ISO code")
-    .optional(),
-  taxId: z.string().trim().min(1).max(60).optional(),
+  businessUsername: usernameSchema,
   whtBps: z.number().int().min(0).max(10000).optional(),
   paymentTermsDays: z.number().int().min(0).max(365).optional(),
   contactEmail: z.string().email().max(200).optional(),
@@ -53,12 +49,6 @@ export const createVendorBody = z.object({
 
 export const updateVendorBody = z
   .object({
-    legalName: z.string().trim().min(1).max(160).optional(),
-    countryCode: z
-      .string()
-      .regex(/^[A-Za-z]{2}$/, "countryCode must be a 2-letter ISO code")
-      .optional(),
-    taxId: z.string().trim().min(1).max(60).nullable().optional(),
     whtBps: z.number().int().min(0).max(10000).optional(),
     paymentTermsDays: z.number().int().min(0).max(365).optional(),
     contactEmail: z.string().email().max(200).nullable().optional(),

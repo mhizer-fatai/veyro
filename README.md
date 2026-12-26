@@ -5,6 +5,8 @@
 Built for the **BNB Chain Privacy Hackathon** — **Zama Track ($10,000)**.
 Submission deadline: **Jan 15, 2027 23:59 UTC** · Repository: [`mhizer-fatai/veyro`](https://github.com/mhizer-fatai/veyro)
 
+> **v2 simplification — backend implemented (26 Dec 2026):** The backend now runs the **two-account model**: **Business (owner-only)** and **Employee**, with global `@usernames`, employee username claims, suppliers added by business username, a single-owner **Review & confirm** step, and **Get paid**. Auditors, extra roles, the approvals inbox and selective disclosures are retired from the API. `packages/web` is still the interim wallet-address UI and is being migrated next. See [`packages/backend/README.md`](packages/backend/README.md) for the current backend/API reference — earlier sections below that describe the interim six-role model are being updated.
+
 > Counterparty wallet addresses, timestamps and settlement events stay **public and verifiable** on BNB Smart Chain.
 > Salaries, vendor invoice totals, treasury balances and statutory withholdings stay **encrypted end-to-end** with Zama FHEVM — decryptable only by the parties an organization explicitly authorizes (CFO, the individual employee/vendor, or a scoped auditor).
 

@@ -38,3 +38,23 @@ Stack name: `veyro-backend-production` · catalog `agentic-awesome-skills@18.13.
 6. `src/schemas/*` — Zod schemas (single source of truth for input types).
 7. Every privileged action writes `audit_log` (handles/metadata only — never amounts).
 8. All money values are `CHAR(66)` ciphertext handles or never leave the browser.
+
+---
+
+## v2 simplification refresh — `veyro-backend-v2-simplification` (26 Dec 2026)
+
+Re-composed via AAS MCP (`search_skills` → `get_skill` → `compose_stack` → `inspect_stack` valid) for the two-account-model refactor.
+Catalog `agentic-awesome-skills@18.13.0`, digest `sha256-9456e1bb5b9b8af5205e32e108baf40f7b8f34b8075c00c3c275f72dbbacc3b2`; manifest digest `sha256-b6c0856161af7d590285561ef8100198294907eb5929b97bd5dd231772e1b320`; profile goals: simplify to Business + Employee, single-owner Review & confirm, global username claims, business username Get paid, supplier lookup by username, retire auditor/compliance/disclosure/role/approval surfaces, additive migration + PGlite tests.
+
+Selected skills (21): `backend-dev-guidelines`, `nodejs-backend-patterns`, `domain-modeling`, `architecture-patterns`, `api-patterns`, `api-and-interface-design`, `api-documenter`, `zod-validation-expert`, `auth-implementation-patterns`, `api-security-best-practices`, `api-rate-limit-handler`, `privacy-by-design`, `postgresql`, `database-migrations-sql-migrations`, `saas-multi-tenant`, `neon-postgres`, `vitest-skill`, `testing-patterns`, `blockchain-developer`, `audit-logging`, `production-code-audit`.
+
+How the v2 refactor applied the guidance:
+
+- **Layering kept strict** — routes parse Zod → controllers map responses → services hold all rules/transactions → repositories own SQL. New `claims` service/repo/controller/routes added alongside existing modules; no SQL in controllers.
+- **Additive, backfill-safe migration** (`004_simplify_accounts.sql`) — adds columns/registry, deterministically backfills legacy rows (`biz-…`, `emp-…`), renames `approved_by → confirmed_by`, resets legacy awaiting rows to DRAFT, then drops retired tables. Verified against PGlite in every test and applied to the Neon dev DB.
+- **Global username namespace** — single `usernames` registry (`BUSINESS`/`EMPLOYEE`) with row locks (`FOR UPDATE`) on claim, unique constraints on `organizations.username`/`employees.username`, typed errors for not-found / wrong-type / already-claimed / taken.
+- **Tenant isolation simplified** — `requireOrgOwner` checks `organizations.created_by`; employee data only through wallet-scoped `/me/*`; supplier queries join `vendors.supplier_org_id`; Get paid only exposes `APPROVED/PAID/CANCELLED`.
+- **Privacy by design preserved** — zero-plaintext unchanged (handles only), audit log metadata assertions retained, E2EE attachment limits kept. Auditor/disclosure indexing removed from the indexer.
+- **Testing** — table-driven validation tests, real HTTP via `app.inject()` on PGlite, deterministic wallets, explicit tests for retired routes and metadata-only audit logs. 38/38 tests passing; typecheck + build green.
+
+Catalog gaps observed for this task (unchanged): no Fastify-specific skill, no viem/EVM-indexer skill, no payroll/ledger domain skill, no state-machine-specific skill — domain rules remain Veyro-owned; Fastify is handled via the generic layering guidance.

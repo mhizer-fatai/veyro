@@ -11,8 +11,6 @@ import type { Db, DbExecutor } from "../db/types.js";
 import { env } from "../config/env.js";
 import * as payrollRepo from "../repositories/payroll.js";
 import * as invoiceRepo from "../repositories/invoices.js";
-import * as complianceRepo from "../repositories/compliance.js";
-import * as orgsRepo from "../repositories/organizations.js";
 import { getCursor, insertIndexedEvent, setCursor } from "../repositories/indexer.js";
 
 // ---------------------------------------------------------------------------
@@ -28,29 +26,20 @@ export const PAYROLL_EVENTS = parseAbi([
   "event BudgetCertified(bytes32 indexed runId, bool passed, uint64 timestamp)",
   "event RunExecuted(bytes32 indexed runId, uint256 indexed payslipCount, bytes32 totalNetHandle, bytes32 totalTaxHandle, bytes32 taxEscrowHandle, uint64 timestamp)",
   "event RunCancelled(bytes32 indexed runId, uint64 timestamp)",
-  "event AuditorUpdated(address indexed auditor, bool approved, uint64 timestamp)",
-  "event AuditorAccessGranted(bytes32 indexed runId, address indexed auditor, uint64 timestamp)",
-  "event DisclosureGranted(bytes32 indexed grantId, bytes32 indexed runId, address indexed grantor, uint256 payslipIndex, address viewer, uint64 expiresAt, uint64 timestamp)",
-  "event DisclosureRevoked(bytes32 indexed grantId, uint64 timestamp)",
 ]);
 
 export const INVOICE_EVENTS = parseAbi([
   "event OperatorUpdated(address indexed operator, bool allowed)",
-  "event AuditorUpdated(address indexed auditor, bool approved, uint64 timestamp)",
   "event InvoiceCreated(bytes32 indexed invoiceId, bytes32 indexed referenceHash, address indexed vendor, uint16 whtBps, bytes32 amountHandle, bytes32 whtHandle, bytes32 netHandle, uint64 timestamp)",
   "event InvoicePaid(bytes32 indexed invoiceId, address indexed vendor, bytes32 netHandle, bytes32 whtHandle, bytes32 taxEscrowHandle, uint64 timestamp)",
   "event InvoiceCancelled(bytes32 indexed invoiceId, uint64 timestamp)",
   "event BatchSettled(uint256 indexed count, uint64 timestamp)",
-  "event AuditorAccessGranted(bytes32 indexed invoiceId, address indexed auditor, uint64 timestamp)",
-  "event DisclosureGranted(bytes32 indexed grantId, bytes32 indexed invoiceId, address indexed grantor, address viewer, uint64 expiresAt, uint64 timestamp)",
-  "event DisclosureRevoked(bytes32 indexed grantId, uint64 timestamp)",
 ]);
 
-export const COMPLIANCE_EVENTS = parseAbi([
-  "event AuditorUpdated(address indexed entity, address indexed auditor, bool approved, uint64 timestamp)",
-]);
+// Auditor and selective-disclosure events from the on-chain contracts are
+// intentionally not indexed anymore — those product surfaces were retired.
 
-export type ContractKind = "payroll" | "invoice" | "compliance";
+export type ContractKind = "payroll" | "invoice";
 
 export interface IndexerContractConfig {
   key: string;
@@ -137,13 +126,6 @@ export function buildDefaultIndexerContracts(): IndexerContractConfig[] {
       address: env.INVOICE_PAY_ADDRESS,
       startBlock: override ?? 150225605,
       abi: [...INVOICE_EVENTS],
-    },
-    {
-      key: "complianceACL",
-      kind: "compliance",
-      address: env.COMPLIANCE_ACL_ADDRESS,
-      startBlock: override ?? 150225585,
-      abi: [...COMPLIANCE_EVENTS],
     },
   ];
   return contracts.filter((c) => /^0x[0-9a-fA-F]{40}$/.test(c.address));
@@ -251,36 +233,6 @@ async function applyPayrollEvent(
       });
       return;
     }
-    case "AuditorAccessGranted": {
-      if (!runId) return;
-      const auditor = lower(payload.auditor);
-      if (!auditor) return;
-      const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
-      if (!run) return;
-      await complianceRepo.upsertAuditorAccessGrant(tx, {
-        orgId: run.orgId,
-        entityType: "PAYROLL_RUN",
-        entityId: run.id,
-        auditorWallet: auditor,
-        txHash,
-      });
-      return;
-    }
-    case "DisclosureGranted": {
-      const grantId = lower(payload.grantId);
-      if (!grantId) return;
-      await complianceRepo.updateDisclosureFromChain(tx, grantId, { txHashGranted: txHash });
-      return;
-    }
-    case "DisclosureRevoked": {
-      const grantId = lower(payload.grantId);
-      if (!grantId) return;
-      await complianceRepo.updateDisclosureFromChain(tx, grantId, {
-        revokedAt: new Date(),
-        txHashRevoked: txHash,
-      });
-      return;
-    }
     default:
       return;
   }
@@ -333,59 +285,9 @@ async function applyInvoiceEvent(
       });
       return;
     }
-    case "AuditorAccessGranted": {
-      if (!invoiceId) return;
-      const auditor = lower(payload.auditor);
-      if (!auditor) return;
-      const invoice = await invoiceRepo.findInvoiceByOnchainId(tx, invoiceId);
-      if (!invoice) return;
-      await complianceRepo.upsertAuditorAccessGrant(tx, {
-        orgId: invoice.orgId,
-        entityType: "INVOICE",
-        entityId: invoice.id,
-        auditorWallet: auditor,
-        txHash,
-      });
-      return;
-    }
-    case "DisclosureGranted": {
-      const grantId = lower(payload.grantId);
-      if (!grantId) return;
-      await complianceRepo.updateDisclosureFromChain(tx, grantId, { txHashGranted: txHash });
-      return;
-    }
-    case "DisclosureRevoked": {
-      const grantId = lower(payload.grantId);
-      if (!grantId) return;
-      await complianceRepo.updateDisclosureFromChain(tx, grantId, {
-        revokedAt: new Date(),
-        txHashRevoked: txHash,
-      });
-      return;
-    }
     default:
       return;
   }
-}
-
-async function applyComplianceEvent(
-  tx: DbExecutor,
-  eventName: string,
-  payload: Record<string, unknown>,
-  txHash: string,
-): Promise<void> {
-  if (eventName !== "AuditorUpdated") return;
-  const entity = lower(payload.entity);
-  const auditor = lower(payload.auditor);
-  if (!entity || !auditor) return;
-  const org = await orgsRepo.findOrganizationByContractAddress(tx, entity);
-  if (!org) return;
-  await complianceRepo.upsertAuditor(tx, {
-    orgId: org.id,
-    auditorWallet: auditor,
-    approved: bool(payload.approved),
-    txHashSet: txHash,
-  });
 }
 
 /** Applies an indexed event's side effects to workflow tables (exported for tests). */
@@ -397,8 +299,7 @@ export async function applyIndexedEvent(
   txHash: string,
 ): Promise<void> {
   if (kind === "payroll") return applyPayrollEvent(tx, eventName, payload, txHash);
-  if (kind === "invoice") return applyInvoiceEvent(tx, eventName, payload, txHash);
-  return applyComplianceEvent(tx, eventName, payload, txHash);
+  return applyInvoiceEvent(tx, eventName, payload, txHash);
 }
 
 // ---------------------------------------------------------------------------
