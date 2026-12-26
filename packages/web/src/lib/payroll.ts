@@ -60,40 +60,42 @@ export function checkDraft(rows: Draft[]): { people: Person[]; errors: DraftErro
   return { people, errors };
 }
 
-/** Checks the decrypted figures of a run the way an auditor would. */
+/** Checks that each decrypted payslip adds up: gross equals net plus tax, at the stated rate. */
 export function checkMath(slips: { gross: bigint; tax: bigint; net: bigint; taxBps: number }[]) {
   return slips.filter((s) => s.gross === s.net + s.tax && s.tax === taxOf(s.gross, s.taxBps)).length;
 }
 
-/** Where a run stands with its approver. "none" when there is no company record to ask. */
-export type Approval = "none" | "draft" | "waiting" | "approved";
+/** Whether the owner has confirmed a payroll or a bill. "none" when there is no record of it, or the reader may not see one. */
+export type Review = "none" | "draft" | "confirmed";
+/** The step between creating something and paying it. */
+export const reviewStep = (review: Review) => (review === "none" ? [] : [{ name: review === "confirmed" ? "Confirmed" : "Awaiting confirmation", done: review === "confirmed" }]);
 
 export const RUN = { NONE: 0, CREATED: 1, CERTIFIED: 2, EXECUTED: 3, CANCELLED: 4 } as const;
 export type RunState = { status: number; budgetCheckRequested: boolean; budgetCertified: boolean; budgetPassed: boolean };
 
 /** How far a run has got. "Payment sent", not "Paid": the token does not report a short payment. */
-export function runSteps(run: RunState, approval: Approval = "none"): { name: string; done: boolean }[] {
+export function runSteps(run: RunState, review: Review = "none"): { name: string; done: boolean }[] {
   if (run.status === RUN.CANCELLED) return [{ name: "Created", done: true }, { name: "Cancelled", done: true }];
   const inBudget = run.budgetCertified && run.budgetPassed;
   const sent = run.status === RUN.EXECUTED;
   return [
     { name: "Created", done: true },
-    ...(approval === "none" ? [] : [{ name: approval === "approved" ? "Approved" : approval === "waiting" ? "Waiting for approval" : "Needs approval", done: approval === "approved" }]),
+    ...reviewStep(review),
     { name: inBudget ? "Under cap" : run.budgetCertified ? "Over cap" : run.budgetCheckRequested ? "Checking budget" : "Budget check", done: inBudget },
     { name: sent ? "Payment sent" : "Payment", done: sent },
   ];
 }
 
 /** One phrase for a list row: where the run stands now. */
-export function runStatus(run: RunState, approval: Approval = "none") {
-  if (run.status === RUN.CERTIFIED && (approval === "none" || approval === "approved")) return "Ready to pay";
-  const steps = runSteps(run, approval);
+export function runStatus(run: RunState, review: Review = "none") {
+  if (run.status === RUN.CERTIFIED && review !== "draft") return "Ready to pay";
+  const steps = runSteps(run, review);
   return run.status === RUN.CREATED || run.status === RUN.CERTIFIED ? steps.find((step) => !step.done)!.name : steps[steps.length - 1]!.name;
 }
 
 /** Orange waits for a person, blue is ready to go on, green is done, red is a problem, sand is closed or not started. */
 export type Tone = "orange" | "blue" | "green" | "red" | "sand";
-const tones: Record<string, Tone> = { "Payment sent": "green", "Over cap": "red", "Overdue": "red", "Needs approval": "orange", "Waiting for approval": "orange", "Budget check": "blue", "Checking budget": "blue", "Ready to pay": "blue" };
+const tones: Record<string, Tone> = { "Payment sent": "green", "Over cap": "red", "Overdue": "red", "Awaiting confirmation": "orange", "Pending claim": "orange", "Awaiting payment": "blue", "Claimed": "green", "Budget check": "blue", "Checking budget": "blue", "Ready to pay": "blue" };
 export const toneOf = (status: string): Tone => tones[status] ?? "sand";
 
 export function newRunId(): Hex {

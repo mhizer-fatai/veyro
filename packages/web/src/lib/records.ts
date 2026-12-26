@@ -1,10 +1,10 @@
 import type { Hex } from "viem";
-import { RUN, type Approval, type RunState } from "./payroll";
+import { RUN, type Review, type RunState } from "./payroll";
 import type { RunTxs } from "./runs";
 
-export type RecordStatus = "DRAFT" | "AWAITING_APPROVAL" | "PENDING_BUDGET_CHECK" | "CERTIFIED" | "EXECUTED" | "CANCELLED";
+export type RecordStatus = "DRAFT" | "PENDING_BUDGET_CHECK" | "CERTIFIED" | "EXECUTED" | "CANCELLED";
 
-/** A payroll in the company's records. The money itself is only ever on the chain. */
+/** A payroll in the business's records. The money itself is only ever on the chain. */
 export type RunRecord = {
   id: string;
   onchainRunId: Hex;
@@ -14,7 +14,7 @@ export type RunRecord = {
   txHashBudgetRequested: string | null;
 };
 
-export const approvalOf = (record?: RunRecord): Approval => (!record ? "none" : record.status === "DRAFT" ? "draft" : record.status === "AWAITING_APPROVAL" ? "waiting" : "approved");
+export const reviewOf = (record?: RunRecord): Review => (!record ? "none" : record.status === "DRAFT" ? "draft" : "confirmed");
 
 type Post = { path: "budget-check" | "certify" | "execute" | "cancel"; body: { txHash: Hex; passed?: boolean } };
 

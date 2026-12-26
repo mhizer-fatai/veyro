@@ -1,4 +1,4 @@
-import { Check, LockOpen, Scale, Send, Trash2, UserCheck } from "lucide-react";
+import { Check, FolderInput, LockOpen, Scale, Send, Trash2 } from "lucide-react";
 import { useDecryptPublicValues } from "@zama-fhe/react-sdk";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -6,15 +6,16 @@ import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, VAULT } from "../lib/chain";
-import { useAddRecord, useAskApproval, useCompany, useDecide, useNames, useRecord } from "../lib/company";
+import { useAddRecord, useConfirmRun, useNames, useRecord } from "../lib/account";
 import { checkMath, formatAmount, formatRate, RUN, runSteps, type RunState } from "../lib/payroll";
-import { approvalOf } from "../lib/records";
-import { useAmounts, useCompanyRole, useFunds, useKnownRun, useReadable, useRun, useRunTxs } from "../lib/runs";
+import { reviewOf } from "../lib/records";
+import { useAmounts, useCanPay, useFunds, useKnownRun, useRun, useRunTxs } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
 import { Amount, Back, dangerLook, Group, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
 import { AccessNote, linkLook, ViewSwitch, type View } from "../ui/Access";
-import { addFunds, NextStep, Proof, Steps, useApproval, useJustPaid, type Step } from "../ui/NextStep";
+import { addFunds, NextStep, Proof, Steps, useReview, useJustPaid, type Step } from "../ui/NextStep";
+import { useAsk } from "../ui/Ask";
 import { ReadError } from "./Runs";
 
 type RunData = NonNullable<ReturnType<typeof useRun>["run"]>;
@@ -29,7 +30,7 @@ function Missing() {
   return (
     <Page head={<Title>Payroll not found</Title>}>
       <p className="text-muted">This link does not match a run on BNB testnet.</p>
-      <Link to="/app" className={`mt-6 inline-block ${linkLook}`}>Open the dashboard</Link>
+      <Link to="/app" className={`mt-6 inline-block ${linkLook}`}>Open Veyro</Link>
     </Page>
   );
 }
@@ -46,38 +47,35 @@ function LoadedRun({ id }: { id: Hex }) {
 /** The page stands right away with locked amounts, and fills in when the run arrives. */
 function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state?: RunState; run?: RunData; slips: readonly Slip[] }) {
   const { address } = useConnection();
-  const role = useCompanyRole(address);
+  const role = useCanPay(address);
+  const isOwner = role.payroll;
   const session = useSession();
   const [params] = useSearchParams();
   const asked = params.get("view") === "private"; // links from Payslips open the private view
   const [view, setView] = useState<View>(asked ? "private" : "public");
   const justPaid = useJustPaid(run?.status, RUN.CERTIFIED, RUN.EXECUTED);
-  const { company } = useCompany();
   const record = useRecord(id, run);
   const txs = useRunTxs(id);
-  const approval = approvalOf(record.record);
+  const review = reviewOf(record.record);
 
-  // Only offer amounts to the company, its auditors and the person on the payslip.
-  // A removed auditor keeps the runs already shared, so the chain decides, not the auditor list.
-  const shared = useReadable(run ? [run.totalNet] : [], address);
-  const seesAll = role.isOwner || role.isAuditor || shared.handles.length > 0;
-  const mine = slips.filter((s) => seesAll || s.employee.toLowerCase() === address?.toLowerCase());
-  const handles = [...mine.flatMap((s) => [s.gross, s.tax, s.net]), ...(run && seesAll ? [run.totalGross, run.totalTax, run.totalNet] : [])];
+  // Only offer amounts to the business and the person on the payslip.
+  const mine = slips.filter((s) => isOwner || s.employee.toLowerCase() === address?.toLowerCase());
+  const handles = [...mine.flatMap((s) => [s.gross, s.tax, s.net]), ...(run && isOwner ? [run.totalGross, run.totalTax, run.totalNet] : [])];
   const open = view === "private" && session.unlocked;
   const amounts = useAmounts(handles, VAULT, address, open);
   const { read } = amounts;
 
   // On their own payslip, people see their row only.
-  const onlyMine = view === "private" && !seesAll && (run ? mine.length > 0 : asked);
+  const onlyMine = view === "private" && !isOwner && (run ? mine.length > 0 : asked);
   const rows: PersonRow[] = onlyMine && !run ? [{ employee: "", taxBps: 0 }] : (onlyMine ? mine : slips).map((s) => ({ ...s, gross: read(s.gross), tax: read(s.tax), net: read(s.net) }));
   const opened = rows.flatMap(({ gross, tax, net, taxBps }) => (gross !== undefined && tax !== undefined && net !== undefined ? [{ gross, tax, net, taxBps }] : []));
   const correct = checkMath(opened);
-  const viewName = role.isOwner ? "Company view" : role.isAuditor || shared.handles.length > 0 ? "Auditor view" : mine.length > 0 ? "My payslip" : "Private view";
+  const viewName = isOwner ? "Business view" : mine.length > 0 ? "My payslip" : "Private view";
 
-  const readyToPay = role.isOwner && run?.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
-  const paying = role.isOwner && (run?.status === RUN.CREATED || run?.status === RUN.CERTIFIED);
+  const readyToPay = isOwner && run?.status === RUN.CERTIFIED; // the pay button unlocks too, so show one
+  const paying = isOwner && (run?.status === RUN.CREATED || run?.status === RUN.CERTIFIED);
 
-  const head = <><Back to={onlyMine ? "/app/payslips" : "/app/payroll"}>{onlyMine ? "Payslips" : "Payroll"}</Back><Title part="title">{name}</Title>{state ? <Steps steps={runSteps(state, approval)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
+  const head = <>{isOwner && !onlyMine ? <Back to="/app/payroll">Payroll</Back> : (onlyMine || mine.length > 0) && <Back to="/app">My payslips</Back>}<Title part="title">{name}</Title>{state ? <Steps steps={runSteps(state, review)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this payroll from BNB testnet</p>}</>;
   const summary = (
     <>
       <ViewSwitch view={view} setView={setView} name={viewName} />
@@ -93,10 +91,10 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
         {opened.length > 0 && (correct === opened.length
           ? <p className="flex items-start gap-2 font-medium text-ink"><Check className="size-5 shrink-0 text-green" aria-hidden="true" /><span>Gross equals net plus tax{onlyMine ? "" : opened.length === 1 ? " for this person" : ` for all ${opened.length} people`}.</span></p>
           : <Problem>The figures do not add up for {opened.length - correct} of {opened.length}.</Problem>)}
-        <AccessNote view={view} checking={!run || role.isLoading || shared.isLoading || (handles.length > 0 && amounts.readable.isLoading)} amounts={amounts} connect="Connect the wallet the company paid or approved." stepUnlocks={readyToPay} quiet={paying}
-          denied={role.isAuditor ? "Ask the company to share this run with you." : "Only the company, its approved auditors and each paid person can read them."} />
+        <AccessNote view={view} checking={!run || role.isLoading || (handles.length > 0 && amounts.readable.isLoading)} amounts={amounts} connect="Connect the wallet that was paid." stepUnlocks={readyToPay} quiet={paying}
+          denied="Only the business can read all of them, and each paid person their own." />
       </div>
-      {run && (role.isOwner || company) && <Next id={id} run={run} isOwner={role.isOwner} record={record} showAmounts={view === "private"} onUnlock={() => { setView("private"); session.unlock(); }} />}
+      {run && isOwner && <Next id={id} run={run} name={name} record={record} showAmounts={view === "private"} onUnlock={() => { setView("private"); session.unlock(); }} />}
     </>
   );
 
@@ -137,17 +135,18 @@ function People({ rows }: { rows: PersonRow[] }) {
   );
 }
 
-/** The company's next step for this run. One at a time: the approval, then what the contract requires, in its order. */
-function Next({ id, run, isOwner, record, showAmounts, onUnlock }: { id: Hex; run: RunData; isOwner: boolean; record: ReturnType<typeof useRecord>; showAmounts: boolean; onUnlock: () => void }) {
+/** The owner's next step for this run. One at a time: the review, then what the contract requires, in its order. */
+function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: RunData; name: string; record: ReturnType<typeof useRecord>; showAmounts: boolean; onUnlock: () => void }) {
   const { run: act, step, error, busy } = useAction();
   const write = useSend();
   const { mutateAsync: decryptPublic } = useDecryptPublicValues();
   const txs = useRunTxs(id);
-  const add = useAddRecord(), ask = useAskApproval(), decide = useDecide();
-  const approval = useApproval({
-    thing: "payroll", isOwner, book: { ...record, approval: approvalOf(record.record) }, decide: { ...decide, go: (decision) => decide.mutate({ record: record.record!, decision }) }, ask: { ...ask, go: () => ask.mutate(record.record!) },
-    add: { ...add, step: { title: add.isPending ? "Saving" : "Ask for approval", icon: <UserCheck aria-hidden="true" />, note: "This payroll is not in your company's records yet. Add it, then someone else on your team approves it.", go: () => add.mutate({ id, tx: txs.created }) } },
-    check: "Check who is paid and at what tax rate. Only the owner and each paid person can read the amounts.",
+  const add = useAddRecord(), confirm = useConfirmRun(), ask = useAsk();
+  const count = `${run.payslipCount} ${Number(run.payslipCount) === 1 ? "person" : "people"}`;
+  const review = useReview({
+    thing: "payroll", book: { ...record, review: reviewOf(record.record) }, confirm: { ...confirm, go: () => confirm.mutate(record.record!.id) },
+    add: { ...add, step: { title: add.isPending ? "Saving" : "Add to records", icon: <FolderInput aria-hidden="true" />, note: "This payroll is on the blockchain, but not in your records yet. Add it, then confirm it.", go: () => add.mutate({ id, tx: txs.created }) } },
+    summary: <p className="font-medium text-ink">{name}, {count} to pay.</p>,
   });
   const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 
@@ -164,14 +163,14 @@ function Next({ id, run, isOwner, record, showAmounts, onUnlock }: { id: Hex; ru
 
   const { address } = useConnection();
   const session = useSession();
-  const ready = run.status === RUN.CERTIFIED && !approval.step;
+  const ready = run.status === RUN.CERTIFIED && !review.step;
   const funds = useFunds(ready ? address : undefined, session.unlocked, "payroll", ready ? [run.totalNet] : []);
   const { left, needed } = funds;
 
   if (run.status !== RUN.CREATED && run.status !== RUN.CERTIFIED) return null;
 
   // The token pays zero without an error when payroll is short, so check the money before offering to pay.
-  const payTitle = `Pay ${run.payslipCount} ${Number(run.payslipCount) === 1 ? "person" : "people"}`;
+  const payTitle = `Pay ${count}`;
   const payStep = (): Step => {
     if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that payroll holds enough before you pay. If it is short, people receive nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
     if (funds.error) return { title: "Try again", note: "Could not check payroll funds. Nothing was sent.", go: funds.refetch };
@@ -181,13 +180,13 @@ function Next({ id, run, isOwner, record, showAmounts, onUnlock }: { id: Hex; ru
     if (left >= needed) return { title: payTitle, icon: <Send aria-hidden="true" />, note: `${sums || "Payroll holds enough for this run."} This sends net pay to everyone in one transaction.`, go: pay };
     const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Payroll is short for this run";
     if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, link: addFunds("payroll") };
-    return { lead, title: payTitle, note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: () => window.confirm("Pay without a full funds check? If payroll is short, people receive nothing.") && pay(), link: addFunds("payroll") };
+    return { lead, title: payTitle, note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: async () => { if (await ask({ title: "Pay without a full funds check?", note: "If payroll is short, people receive nothing.", yes: "Pay anyway" })) void pay(); }, link: addFunds("payroll") };
   };
-  const next: Step = approval.step ?? (ready ? payStep()
-    : run.budgetCertified ? { note: "This run is over the budget cap. Cancel it and create a smaller one." }
+  const next: Step = review.step ?? (ready ? payStep()
+    : run.budgetCertified ? { note: "The budget check did not pass, so this payroll cannot be paid. Cancel it and create a smaller one." }
     : run.budgetCheckRequested ? { title: "Publish the answer", note: "Fetches the yes or no from the network and records it on chain.", go: certify }
     : { title: "Check budget", icon: <Scale aria-hidden="true" />, note: "Compares the encrypted total with your encrypted cap. The public sees only yes or no.", go: request });
-  const problem = error ?? (approval.problem ? explain(approval.problem) : null) ?? (ready && session.error ? explain(session.error) : null) ?? (ready && session.unlocked && funds.error ? explain(funds.error) : null);
+  const problem = error ?? (review.problem ? explain(review.problem) : null) ?? (ready && session.error ? explain(session.error) : null) ?? (ready && session.unlocked && funds.error ? explain(funds.error) : null);
   return <NextStep next={next} step={step} busy={busy} problem={problem} />;
 }
 
@@ -195,7 +194,8 @@ function Next({ id, run, isOwner, record, showAmounts, onUnlock }: { id: Hex; ru
 function CancelRun({ id }: { id: Hex }) {
   const { run: act, step, error, busy } = useAction();
   const write = useSend();
-  const cancel = () => window.confirm("Cancel this payroll? You cannot undo this.") && act((s) => { s("Confirm in your wallet"); return write({ address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "cancelRun", args: [id] }); });
+  const ask = useAsk();
+  const cancel = async () => await ask({ title: "Cancel this payroll?", note: "You cannot undo this. You can create a new one.", yes: "Cancel payroll", no: "Keep it", danger: true }) && act((s) => { s("Confirm in your wallet"); return write({ address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "cancelRun", args: [id] }); });
   return (
     <div>
       <button type="button" className={dangerLook} onClick={cancel} disabled={busy}><Trash2 aria-hidden="true" />{step ?? "Cancel payroll"}</button>

@@ -13,52 +13,48 @@ npm --workspace @veyro/web run build
 
 | Page | What it does |
 |---|---|
-| `/` | The public page. It loads no wallet or encryption code. "Open the app" fetches that first, then moves |
-| `/app` | The dashboard. The owner sees four figures (available, open to pay, after payment, tax withheld), each split by account, then one line that unfolds what was paid by month, the active payroll, and one table of payrolls and invoices with the next action for this person. A row unfolds who is paid and the tax kept back. The table is always last, so nothing uneven hangs below it. Approvers and makers see the same without amounts. Auditors see what was shared with them, paid people their payslips, and everyone else the public list |
-| `/app/payroll` | Every payroll, newest first. The owner can unlock the net pay |
-| `/app/run/:id` | Public view, and a private view for the owner, approved auditors and each paid person. The company approves here, and the owner checks the budget, pays or cancels. Links each step to its transaction |
-| `/app/new` | Sets the first budget cap, then creates a run with pay encrypted in the browser. People from the company's list are filled in |
-| `/app/invoices` | The owner ticks approved invoices and pays up to 10 in one transaction. A vendor sees their own invoices, others see what was shared with them, and everyone else the public list |
-| `/app/invoices/new` | Creates an invoice with its total encrypted in the browser, then asks for approval |
-| `/app/invoices/:id` | Public and private view. The company approves, pays or cancels here. After the payment the vendor can show it to a lender or a tax office |
-| `/app/vendors` | Names, wallets and tax rates of the businesses the company buys from. Needs the server |
-| `/app/activity` | Who did what, day by day |
-| `/app/people` | Names, wallets and tax rates of the people the company pays. Needs the server |
-| `/app/team` | Who approves, and who makes payroll and invoices. A maker also gets the permission of both contracts. Needs the server |
-| `/app/payslips` | Runs that paid the connected wallet |
-| `/app/auditors` | The owner approves auditors and shares payrolls and invoices. An auditor sees what was shared with them. Anyone sees who is approved |
-| `/app/funds` | The owner gets test USDC, converts it to cUSDC (public) and sends it to payroll or to invoices (encrypted). The two contracts keep separate money |
-| `/app/account` | Wallet, company, sign-in, test BNB, network and contract |
+| `/` | The public page. It loads no wallet or encryption code. "Get started" fetches that first, then moves |
+| `/app/start` | The way in: Business or Employee, then the wallet and one signature, then a new business or a username to claim. `?as=employee&claim=ada` opens the claim with the username filled in |
+| `/app` | For a business that pays: four figures (available, open to pay, after payment, tax withheld), each split by account, what was paid by month, the active payroll, pending claims, the business username, and one table of payrolls and bills with the owner's next action. The table is always last, so nothing uneven hangs below it. For any other business: Get paid. For an employee: their payslips |
+| `/app/payroll` | Every payroll, newest first, by state |
+| `/app/new` | Sets the first budget cap, then creates a payroll with pay encrypted in the browser. Only employees who claimed their username can be paid |
+| `/app/run/:id` | Public view, and a private view for the owner and each paid person. The owner confirms, checks the budget, pays or cancels here. Links each step to its transaction. Open to anyone, without an account |
+| `/app/bills` | The owner ticks confirmed bills and pays up to 10 in one transaction |
+| `/app/bills/new` | Creates a bill from a supplier, with its total encrypted in the browser |
+| `/app/bills/:id` | Public and private view. The owner confirms, pays or cancels here, and the supplier reads the amounts. Open to anyone, without an account |
+| `/app/get-paid` | The bills other businesses pay to this one, and the username they need for it |
+| `/app/employees` | Adds people by username and name, never by wallet. Copies the invite, and releases a claim |
+| `/app/suppliers` | Adds other businesses by their username |
+| `/app/funds` | The owner gets test USDC, converts it to cUSDC (public) and sends it to payroll or to bills (encrypted). The two contracts keep separate money |
+| `/app/settings` | Business profile and username, wallet, network, test BNB, contracts and sign out |
 
 The host must answer every path with `index.html`.
 
 ## The server
 
-Set `VITE_API_URL` to use `packages/backend`. Without it the app works from the chain alone, and leaves out everything that needs the server.
+The app needs `packages/backend`. Set `VITE_API_URL` to its address, or leave it empty when it answers on the same host.
 
-- `src/lib/api.ts` sends the calls. `src/lib/company.tsx` holds sign-in, the company, people, team, records and approvals. Never send it an amount.
+- `src/lib/api.ts` sends the calls. `src/lib/account.tsx` holds sign-in, both kinds of account, people, suppliers and records. Never send it an amount.
 - Sign-in is one free signature. The token stays in this tab (`sessionStorage`) and only works for the wallet that signed.
-- Anyone can create a company on the server and add any wallet to it. The app only trusts the company created by the wallet that owns the payroll contract.
-- After a payroll is created, the app reads its encrypted references back from the contract, records them and asks for approval. If that fails, the payroll's page offers it again.
-- The person who made a payroll cannot approve it. With a server set, the app asks for approval before the budget check. **The contract does not know about approvals**, so an owner who calls it directly can skip them.
+- One wallet can own a business and be an employee of another. `useAccount` says which one is on screen, and the foot of the navigation switches.
+- **There is one payroll contract and one bill contract, and each has one owner.** Only that wallet can create, check and pay, so only it sees Payroll, Bills and Funds (`useCanPay`). Every other business can set up its people and suppliers, and get paid.
+- After a payroll or a bill is created, the app reads its encrypted references back from the contract and records them. If that fails, its page offers it again.
+- The owner confirms every payroll before the budget check and every bill before the payment. **The contracts do not know about this step**, so an owner who calls them directly can skip it.
 - The chain is ahead of the records after every step. The app compares the two and sends what is missing (`missingPosts` in `src/lib/records.ts`, `missingInvoicePosts` in `src/lib/invoices.ts`), so a closed tab does no harm.
 
 - Addresses come from `packages/contracts/deployments/97.json`, ABIs from `packages/contracts/abis`.
 - One signature unlocks amounts. The app clears the keys after 15 minutes, on wallet change, and when the tab closes. They are kept in memory only.
 - The contract lets nobody read its balance. `useFunds` adds up the owner's deposits and takes off paid runs. The owner cannot pay a run until this shows enough, because the token sends zero without an error when payroll is short.
-- `src/lib/dashboard.ts` decides what waits for a person. Keep it in step with the next step on a payroll's own page (`Next` in `src/pages/Run.tsx` and `src/pages/Invoice.tsx`).
-- `/app/activity` takes chain steps from chain events, and only approvals, people, vendors and team changes from the server's log. The log names whoever reported a chain step, not whoever made it.
-- The invoice contract reports no deposits. The app reads them from the token's transfers to it. That contract checks no budget and knows no approval.
-- An invoice's id and reference on the chain are random. Its number and due date stay on the server, because a plain number could be guessed from its hash. The vendor's wallet and the tax rate are public.
-- Sharing is for good, for auditors and for whoever a vendor shows an invoice to. The end date the contract asks for does not take access back, so the app does not promise it.
-- There is no withdraw function. Money sent to payroll only leaves as pay, and money sent to invoices only as payments to vendors.
+- `src/lib/dashboard.ts` and `invoiceTasks` in `src/lib/invoices.ts` decide what waits for the owner. Keep them in step with the next step on the page itself (`Next` in `src/pages/Run.tsx` and `src/pages/Bill.tsx`).
+- In the code and on the contract a bill is an invoice. On screen it is always a bill.
+- The bill contract reports no deposits. The app reads them from the token's transfers to it. That contract checks no budget and knows no confirmation.
+- A bill's id and reference on the chain are random. Its number and due date stay on the server, because a plain number could be guessed from its hash. The supplier's wallet and the tax rate are public.
+- There is no withdraw function. Money sent to payroll only leaves as pay, and money sent to bills only as payments to suppliers.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
-The app's navigation is one white panel, `src/ui/SideNav.tsx`, in groups: money, company, records. From 80rem it stands beside the page, and a white bar on top names the company, the page and your role. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. App pages are pale, and everything that holds something is a white sheet with one thin edge. The public page is white. Each screen has at most one photo card for its main figure: a pane of frosted glass (`.glass`) over the sand, with dark text. On the dashboard the four figures stand on four such panes. Nothing else is glass. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. A list is a `Group`: its name on top, its rows below. Forms sit in a `Box`. Main buttons are orange, and an orange line marks the open page in the navigation. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and lead figures, Inter everything you read. What unfolds uses `src/ui/Unfold.tsx`: one quick step, uncovered by an edge with the slant of the mark.
+The app's navigation is one white panel, `src/ui/SideNav.tsx`, in groups: money and business. From 80rem it stands beside the page, and a white bar on top names the business, the page and the kind of account. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. App pages are pale, and everything that holds something is a white sheet with one thin edge. The public page is white. Each screen has at most one photo card for its main figure: a pane of frosted glass (`.glass`) over the sand, with dark text. On the dashboard the four figures stand on four such panes. Nothing else is glass. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. The start stands on the dunes, with its cards in the same glass. A list is a `Group`: its name on top, its rows below. Forms sit in a `Box`. Main buttons are orange, and an orange line marks the open page in the navigation. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and lead figures, Inter everything you read. A question before something final is `useAsk()` from `src/ui/Ask.tsx`. What unfolds uses `src/ui/Unfold.tsx`: one quick step, uncovered by an edge with the slant of the mark.
 
-Headings and leading figures are Geist, everything you read is Inter.
-
-Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bars by month orange is people, blue is vendors and gold is tax. While amounts are locked those bars have no parts and the same length. "After payment" turns red when an account is short.
+Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bars by month orange is people, blue is suppliers and gold is tax. While amounts are locked those bars have no parts and the same length. "After payment" turns red when an account is short.
 
 ## On a phone
 
@@ -73,8 +69,8 @@ Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts
 |---|---|---|
 | Crash zoom | The camera pulls back from the sand the first time a card shows. When a payment goes through, the camera rushes in, "Payment sent" stands on the photo, and the camera comes back | `Hero` in `src/ui/index.tsx`, `src/index.css` |
 | Whip pan | Between pages, up and down in the order of the navigation. An open menu slides away while the page swings | `src/ui/motion.ts` |
-| Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. An invoice's row turns into its page the same way | `src/ui/motion.ts` |
-| Opening | On the public page the words land one by one, then the logo's strokes cover "salary". "Open the app" rushes the camera into the dunes, and the app opens out of them | `src/pages/Landing.tsx`, `src/index.css` |
+| Match cut | The photo card or date tile of a payroll turns into the card of the page it opens, and back. A bill's row turns into its page the same way | `src/ui/motion.ts` |
+| Opening | On the public page the words land one by one, then the logo's strokes cover "amount". "Get started" rushes the camera into the dunes, and the app opens out of them | `src/pages/Landing.tsx`, `src/index.css` |
 | Shape morph | Locked strokes turn into figures on unlock, and back on lock | `src/ui/morph.ts` |
 
 - Timing and keyframes sit in `src/index.css`. Move between pages with `useGo()`. Parts that two pages share carry the same `data-part`.
@@ -95,6 +91,6 @@ One landscape runs through the public page, the empty screens and the photo card
 
 ## Not built yet
 
-Sharing a payslip, attaching the invoice file, exporting records.
+Contracts for each business, sharing a payslip, attaching the bill itself, exporting records.
 
 The run list reads events straight from the RPC, 9,999 blocks at a time. It gets slower as the chain grows.

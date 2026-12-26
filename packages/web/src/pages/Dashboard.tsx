@@ -1,53 +1,56 @@
-import { ChevronDown, ChevronRight, KeyRound, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router";
-import type { Address, Hex } from "viem";
+import type { Address } from "viem";
 import { useConnection } from "wagmi";
-import { hasServer } from "../lib/api";
-import { INVOICES, VAULT } from "../lib/chain";
-import { useCompany, usePeople, useRecords, useSignIn, useTeam } from "../lib/company";
+import { INVOICES } from "../lib/chain";
+import { useAccount, useGetPaid, usePeople, useRecords, useSuppliers } from "../lib/account";
 import { byMonth, type Month, type Payment, type Task } from "../lib/dashboard";
 import { INVOICE } from "../lib/invoices";
 import { RUN, runSteps } from "../lib/payroll";
-import { addOrUndefined, useAmounts, useBudgetCapSet, useCompanyRole, useFunds, useInvoiceRole, useInvoices, useMyRuns, useRuns, useRunStates, useTotals, type Invoice, type RunListItem } from "../lib/runs";
-import { approvalOf } from "../lib/records";
+import { addOrUndefined, useAmounts, useBudgetCapSet, useCanPay, useFunds, useInvoices, useRuns, useRunStates, useTotals, type RunListItem } from "../lib/runs";
+import { reviewOf } from "../lib/records";
 import { useSession } from "../lib/session";
 import { explain } from "../lib/tx";
-import { Amount, Button, buttonLook, Group, Page, Problem, Step, Title } from "../ui";
+import { inviteMessage } from "../lib/username";
+import { Amount, buttonLook, Group, Page, Problem, Step, Title } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
+import { Copy, copyLink } from "../ui/Copy";
 import { useGo } from "../ui/motion";
 import { Unfold } from "../ui/Unfold";
-import { InvoiceList } from "./Invoices";
+import { GetPaid } from "./GetPaid";
 import { Payables } from "./Payables";
-import { Empty, fullDate, NewPayrollLink, ReadError, RunList } from "./Runs";
+import { Payslips } from "./Payslips";
+import { fullDate, NewPayrollLink, ReadError } from "./Runs";
 
-/** The first screen. The people who run payroll see the company. Everyone else sees the payrolls that concern them. */
-export function Dashboard() {
+/** The first screen: payslips for an employee, the whole business for whoever pays from it, and what comes in for every other business. */
+export function Home() {
   const { address } = useConnection();
-  const role = useCompanyRole(address);
-  const { company, isLoading } = useCompany();
+  const { side } = useAccount();
+  const pays = useCanPay(address);
   const runs = useRuns();
   const head = <Title>Dashboard</Title>;
+  if (side === "employee") return <Payslips />;
+  if (pays.error) return <Page head={head}><ReadError error={pays.error} retry={pays.refetch} /></Page>;
+  if (pays.isLoading) return <Page head={head}><p className="text-muted" role="status">Reading BNB testnet</p></Page>;
+  if (!address || !(pays.payroll || pays.bills)) return <GetPaid />;
   if (runs.isError) return <Page head={head}><ReadError error={runs.error} retry={runs.refetch} /></Page>;
-  if (runs.isPending || role.isLoading || (isLoading && !role.isOwner)) return <Page head={head}><p className="text-muted" role="status">Reading payroll from BNB testnet</p></Page>;
-  const all = runs.data ?? [];
-  if (address && role.isOwner) return <OwnerView address={address} runs={all} />;
-  if (company) return <TeamView runs={all} />;
-  return <GuestView address={address} runs={all} isAuditor={role.isAuditor} />;
+  if (runs.isPending) return <Page head={head}><p className="text-muted" role="status">Reading payroll from BNB testnet</p></Page>;
+  return <OwnerView address={address} runs={pays.payroll ? runs.data ?? [] : []} pays={pays} />;
 }
 
-function NewInvoiceLink() {
+function NewBillLink() {
   const { link } = useGo();
-  return <Link to="/app/invoices/new" onClick={link("/app/invoices/new", "next")} className={`${buttonLook("quiet")} max-sm:hidden`}><Plus aria-hidden="true" />New invoice</Link>;
+  return <Link to="/app/bills/new" onClick={link("/app/bills/new", "next")} className={`${buttonLook("quiet")} max-sm:hidden`}><Plus aria-hidden="true" />New bill</Link>;
 }
 
-function OwnerView({ address, runs }: { address: Address; runs: RunListItem[] }) {
+function OwnerView({ address, runs, pays }: { address: Address; runs: RunListItem[]; pays: { payroll: boolean; bills: boolean } }) {
   const session = useSession();
-  const { invoices } = useInvoices();
-  const { canCreate } = useInvoiceRole(address);
+  const every = useInvoices();
+  const invoices = pays.bills ? every.invoices : [];
   const paid = invoices.filter((invoice) => invoice.status === INVOICE.PAID);
   const bills = useAmounts([...invoices.map((invoice) => invoice.net), ...paid.map((invoice) => invoice.wht)], INVOICES, address, session.unlocked);
-  const bank = useFunds(address, session.unlocked, "invoices");
+  const bank = useFunds(address, session.unlocked, "bills");
   const states = useRunStates(runs.map((run) => run.id));
   const funds = useFunds(address, session.unlocked);
   const totals = useTotals(address, session.unlocked, states ?? []);
@@ -61,23 +64,25 @@ function OwnerView({ address, runs }: { address: Address; runs: RunListItem[] })
   const owedRuns = session.unlocked && (states || runs.length === 0) ? openRuns.reduce<bigint | undefined>((sum, state) => addOrUndefined(sum, nets.get(state.id)), 0n) : undefined;
   const payments: Payment[] = [
     ...(states ?? []).filter((state) => state.status === RUN.EXECUTED).map((state) => ({ at: Number(state.executedAt || state.createdAt) * 1000, to: "people" as const, net: totals.read(state.totalNet), tax: totals.read(state.totalTax) })),
-    ...paid.map((invoice) => ({ at: Number(invoice.paidAt) * 1000, to: "vendors" as const, net: bills.read(invoice.net), tax: bills.read(invoice.wht) })),
+    ...paid.map((invoice) => ({ at: Number(invoice.paidAt) * 1000, to: "suppliers" as const, net: bills.read(invoice.net), tax: bills.read(invoice.wht) })),
   ];
 
   const taxOf = (to: Payment["to"]) => session.unlocked ? payments.filter((one) => one.to === to).reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, one.tax), 0n) : undefined;
 
   return (
-    <Page head={<LockHead title="Dashboard" action={<div className="flex gap-2">{canCreate && <NewInvoiceLink />}<NewPayrollLink /></div>} />}>
+    <Page head={<LockHead title="Dashboard" action={<div className="flex gap-2">{pays.bills && <NewBillLink />}{pays.payroll && <NewPayrollLink />}</div>} />}>
       {failed && <div className="mb-5"><ReadError error={failed.error} retry={failed.refetch} /></div>}
       <div className="dash">
-        <SetUp />
+        <SetUp pays={pays} funded={funds.count > 0} />
         <Figures accounts={[
-          { name: "Payroll", to: "/app/funds", left: funds.left, owed: owedRuns, tax: taxOf("people") },
-          { name: "Invoices", to: "/app/funds?for=invoices", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), tax: taxOf("vendors") },
+          ...(pays.payroll ? [{ name: "Payroll", to: "/app/funds", left: funds.left, owed: owedRuns, tax: taxOf("people") }] : []),
+          ...(pays.bills ? [{ name: "Bills", to: "/app/funds?for=bills", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), tax: taxOf("suppliers") }] : []),
         ]} />
         <Months payments={payments} />
         <ActivePayroll runs={runs} query="?view=private" net={(id) => nets.get(id)} />
-        <Payables runs={runs} invoices={invoices} query="?view=private" net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, invoices: bank.left }} />
+        <Waiting />
+        <Incoming />
+        <Payables runs={runs} invoices={invoices} query="?view=private" net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
       </div>
       {hidden > 0 && <p className="mt-4 text-sm text-muted">{hidden} {hidden === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
     </Page>
@@ -86,7 +91,7 @@ function OwnerView({ address, runs }: { address: Address; runs: RunListItem[] })
 
 type Account = { name: string; to: string; left?: bigint; owed?: bigint; tax?: bigint };
 
-/** What a finance team checks first. Payroll and invoices are two accounts that cannot cover for each other, so every total shows both. */
+/** What a finance team checks first. Payroll and bills are two accounts that cannot cover for each other, so every total shows both. */
 function Figures({ accounts }: { accounts: Account[] }) {
   const { link } = useGo();
   const minus = (a?: bigint, b?: bigint) => (a === undefined || b === undefined ? undefined : a - b);
@@ -112,20 +117,20 @@ function Figures({ accounts }: { accounts: Account[] }) {
 }
 
 /** The oldest payroll that is still open, and how far it has come. */
-function ActivePayroll({ runs, query = "", net }: { runs: RunListItem[]; query?: string; net?: (id: string) => bigint | undefined }) {
+function ActivePayroll({ runs, query, net }: { runs: RunListItem[]; query: string; net: (id: string) => bigint | undefined }) {
   const states = useRunStates(runs.map((run) => run.id));
   const { data: records } = useRecords();
   const { link } = useGo();
   const open = runs.filter((_, i) => { const status = states?.[i]?.status; return status === RUN.CREATED || status === RUN.CERTIFIED; });
   const run = [...open].sort((a, b) => a.createdAt - b.createdAt)[0], state = states?.find((one) => one.id === run?.id);
   if (!run || !state) return null;
-  const steps = runSteps(state, approvalOf(records?.get(run.id))), now = steps.findIndex((step) => !step.done), to = `/app/run/${run.id}${query}`;
+  const steps = runSteps(state, reviewOf(records?.get(run.id))), now = steps.findIndex((step) => !step.done), to = `/app/run/${run.id}${query}`;
   return (
     <Group title="Active payroll" action={<Link to={to} onClick={link(to, "next")} className={`inline-flex h-11 items-center text-[0.9375rem] ${linkLook}`}>Open payroll</Link>}>
       <div className="active-run">
         <div className="min-w-0"><p className="truncate text-lg font-medium">{run.label}</p><p className="text-sm text-muted">Created {fullDate(run.createdAt)}, {run.people} {run.people === 1 ? "person" : "people"}</p></div>
         <ol className="track">{steps.map((step, i) => <li key={step.name} data-done={step.done ? "" : undefined} aria-current={i === now ? "step" : undefined}><Step done={step.done} />{step.name}</li>)}</ol>
-        {net && <div className="active-net"><p className="text-sm text-muted">Net pay, cUSDC</p><p className="text-lg font-medium"><Amount value={net(run.id)} /></p></div>}
+        <div className="active-net"><p className="text-sm text-muted">Net pay, cUSDC</p><p className="text-lg font-medium"><Amount value={net(run.id)} /></p></div>
       </div>
     </Group>
   );
@@ -138,13 +143,13 @@ function Balance({ value }: { value?: bigint }) {
 }
 
 const monthName = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" });
-const parts = [{ key: "people", name: "People", ink: "var(--color-brand)" }, { key: "vendors", name: "Vendors", ink: "var(--color-blue)" }, { key: "tax", name: "Tax withheld", ink: "var(--color-gold)" }] as const;
+const parts = [{ key: "people", name: "People", ink: "var(--color-brand)" }, { key: "suppliers", name: "Suppliers", ink: "var(--color-blue)" }, { key: "tax", name: "Tax withheld", ink: "var(--color-gold)" }] as const;
 
 /** What went out each month, and the tax kept back. Folded, it shows the latest month. While amounts are locked every bar is the same, so its shape tells nothing. */
 function Months({ payments }: { payments: Payment[] }) {
   const [open, setOpen] = useState(false);
   const months = byMonth(payments).slice(0, 6), latest = months[0];
-  const sum = (month: Month) => addOrUndefined(addOrUndefined(month.people, month.vendors), month.tax);
+  const sum = (month: Month) => addOrUndefined(addOrUndefined(month.people, month.suppliers), month.tax);
   const most = Math.max(...months.map((month) => Number(sum(month) ?? 0n)), 1);
   if (!latest) return null;
   return (
@@ -174,68 +179,59 @@ function Months({ payments }: { payments: Payment[] }) {
   );
 }
 
-/** Approvers and makers. The chain gives them no amounts, so they get the work and no figures. */
-function TeamView({ runs }: { runs: RunListItem[] }) {
-  const { address } = useConnection();
-  const { canCreate } = useCompanyRole(address);
-  const bills = useInvoiceRole(address);
-  const { invoices } = useInvoices();
+/** Employees the business added who have not linked their wallet yet. Nobody can pay them until they do. */
+function Waiting() {
+  const [open, setOpen] = useState(false);
+  const waiting = usePeople().data?.filter((one) => one.claimStatus !== "CLAIMED") ?? [];
+  if (waiting.length === 0) return null;
   return (
-    <Page head={<LockHead title="Dashboard" canUnlock={false} action={(canCreate || bills.canCreate) && <div className="flex gap-2">{bills.canCreate && <NewInvoiceLink />}{canCreate && <NewPayrollLink />}</div>} />}>
-      <div className="dash"><SetUp /><ActivePayroll runs={runs} /><Payables runs={runs} invoices={invoices} /></div>
-    </Page>
+    <section className="group-box">
+      <h2 className="text-lg">
+        <button type="button" aria-expanded={open} aria-controls="waiting" onClick={() => setOpen(!open)} className="fold-head">
+          Pending claims<span className="fold-now"><span className="max-sm:hidden">Cannot be paid yet</span><span className="num">{waiting.length}</span></span><ChevronDown className="l-more" strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </h2>
+      <Unfold id="waiting" open={open}>{() => (
+        <ul className="group-panel border-t border-line">{waiting.map((one) => <li key={one.id} className="flex min-h-15 items-center justify-between gap-4 border-t border-line py-2 first:border-0"><span className="min-w-0"><span className="block truncate font-medium">{one.fullName}</span><span className="block truncate text-sm text-muted">@{one.username}</span></span><Copy text={inviteMessage(one.username)} look={copyLink}>Copy invite message</Copy></li>)}</ul>
+      )}</Unfold>
+    </section>
   );
 }
 
-/** An auditor sees what was shared with them, a paid person their payslips, a vendor their invoices, and anyone else what the chain shows to all. */
-function GuestView({ address, runs, isAuditor }: { address?: Address; runs: RunListItem[]; isAuditor: boolean }) {
-  const session = useSession();
-  const mine = useMyRuns(address);
-  const states = useRunStates(runs.map((run) => run.id));
-  const { invoices } = useInvoices();
-  const isMine = (invoice: Invoice) => invoice.vendor.toLowerCase() === address?.toLowerCase();
-  const pay = useAmounts((states ?? []).map((state) => state.totalNet), VAULT, address, session.unlocked);
-  const bills = useAmounts(invoices.map((invoice) => invoice.net), INVOICES, address, session.unlocked);
-  const netOf = (id: Hex) => states?.find((state) => state.id === id)?.totalNet;
-  const shared = runs.filter((run) => pay.readable.handles.includes(netOf(run.id)!));
-  const sharedBills = invoices.filter((invoice) => !isMine(invoice) && bills.readable.handles.includes(invoice.net));
-  const sent = invoices.filter(isMine);
-  const billList = sent.length > 0 && <InvoiceList title="Your invoices" own invoices={sent} query="?view=private" />;
-  const head = <Title>Dashboard</Title>;
-  const failed = address && [mine, pay, bills].find((one) => one.error);
-  if (failed) return <Page head={head}><ReadError error={failed.error} retry={failed.refetch} /></Page>;
-  if (address && (mine.isLoading || (runs.length > 0 && !states) || pay.readable.isLoading || bills.readable.isLoading)) return <Page head={head}><p className="text-muted" role="status">Looking for what concerns this wallet</p></Page>;
-  if (shared.length + sharedBills.length > 0) return <Page head={<LockHead title="Dashboard" />}><Payables title="Shared with you" runs={shared} invoices={sharedBills} query="?view=private" net={{ run: (id) => pay.read(netOf(id)), invoice: bills.read }} /></Page>;
-  if (isAuditor) return <Page head={head}><Empty title="No payroll is shared with you yet">The company shares each payroll by itself. It appears here once they do.</Empty></Page>;
-  if (mine.runs.length + sent.length > 0) return <Page head={head}><div className="dash">{mine.runs.length > 0 && <RunList title="Your payslips" runs={mine.runs} query="?view=private" />}{billList}</div></Page>;
-  if (runs.length + invoices.length === 0) return <Page head={head}><Empty title="No payroll has run yet">Runs appear here once the company creates one. Anyone can open a run. Only approved people can read the amounts.</Empty></Page>;
-  return <Page head={head}><Payables title="Payrolls and invoices" runs={runs} invoices={invoices} /></Page>;
+/** The username other businesses pay to, and how many of their bills are still open. */
+function Incoming() {
+  const { company } = useAccount();
+  const { data } = useGetPaid();
+  const { link } = useGo();
+  if (!company) return null;
+  const open = data?.filter((one) => one.status === "APPROVED").length;
+  return (
+    <section className="group-box incoming">
+      <h2 className="text-lg"><Link to="/app/get-paid" onClick={link("/app/get-paid", "next")} className="underline-offset-4 hover:underline">Get paid</Link></h2>
+      <p className="min-w-0 truncate text-muted">{open ? `${open} ${open === 1 ? "bill" : "bills"} awaiting payment to you` : "Businesses pay you with this username"}</p>
+      <Copy text={`@${company.username}`} look={copyLink}>{`@${company.username}`}</Copy>
+    </section>
+  );
 }
 
-/** The steps before a company can pay anyone. Gone once they are done. */
-function SetUp() {
-  const { address } = useConnection();
-  const { isOwner } = useCompanyRole(address);
-  const { login, signIn, isPending, error: signInError } = useSignIn();
-  const mine = useCompany();
-  const records = useRecords(true);
+/** The steps before a business can pay anyone. Gone once they are done. */
+function SetUp({ pays, funded }: { pays: { payroll: boolean; bills: boolean }; funded: boolean }) {
+  const records = useRecords();
   const people = usePeople();
-  const team = useTeam();
+  const suppliers = useSuppliers();
   const cap = useBudgetCapSet();
   const { link } = useGo();
   const steps: Task[] = [
-    ...(login && mine.isSuccess && !mine.company ? [{ key: "company", title: "Set up your company", note: "Then a second person can approve payroll", to: "/app/people" }] : []),
-    ...(isOwner && cap.isSet === false ? [{ key: "cap", title: "Set a budget cap", note: "Payroll needs one before the first run", to: "/app/new" }] : []),
-    ...(people.data?.length === 0 ? [{ key: "people", title: "Add who you pay", note: "Names stay off the blockchain", to: "/app/people" }] : []),
-    ...(isOwner && team.data?.length === 1 ? [{ key: "team", title: "Add an approver", note: "Nobody can approve their own payroll", to: "/app/team" }] : []),
+    ...(pays.payroll && people.data?.length === 0 ? [{ key: "people", title: "Add an employee", note: "By username, no wallet needed", to: "/app/employees" }] : []),
+    ...(pays.bills && suppliers.data?.length === 0 ? [{ key: "suppliers", title: "Add a supplier", note: "By their business username", to: "/app/suppliers" }] : []),
+    ...(!funded ? [{ key: "funds", title: "Add funds", note: "Test money, free", to: "/app/funds" }] : []),
+    ...(pays.payroll && cap.isSet === false ? [{ key: "cap", title: "Set a budget cap", note: "Payroll needs one before the first run", to: "/app/new" }] : []),
   ];
-  const error = signInError ?? mine.error ?? records.error;
-  const askSignIn = hasServer && !login;
-  if (!error && !askSignIn && steps.length === 0) return null;
+  const error = records.error ?? people.error ?? suppliers.error;
+  if (!error && steps.length === 0) return null;
   return (
-    <Group title={askSignIn ? "Approvals" : "Finish setup"}>
+    <Group title="Finish setup">
       {error && <div className="py-4"><Problem>{explain(error)}</Problem></div>}
-      {askSignIn && <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3.5"><p className="text-muted">Sign in to see names, due dates and what waits for approval. One free signature.</p><Button kind="quiet" onClick={signIn} disabled={isPending}><KeyRound aria-hidden="true" />{isPending ? "Sign in your wallet" : "Sign in"}</Button></div>}
       {steps.length > 0 && <ul className="setup">{steps.map((step) => <li key={step.key}><Link to={step.to} onClick={link(step.to, "match")} className="task"><span className="min-w-0 flex-1"><span className="task-title block leading-snug font-medium">{step.title}</span><span className="block text-sm text-muted">{step.note}</span></span><ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" /></Link></li>)}</ul>}
     </Group>
   );

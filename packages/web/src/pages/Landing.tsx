@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { hasServer } from "../lib/api";
-import { addressUrl, COMPLIANCE, CUSDC, INVOICES, USDC, VAULT } from "../lib/links";
+import { addressUrl, CUSDC, INVOICES, USDC, VAULT } from "../lib/links";
 import { loadApp } from "../lib/load";
 import { parseAmount, parseRate, shorten, taxOf } from "../lib/payroll";
 import { Amount, buttonLook, field, FieldError, More } from "../ui";
+import { Choices } from "../ui/Choices";
 import { calm, useGo } from "../ui/motion";
 
 const sections = [["try", "Try it"], ["how", "How it works"], ["questions", "Questions"]] as const;
@@ -25,19 +25,19 @@ export function Landing() {
   }, []);
 
   /** From the first screen the camera rushes into the dunes, and the app opens out of them. */
-  const enter = async (e: MouseEvent) => {
+  const enter = async (e: MouseEvent, to = "/app") => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     const rush = seen.top && !calm();
     if (rush) setLeaving(true);
     try {
       await Promise.all([loadApp(), rush && new Promise((done) => setTimeout(done, 470))]);
-      go("/app", "match");
+      go(to, "match");
     } catch {
-      location.assign("/app"); // the download failed: let the browser try
+      location.assign(to); // the download failed: let the browser try
     }
   };
-  const open = (kind: "primary" | "light", className = "") => <a href="/app" onClick={enter} onPointerEnter={() => void loadApp().catch(() => {})} className={`${buttonLook(kind)} ${className}`}>Open the app</a>;
+  const open = (kind: "primary" | "light", className = "") => <a href="/app" onClick={(e) => void enter(e)} onPointerEnter={() => void loadApp().catch(() => {})} className={`${buttonLook(kind)} ${className}`}>Get started</a>;
 
   return (
     <div className="landing" data-leaving={leaving ? "" : undefined}>
@@ -51,9 +51,9 @@ export function Landing() {
         <Questions />
         <section ref={end} className="ending">
           <Dunes />
-          <h2>Run your first payroll<br />on testnet</h2>
-          <p className="mt-4 max-w-md text-muted">You need a browser wallet. The test money is free and has no value.</p>
-          {open("primary", "mt-7 h-12 px-6 text-base!")}
+          <h2>How will you use Veyro?</h2>
+          <p className="mt-4 mb-7 max-w-md text-muted">You need a browser wallet. The test money is free and has no value.</p>
+          <Choices onPick={(to, event) => void enter(event, to)} />
           <span className="ending-mark" aria-hidden="true" />
         </section>
       </main>
@@ -77,15 +77,15 @@ function Opening({ place, children }: { place: RefObject<HTMLElement | null>; ch
         <img src="/logo.svg" alt="Veyro" />
       </div>
       <div className="opening-words">
-        <h1><span className="block"><Words>Prove the tax.</Words></span><span className="block"><Words from={3}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 5 } as CSSProperties}>salary.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
+        <h1><span className="block"><Words>Pay everyone.</Words></span><span className="block"><Words from={2}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 4 } as CSSProperties}>amount.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
         <div className="opening-offer">
-          <p>Pay your team on BNB Chain with every salary encrypted. Your auditor can still check the figures.</p>
+          <p>Run payroll and pay supplier bills on BNB Chain. Everyone can see that you paid. Only the two sides see how much.</p>
           {children}
         </div>
       </div>
       <div className="scene" data-part="block">
         <Dunes now />
-        <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/run.webp" alt="A payroll in Veyro, unlocked by the company: net pay, tax withheld and each person's figures. Test data." className="screen" /></picture>
+        <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/run.webp" alt="A payroll in Veyro, unlocked by the business: net pay, tax withheld and each person's figures. Test data." className="screen" /></picture>
       </div>
     </header>
   );
@@ -94,7 +94,7 @@ function Opening({ place, children }: { place: RefObject<HTMLElement | null>; ch
 const viewers = [
   { name: "Anyone", sees: "The payroll, both wallets, their tax rates and that they were paid. No amounts." },
   { name: "You", sees: "Your own payslip. Not your colleague's, and not the total." },
-  { name: "Auditor", sees: "Every figure in a payroll the company shared with them, so they can check the tax." },
+  { name: "Your employer", sees: "Every figure in the payroll they created, and the tax to set aside." },
 ] as const;
 const COLLEAGUE = { gross: 3_100_000_000n, bps: 1500 };
 
@@ -147,11 +147,11 @@ const Row = ({ name, value }: { name: string; value?: bigint }) => <div classNam
 
 type Stage = { name: string; shot: string; does: string; seen: string; hidden: string };
 const stages: Stage[] = [
-  { name: "Create", shot: "create", does: "Pick who to pay and type the amounts. Your browser encrypts them before anything is sent.", seen: "Payroll name, wallets, tax rates", hidden: "Every amount" },
-  ...(hasServer ? [{ name: "Approve", shot: "approve", does: "A second person signs off. Whoever made the payroll cannot approve it.", seen: "Nothing", hidden: "Who signed off, and when" } satisfies Stage] : []),
+  { name: "Create", shot: "create", does: "Type what each employee earns. Your browser encrypts them before anything is sent.", seen: "Payroll name, wallets, tax rates", hidden: "Every amount" },
+  { name: "Confirm", shot: "confirm", does: "You unlock the amounts, check them and confirm. Nothing can be paid before that.", seen: "Nothing", hidden: "Your check, and every amount" },
   { name: "Check the budget", shot: "budget", does: "The contract compares the encrypted total with your encrypted cap, without opening either.", seen: "Yes or no", hidden: "The total and the cap" },
   { name: "Pay", shot: "pay", does: "One transaction sends net pay to everyone, up to 12 people, and books the tax.", seen: "Who was paid and when", hidden: "How much" },
-  { name: "Audit", shot: "audit", does: "Share a payroll with an auditor you approve. They read each figure and check that the tax adds up.", seen: "Which auditor, which payroll", hidden: "The figures, from everyone else" },
+  { name: "Payslip", shot: "payslip", does: "Each employee opens their own payslip with a signature. A supplier opens their own bill the same way.", seen: "That it was sent", hidden: "The pay and the tax, from everyone else" },
 ];
 
 function How() {
@@ -159,7 +159,7 @@ function How() {
   const { name, shot } = stages[at]!;
   return (
     <section id="how" className="band">
-      <div className="lead"><h2>From typed salary<br />to checked tax</h2><p>{stages.length} steps, with what the public sees and what stays private at each one.</p></div>
+      <div className="lead"><h2>From typed salary<br />to private payslip</h2><p>{stages.length} steps, with what the public sees and what stays private at each one.</p></div>
       <div className="how">
         <ol className="stages">
           {stages.map((stage, i) => (
@@ -177,8 +177,7 @@ function How() {
 
 const contracts = [
   ["Payroll", "Holds the money, the runs and the encrypted payslips", VAULT],
-  ["Invoices", "Holds the money for vendors and the encrypted invoices", INVOICES],
-  ["Auditor list", "Who may be shown a payroll", COMPLIANCE],
+  ["Bills", "Holds the money for suppliers and the encrypted bills", INVOICES],
   ["cUSDC", "Test USDC with encrypted balances", CUSDC],
   ["Test USDC", "What cUSDC is made from", USDC],
 ] as const;
@@ -195,12 +194,13 @@ function Contracts() {
 const questions = [
   ["Can I pay real salaries with it today?", "No. Veyro runs on a test network, with test money that has no value. The contracts have not been audited."],
   ["What can the public see?", "The payroll's name, each wallet, each tax rate, whether the total was under the cap, and that people were paid. No amounts."],
-  ["Who can read a salary?", "The person who earns it, the company's owner, and any auditor the owner shared that payroll with. Each unlocks it with a signature in their own wallet."],
-  ["Can I take back what I shared with an auditor?", "No. Sharing a payroll is permanent, because it cannot be unseen. You can remove an auditor, and then nothing new can be shared with them."],
+  ["Who can read a salary?", "The person who earns it and the business that pays it. Each unlocks it with a signature in their own wallet."],
+  ["How do I pay another business?", "Add it as a supplier with its business username. It then sees your bills under Get paid, and reads the amounts with its own wallet."],
+  ["Can any business run payroll here?", "Not yet. This version has one shared pair of payment contracts, and only the wallet that owns them can pay. Every other business can set up its people and suppliers, and get paid."],
   ["What if payroll is short of money?", "Veyro adds up what payroll holds before it offers to pay, and stops you if it is short. The token itself would send zero without an error."],
   ["Can I withdraw money from payroll?", "Not in this version. Money you send to the contract only leaves as pay, so send what you need."],
-  ...(hasServer ? [["What does your server know?", "Names, tax rates, roles and approvals. It never receives an amount, only the encrypted reference the contract made."]] : []),
-] as [string, string][];
+  ["What does your server know?", "Names, usernames, tax rates and due dates. It never receives an amount, only the encrypted reference the contract made."],
+] as const;
 
 function Questions() {
   return (

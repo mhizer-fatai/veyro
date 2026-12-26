@@ -1,14 +1,14 @@
-/** Veyro's server. It keeps names, roles and approvals. It never receives an amount, only the encrypted references the contract made. */
-const base = import.meta.env.VITE_API_URL?.replace(/\/+$/, "");
-
-/** Without a server address the app still works from the chain alone, and the company screens stay away. */
-export const hasServer = !!base;
+/** Veyro's server. It keeps accounts, usernames, people, suppliers and records. It never receives an amount, only the encrypted references the contract made. Without an address it is on the same host as the app. */
+const base = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
 export class ServerError extends Error {
-  constructor(message: string, readonly status: number, readonly details?: unknown) {
+  /** `code` is the server's own name for the problem, like "username_taken". */
+  constructor(message: string, readonly status: number, readonly code?: string, readonly details?: unknown) {
     super(message);
   }
 }
+
+export const codeOf = (error: unknown) => (error instanceof ServerError ? error.code : undefined);
 
 export type Send = <T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: object) => Promise<T>;
 
@@ -27,5 +27,5 @@ export const server = (token?: string): Send => async <T>(method: string, path: 
   if (response.status === 204) return undefined as T;
   const answer = await response.json().catch(() => null);
   if (response.ok && answer !== null) return answer as T;
-  throw new ServerError(typeof answer?.message === "string" ? answer.message : "The Veyro server could not do this. Try again.", response.status, answer?.details);
+  throw new ServerError(typeof answer?.message === "string" ? answer.message : "The Veyro server could not do this. Try again.", response.status, answer?.error, answer?.details);
 };

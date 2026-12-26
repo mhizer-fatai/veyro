@@ -5,7 +5,7 @@
 Built for the **BNB Chain Privacy Hackathon** — **Zama Track ($10,000)**.
 Submission deadline: **Jan 15, 2027 23:59 UTC** · Repository: [`mhizer-fatai/veyro`](https://github.com/mhizer-fatai/veyro)
 
-> **v2 simplification — backend implemented (26 Dec 2026):** The backend now runs the **two-account model**: **Business (owner-only)** and **Employee**, with global `@usernames`, employee username claims, suppliers added by business username, a single-owner **Review & confirm** step, and **Get paid**. Auditors, extra roles, the approvals inbox and selective disclosures are retired from the API. `packages/web` is still the interim wallet-address UI and is being migrated next. See [`packages/backend/README.md`](packages/backend/README.md) for the current backend/API reference — earlier sections below that describe the interim six-role model are being updated.
+> **v2 simplification — backend implemented (26 Dec 2026):** The backend now runs the **two-account model**: **Business (owner-only)** and **Employee**, with global `@usernames`, employee username claims, suppliers added by business username, a single-owner **Review & confirm** step, and **Get paid**. Auditors, extra roles, the approvals inbox and selective disclosures are retired from the API. `packages/web` follows the same model. See [`packages/backend/README.md`](packages/backend/README.md) for the current backend/API reference — earlier sections below that describe the interim six-role model are being updated.
 
 > Counterparty wallet addresses, timestamps and settlement events stay **public and verifiable** on BNB Smart Chain.
 > Salaries, vendor invoice totals, treasury balances and statutory withholdings stay **encrypted end-to-end** with Zama FHEVM — decryptable only by the parties an organization explicitly authorizes (CFO, the individual employee/vendor, or a scoped auditor).
@@ -156,7 +156,7 @@ Hackathon auth is **connect wallet (SIWE)**; after sign-in the backend may drip 
                                 ▲  encrypted inputs (browser)            │  logs (viem indexer)
                                 │  signed txs (user wallet)              ▼
 ┌───────────────────────────┴──────────┐   HTTPS / JSON   ┌────────────────────────────────────┐
-│ @veyro/web (interim app)             │ ◄──────────────► │ @veyro/backend                     │
+│ @veyro/web                           │ ◄──────────────► │ @veyro/backend                     │
 │ React 19 · Vite · viem · SIWE        │                  │ Fastify 5 · TypeScript · Zod       │
 │ final UI adds in-browser FHE SDK     │                  │ SIWE + JWT · 6-role RBAC           │
 └──────────────────────────────────────┘                  │ Maker-Checker · Gas Station        │
@@ -184,7 +184,7 @@ veyro/
 │  │  ├─ migrations/ 001_init.sql · 002_relayer.sql · 003_workflow.sql
 │  │  ├─ src/        app.ts · auth/ · config/ · db/ · routes/
 │  │  └─ AAS-SKILL-STACK.md  selected engineering skill stack
-│  └─ web/           @veyro/web — interim React 19 + Vite 7 app wired to the live API
+│  └─ web/           @veyro/web — React 19 + Vite 8 app, with encryption in the browser
 │     ├─ src/pages/   landing · onboarding · command center · payroll · invoices · portals · compliance · settings
 │     ├─ src/components/  Veyro Ledger UI kit, dialogs, app shell, wallet modal
 │     └─ src/styles.css   warm-ivory / ink-navy / emerald design tokens (Sora + Manrope)
@@ -198,7 +198,7 @@ veyro/
 |---|---|
 | **Smart contracts** | Solidity `^0.8.27`, `@fhevm/solidity 0.14.9`, `@openzeppelin/confidential-contracts 0.5.3`, OpenZeppelin Contracts `^5.6.1`, `ZamaMultiChainConfig`, Foundry + `@fhevm/forge 0.14.2`, forge-std v1.11.0 |
 | **Backend** | Node.js ≥ 22, TypeScript 5.7, Fastify 5, Zod 3, `pg` (raw SQL, no ORM), `jose` (HS256 JWT), viem 2, PostgreSQL (Neon), Swagger/OpenAPI (`@fastify/swagger` + UI), Vitest 3, tsx |
-| **Frontend (interim, `@veyro/web`)** | React 19, TypeScript 5.7, Vite 7, viem 2, custom "Veyro Ledger" CSS design system (Sora headings + Manrope body); wallet-only SIWE via EIP-1193/EIP-6963 or a browser-local test wallet. Final UI adds the Zama FHE SDK (`bscTestnet` preset) for in-browser encryption/decryption |
+| **Frontend (`@veyro/web`)** | React 19, TypeScript, Vite 8, Tailwind 4, wagmi 3 and viem, Zama React SDK for encryption and decryption in the browser. Geist headings, Inter body |
 | **Network** | BNB Smart Chain Testnet — Chain ID **97** (mainnet-ready via `ZamaMultiChainConfig`, Chain ID 56) |
 
 ---
@@ -447,18 +447,12 @@ Hard rules for every module: Zod validation at the HTTP boundary; no SQL in cont
 
 ## Frontend
 
-The interim frontend lives in [`packages/web`](packages/web) (`@veyro/web`) and is **fully wired to the live `/api/v1` backend** — not mock screens. It builds the testable baseline for the teammate-owned final UI (which will add the in-browser Zama FHE SDK draft builder and wallet decryption).
+The web app lives in [`packages/web`](packages/web) (`@veyro/web`). It encrypts and decrypts amounts in the browser with the Zama SDK, signs with the user's own wallet, and keeps names, usernames and due dates on the backend.
 
-- **Stack:** React 19, TypeScript 5.7, Vite 7, viem 2, custom **"Veyro Ledger"** design system (warm ivory `#F6F3EC`, ink navy `#0E1B2A`, emerald `#0B6B53`, amber `#C98A2B`, brick `#B4463A`; Sora headings + Manrope body; hash routing; responsive desktop + mobile).
-- **Wallet-only auth (SIWE):** Browser wallets via EIP-6963 discovery / EIP-1193 fallback (with BSC Testnet chain switch/add), plus a **local test wallet** generated in the browser (`localStorage`) that signs real EIP-191/SIWE messages — no fake login, no passwords, no ERC-4337/Privy/paymaster.
-- **Onboarding:** four steps — wallet connected → create workspace (name, country, base currency) → add approver / ops admin / employee / vendor / auditor → attach contracts (shared deployment one-click), request tBNB from Gas Station and see funding guidance. “Refresh my workspaces” supports wallets added by someone else.
-- **Role-routed workspaces:**
-  - **OWNER / APPROVER / OPS_ADMIN:** Command Center (live counts, active-run stepper, launch checklist, pending approvals, approved auditors), Payroll runs (filters, detail, submit, cancel, record budget check, certify the 1-bit proof, record execution, grant auditor access, selective-disclosure list + revoke), Invoices (status/vendor filters, detail, submit, cancel, record payment, batch pay, grant auditor access, disclosures, encrypted-attachment metadata), Employees & Vendors (create/edit with tax templates and WHT), Approvals inbox (approve/reject with note; maker-checked; auto-refresh), Team & roles, Compliance & access, Audit log (search + expandable metadata), Gas Station, Settings.
-  - **WORKER:** My payslips (encrypted handles only; share one executed payslip as a time-boxed disclosure) and My disclosures (revoke granted).
-  - **VENDOR:** My invoices (share one paid invoice as a disclosure) and My disclosures.
-  - **AUDITOR:** read-only Auditor Console showing only granted payroll runs/invoices and disclosures shared with the auditor wallet.
-- **Zero-plaintext UI:** amounts are rendered only as encrypted-handle lock pills and never sent to the app as numbers. Creating encrypted drafts requires in-browser FHE encryption, so the **New payroll run / New invoice** CTAs open an explainer in this interim build; lifecycle actions that record contract transactions accept the tx hash (bytes32) from the on-chain call. The final UI replaces those explainers with the encrypted draft builder.
-- **Design reference:** Stitch project *Veyro — Confidential Payroll & B2B Payments* / design system *Veyro Ledger* (project `17004816404835263046`, system `assets/16074654504007833482`).
+- **Two accounts:** Business and Employee. One wallet can have both.
+- **Business:** dashboard, payroll, bills, Get paid, funds, employees and suppliers by `@username`, settings. Only the wallet that owns the deployed contracts can create and pay. Every other business can set up its people and suppliers, and get paid.
+- **Employee:** claims a username, then sees and unlocks their own payslips.
+- **Zero plaintext:** the app never sends an amount to the backend. Locked amounts show as strokes until a wallet that may read them signs.
 - See [`packages/web/README.md`](packages/web/README.md) for the page map, routes, environment variables and test notes.
 
 ---
@@ -519,15 +513,15 @@ With the backend running on `http://127.0.0.1:4000`:
 
 ```bash
 # from the repo root
-npm run web:dev            # http://localhost:5173 (Vite proxy forwards /api → 127.0.0.1:4000)
+npm run web:dev            # http://localhost:5173 (set VITE_API_URL, see packages/web/.env.example)
 npm run web:typecheck      # tsc --noEmit
 npm run web:build          # production build → packages/web/dist
 ```
 
-- Open `http://localhost:5173`, click **Connect wallet**, then **Create & sign in** (local test wallet) or pick an injected browser wallet on **BNB Smart Chain Testnet (chain 97)**.
+- Open `http://localhost:5173`, choose **Get started** and connect an injected browser wallet on **BNB Smart Chain Testnet (chain 97)**.
 - The backend SIWE defaults (`SIWE_DOMAIN=localhost:5173`, `SIWE_URI=http://localhost:5173`) match this dev origin. If you change the port, update both sides.
 - Optional frontend env goes in `packages/web/.env` — copy `packages/web/.env.example`. No secrets belong in Vite env vars (all values are public addresses/config).
-- Role-based test tip: open the app in separate browser profiles/incognito windows for each wallet you add (owner, approver, ops admin, employee, vendor, auditor). Employee/vendor/auditor access is created automatically when you add their wallet on onboarding or from the directory/compliance pages.
+- Use a separate browser profile for each wallet, for example one business, one employee and one supplier.
 
 ---
 
@@ -565,7 +559,7 @@ All backend env vars are validated with Zod in `packages/backend/src/config/env.
 | `INDEXER_POLL_MS` | `4000` | Poll interval |
 | `INDEXER_START_BLOCK` | `0` | Initial block when no cursor exists |
 
-Web env vars (`packages/web/.env`, optional — defaults in `packages/web/.env.example`): `VITE_API_BASE_URL` (`/api/v1`, proxied by Vite to `http://127.0.0.1:4000`), `VITE_CHAIN_ID` (`97`), `VITE_BSC_RPC_URL`, `VITE_EXPLORER_URL` (`https://testnet.bscscan.com`), `VITE_PAYROLL_VAULT_ADDRESS`, `VITE_INVOICE_PAY_ADDRESS`, `VITE_COMPLIANCE_ACL_ADDRESS`.
+Web env vars (`packages/web/.env`, see `packages/web/.env.example`): `VITE_BSC_RPC_URL` and `VITE_API_URL`. Contract addresses come from `packages/contracts/deployments/97.json`.
 
 Contract env vars (`packages/contracts/.env`): `BSC_TESTNET_RPC_URL`, `DEPLOYER_PRIVATE_KEY`, optional `VEYRO_OWNER`, `WRAPPER_REGISTRY`, `UNDERLYING_TOKEN_ADDRESS`.
 
@@ -597,7 +591,7 @@ Contract env vars (`packages/contracts/.env`): `BSC_TESTNET_RPC_URL`, `DEPLOYER_
 - [x] SIWE auth (`/auth/nonce`, `/auth/verify`, `/auth/me`) + JWT + `requireAuth`
 - [x] Backend workflows (Phase 2): orgs & RBAC, directories, Maker-Checker payroll/invoice endpoints, approvals, compliance & disclosures, audit log, Gas Station relayer, viem indexer, OpenAPI — **42/42 backend tests passing**, `typecheck` + `build` green
 - [x] Relayer wallet funded with bootstrap tBNB (`0x4F9f…0608`) — Gas Station live (0.00065 tBNB drip / 0.0034 tBNB daily budget while on bootstrap funds; top up from a faucet to restore the 0.02 / 0.2 defaults). After many demo drips the relayer can run dry: the UI shows a clear “relayer is underfunded” state and points to the BNB faucet.
-- [x] **Interim web app (`@veyro/web`)** — Stitch "Veyro Ledger" design system, wallet-only SIWE (injected + local test wallet), onboarding, role dashboards, payroll & invoice lifecycles, maker-checker approvals, selective disclosures, auditor console, audit log, gas station, settings — wired to the live API; browser E2E across 7 personas (64 checks) green, desktop + mobile layouts verified
+- [x] **Web app (`@veyro/web`)**: business and employee accounts, usernames, payroll, bills, Get paid, funds and payslips, with encryption in the browser. Tested on a local copy of the chain and the real backend code. Not yet tested with live Zama decryption on testnet
 - [ ] Final UI polish + in-browser Zama FHE SDK encrypted draft builder & wallet decryption (teammate-owned design)
 - [ ] Demo seed data, end-to-end BSC Testnet run, 3-min demo video, X launch post, final submission
 

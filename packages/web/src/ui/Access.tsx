@@ -75,5 +75,5 @@ export function AccessNote({ view, checking, amounts: { readable, clear }, denie
   );
   if (clear.error) return <div className="flex flex-wrap items-center gap-4"><Problem>Could not decrypt. {explain(clear.error)}</Problem><Button kind="quiet" onClick={() => clear.refetch()}>Try again</Button></div>;
   if (clear.isPending) return <p role="status">Decrypting on this device</p>;
-  return <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className={linkLook} onClick={session.lock}>Lock now</button></p>;
+  return <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className={`relative after:absolute after:-inset-3 ${linkLook}`} onClick={session.lock}>Lock now</button></p>;
 }

@@ -6,24 +6,17 @@ import type { Address } from "viem";
 import { useConnection, usePublicClient } from "wagmi";
 import { CHAIN_ID, CUSDC, INVOICES, USDC, VAULT } from "../lib/chain";
 import { formatAmount, parseAmount } from "../lib/payroll";
-import { cusdcAbi, erc20Abi, useCompanyRole, useFunds, type Pot } from "../lib/runs";
+import { cusdcAbi, erc20Abi, useFunds, type Pot } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
 import { Amount, Box, Button, Countdown, field, FieldError, Page, Problem, Statement, Title } from "../ui";
-import { ConnectPrompt } from "../ui/Shell";
 import { ReadError } from "./Runs";
 
 const TEST_USDC = 10_000_000_000n; // 10,000
 
 export function Funds() {
   const { address } = useConnection();
-  const role = useCompanyRole(address);
-  return (
-    !address ? <Page head={head}><ConnectPrompt>Connect the company wallet to add money.</ConnectPrompt></Page>
-      : role.isLoading ? <Page head={head}><p className="text-muted" role="status">Checking this wallet</p></Page>
-      : !role.isOwner ? <Page head={head}><p className="max-w-lg text-muted">Only the company owner manages the money. Switch to the company wallet.</p></Page>
-      : <OwnerFunds address={address} />
-  );
+  return address ? <OwnerFunds address={address} /> : null;
 }
 
 const head = <Title>Funds</Title>;
@@ -31,7 +24,7 @@ const head = <Title>Funds</Title>;
 function OwnerFunds({ address }: { address: Address }) {
   const session = useSession();
   const [params, setParams] = useSearchParams();
-  const pot: Pot = params.get("for") === "invoices" ? "invoices" : "payroll";
+  const pot: Pot = params.get("for") === "bills" ? "bills" : "payroll";
   const funds = useFunds(address, session.unlocked, pot);
   const client = usePublicClient({ chainId: CHAIN_ID });
   const encrypt = useEncrypt();
@@ -72,15 +65,15 @@ function OwnerFunds({ address }: { address: Address }) {
     <Page head={head} aside={
       <>
       <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-well p-1" role="group" aria-label="Which money">
-        {(["payroll", "invoices"] as const).map((one) => <button key={one} type="button" aria-pressed={pot === one} disabled={busy} onClick={() => setParams(one === "invoices" ? { for: one } : {}, { replace: true })} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors ${pot === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>{one === "payroll" ? <Users className="size-4.5" aria-hidden="true" /> : <FileText className="size-4.5" aria-hidden="true" />}{one === "payroll" ? "Payroll" : "Invoices"}</button>)}
+        {(["payroll", "bills"] as const).map((one) => <button key={one} type="button" aria-pressed={pot === one} disabled={busy} onClick={() => setParams(one === "bills" ? { for: one } : {}, { replace: true })} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors ${pot === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>{one === "payroll" ? <Users className="size-4.5" aria-hidden="true" /> : <FileText className="size-4.5" aria-hidden="true" />}{one === "payroll" ? "Payroll" : "Bills"}</button>)}
       </div>
-      <Statement facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: pot === "payroll" ? "Paid to people" : "Paid to vendors", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total={`Left for ${pot}`} value={funds.left} />
+      <Statement facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: pot === "payroll" ? "Paid to people" : "Paid to suppliers", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total={`Left for ${pot}`} value={funds.left} />
       <div className="mt-4 min-h-11 text-sm text-muted">
         {funds.error ? <ReadError error={funds.error} retry={funds.refetch} />
           : !session.unlocked ? (
             <Button className="max-sm:w-full" onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>
           ) : funds.left === undefined || funds.inWallet === undefined ? <p role="status">Decrypting on this device</p>
-          : <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className="font-semibold text-brand underline-offset-4 hover:underline" onClick={session.lock}>Lock now</button></p>}
+          : <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className="relative font-semibold text-brand underline-offset-4 after:absolute after:-inset-3 hover:underline" onClick={session.lock}>Lock now</button></p>}
         {session.error && <div className="mt-3"><Problem>{explain(session.error)}</Problem></div>}
       </div>
       {funds.hiddenDeposits > 0 && <p className="mt-4 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
@@ -92,7 +85,7 @@ function OwnerFunds({ address }: { address: Address }) {
         <AmountForm id="convert" label="Amount to convert" max={funds.usdc} unit="USDC" busy={busy} button={label("convert", "Convert")} quiet onSubmit={convert} />
         <button type="button" className="mt-2 h-11 text-sm font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55" disabled={busy} onClick={getTestUsdc}>{label("test", "Get 10,000 test USDC")}</button>
       </Step>
-      <Step icon={LockKeyhole} title={`2. Send cUSDC to ${pot}`} note={`This amount is encrypted. You cannot withdraw it later. It only leaves as ${pot === "payroll" ? "pay" : "payments to vendors"}. Payroll and invoices keep separate money.`}>
+      <Step icon={LockKeyhole} title={`2. Send cUSDC to ${pot}`} note={`This amount is encrypted. You cannot withdraw it later. It only leaves as ${pot === "payroll" ? "pay" : "payments to suppliers"}. Payroll and bills keep separate money.`}>
         {session.unlocked ? <AmountForm id="send" label="Amount to send" max={funds.inWallet} unit="cUSDC" busy={busy} button={label("send", `Send to ${pot}`)} onSubmit={send} />
           : <p className="font-medium">Unlock amounts first, so Veyro can check your balance.</p>}
       </Step>

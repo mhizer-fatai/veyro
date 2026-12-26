@@ -1,64 +1,52 @@
-import { ArrowUpRight, CircleAlert, KeyRound, Plus, UserCheck, UserPlus } from "lucide-react";
+import { ArrowUpRight, CircleAlert, ClipboardCheck, KeyRound, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { hasServer } from "../lib/api";
-import { useCompany, useSignIn } from "../lib/company";
+import { useCompany, useSignIn } from "../lib/account";
 import { txUrl } from "../lib/links";
-import type { Approval } from "../lib/payroll";
+import type { Review } from "../lib/payroll";
 import type { Pot, RunTxs } from "../lib/runs";
 import { linkLook } from "./Access";
+import { useAsk } from "./Ask";
 import { Button, buttonLook, Problem, Step as Tick } from "./index";
 import { calm, useGo } from "./motion";
 
-export type Step = { lead?: string; title?: string; icon?: ReactNode; note: string; go?: () => unknown; wait?: boolean; other?: { title: string; go: () => unknown }; link?: { to: string; title: string; icon?: ReactNode } };
-export const addFunds = (pot: Pot) => ({ to: `/app/funds${pot === "invoices" ? "?for=invoices" : ""}`, title: "Add funds", icon: <Plus aria-hidden="true" /> });
+export type Step = { lead?: string; title?: string; icon?: ReactNode; note: string; go?: () => unknown; wait?: boolean; link?: { to: string; title: string; icon?: ReactNode } };
+export const addFunds = (pot: Pot) => ({ to: `/app/funds${pot === "bills" ? "?for=bills" : ""}`, title: "Add funds", icon: <Plus aria-hidden="true" /> });
 
 type Change = { isPending: boolean; error: Error | null };
-type Ask = {
-  /** What gets approved. */
-  thing: "payroll" | "invoice";
-  isOwner: boolean;
-  book: { approval: Approval; isMine: boolean; isLoading: boolean; error: Error | null; refetch: () => void };
-  /** For something the chain has and the company's records do not. */
+type Props = {
+  thing: "payroll" | "bill";
+  book: { review: Review; isLoading: boolean; error: Error | null; refetch: () => void };
+  /** For something the chain has and the business's records do not. */
   add: Change & { step: Step };
-  ask: Change & { go: () => void };
-  decide: Change & { go: (decision: "APPROVE" | "REJECT") => void };
-  /** What to look at before saying yes. */
-  check: string;
+  confirm: Change & { go: () => void };
+  /** What the owner agrees to, in the question itself. */
+  summary: ReactNode;
 };
 
 /**
- * What has to happen in the company before the chain does anything: a second person approves.
- * The contracts do not know about this step, so the app asks for it before every step that leads to a payment.
+ * The owner's last look before anything can be paid. The contracts do not know about it,
+ * so the app asks for it before every step that leads to a payment.
  */
-export function useApproval({ thing, isOwner, book, add, ask, decide, check }: Ask): { step: Step | null; problem: Error | null } {
+export function useReview({ thing, book, add, confirm, summary }: Props): { step: Step | null; problem: Error | null } {
   const { login, signIn, isPending: signingIn, error: signInError } = useSignIn();
   const mine = useCompany();
-  const { company } = mine;
-  const { approval, isMine } = book;
-  const saving = add.isPending || ask.isPending || decide.isPending;
-  const icon = <UserCheck aria-hidden="true" />;
-
+  const ask = useAsk();
   const step = (): Step | null => {
-    if (!hasServer) return null;
-    if (!login) return { title: signingIn ? "Sign in your wallet" : "Sign in to continue", note: `A second person approves each ${thing} before it is paid. Sign in with one free signature to see where this one stands.`, icon: <KeyRound aria-hidden="true" />, go: signIn, wait: signingIn };
-    if (mine.error) return { title: "Try again", note: "Could not open your company.", go: () => mine.refetch() };
-    if (mine.isLoading || book.isLoading) return { title: "Checking approval", note: "Reading your company's records.", wait: true };
-    if (!company) return { note: `Name your company and add a second person, so they can approve this ${thing}.`, link: { to: "/app/people", title: "Set up company" } };
-    if (book.error) return { title: "Try again", note: `Your company's records are not up to date with this ${thing}.`, go: book.refetch };
-    if (approval === "none") return company.role === "APPROVER" ? { note: `This ${thing} is not in your company's records yet. The owner or the person who made it can add it.` } : { ...add.step, wait: saving };
-    if (approval === "draft") return isMine || company.role === "OWNER" ? { title: saving ? "Saving" : "Ask for approval", icon, note: `This ${thing} has no approval yet. If it was sent back, cancel it and create a new one with the right figures.`, go: ask.go, wait: saving }
-      : { note: `This ${thing} was sent back to the person who made it.` };
-    if (approval === "waiting") {
-      if (isMine || company.role === "OPS_ADMIN") return { lead: "Waiting for approval", note: isMine ? `You made this ${thing}, so someone else on your team approves it. This page updates when they do.` : "The owner or an approver has to answer.", link: isMine && isOwner ? { to: "/app/team", title: "Open team", icon: <UserPlus aria-hidden="true" /> } : undefined };
-      return { lead: "Needs your approval", title: saving ? "Saving" : `Approve ${thing}`, icon, note: isOwner ? "Unlock the amounts and check them first." : check, go: () => decide.go("APPROVE"), wait: saving, other: { title: "Send back", go: () => decide.go("REJECT") } };
-    }
-    return isOwner ? null : { note: thing === "payroll" ? "Approved. The owner checks the budget and pays." : "Approved. The owner pays it." };
+    if (!login) return { title: signingIn ? "Sign in your wallet" : "Sign in to continue", note: `Sign in with one free signature to see where this ${thing} stands.`, icon: <KeyRound aria-hidden="true" />, go: signIn, wait: signingIn };
+    if (mine.error) return { title: "Try again", note: "Could not open your business.", go: () => mine.refetch() };
+    if (mine.isLoading || book.isLoading) return { title: "Checking your records", note: `Looking for this ${thing} in your records.`, wait: true };
+    if (!mine.company) return { note: `Create your business first, so this ${thing} has a place in its records.`, link: { to: "/app/start?as=business", title: "Create your business" } };
+    if (book.error) return { title: "Try again", note: `Your records are not up to date with this ${thing}.`, go: book.refetch };
+    if (book.review === "none") return { ...add.step, wait: add.isPending };
+    if (book.review === "confirmed") return null;
+    const review = async () => { if (await ask({ title: `Confirm this ${thing}?`, note: <>{summary}<p className="mt-3">{thing === "payroll" ? "This is your final check before the encrypted budget check and the payment." : "This is your final check before the payment. Your supplier then sees it under Get paid."}</p></>, yes: "Confirm", no: "Back" })) confirm.go(); };
+    return { lead: "Awaiting your confirmation", title: confirm.isPending ? "Saving" : "Review and confirm", icon: <ClipboardCheck aria-hidden="true" />, note: "Unlock the amounts and check them first. If something is wrong, cancel it and create a new one.", go: review, wait: confirm.isPending };
   };
-  return { step: step(), problem: signInError ?? mine.error ?? book.error ?? add.error ?? ask.error ?? decide.error };
+  return { step: step(), problem: signInError ?? mine.error ?? book.error ?? add.error ?? confirm.error };
 }
 
-/** The next step of a payroll or an invoice: one button at a time, in reach of a thumb. */
+/** The next step of a payroll or a bill: one button at a time, in reach of a thumb. */
 export function NextStep({ next, step, busy, problem }: { next: Step; step: string | null; busy: boolean; problem: string | null }) {
   const { link } = useGo();
   const go = next.link && link(next.link.to, "match");
@@ -71,14 +59,13 @@ export function NextStep({ next, step, busy, problem }: { next: Step; step: stri
         <div className="next-step mt-4 flex gap-2">
           {next.title ? <Button className="h-12 min-w-0 flex-1" onClick={next.go} disabled={busy || next.wait}>{!busy && !next.wait && next.icon}{step ?? next.title}</Button>
             : next.link && <Link to={next.link.to} onClick={go} className={`${buttonLook()} h-12 flex-1`}>{next.link.icon}{next.link.title}</Link>}
-          {next.other && <Button kind="quiet" className="h-12" onClick={next.other.go} disabled={busy || next.wait}>{next.other.title}</Button>}
         </div>
       )}
     </section>
   );
 }
 
-/** How far a payroll or an invoice has got. */
+/** How far a payroll or a bill has got. */
 export function Steps({ steps }: { steps: { name: string; done: boolean }[] }) {
   return (
     <ol className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">

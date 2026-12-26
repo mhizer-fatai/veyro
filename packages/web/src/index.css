@@ -499,3 +499,44 @@ main:has(> .blank) { flex: 1; }
 .landing-bar { position: fixed; z-index: 10; inset: 0 0 auto; display: flex; align-items: center; gap: 1.75rem; height: calc(4rem + var(--above)); padding: var(--above) max(var(--side), 50% - 39rem + var(--side)) 0; background: #fff; box-shadow: 0 1px var(--color-line); transition: translate 320ms var(--ease-out), visibility 320ms; }
 .landing-bar > a:not(:last-child) { padding-block: 0.75rem; font-weight: 500; white-space: nowrap; }
 .landing-bar:not([data-shown]) { translate: 0 -101%; visibility: hidden; }
+
+/* The way in: one question on the dunes, then one card at a time. */
+.start { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100dvh; padding: calc(0.75rem + var(--above)) max(1.25rem, env(safe-area-inset-right, 0px)) calc(1.25rem + var(--below)) max(1.25rem, env(safe-area-inset-left, 0px)); background: #fff url("/photo/dunes-tall.webp") bottom / cover no-repeat; }
+.start > header { display: flex; justify-content: flex-end; }
+.start > header img { height: 1.75rem; margin-block: 0.5rem; }
+.start > main { flex: 1; display: grid; align-content: center; justify-items: center; gap: 1.75rem; padding-block: 1.5rem; }
+.start > main > h1 { font-size: clamp(1.75rem, 4vw, 2.75rem); line-height: 1.1; letter-spacing: -0.04em; text-align: center; text-wrap: balance; }
+.start-more { display: grid; justify-items: center; }
+.start-card { width: min(100%, 27rem); padding: 1.5rem 1.25rem 0.75rem; border-radius: 1.25rem; }
+.start-card h1 { font-size: 1.625rem; line-height: 1.2; overflow-wrap: anywhere; }
+@media (min-width: 40rem) { .start { background-image: url("/photo/dunes.webp"); } .start-card { padding: 2rem 2rem 1rem; } .start > header img { height: 2rem; } }
+.choices { display: grid; gap: 0.875rem; width: min(100%, 48rem); }
+.choice { display: flex; flex-direction: column; padding: 1.25rem; border-radius: 1.25rem; text-align: left; }
+.choice h3 { display: flex; align-items: center; gap: 0.625rem; font: 600 1.375rem/1.3 var(--font-display); letter-spacing: -0.025em; }
+.choice h3 svg { width: 1.375rem; height: 1.375rem; color: var(--color-brand); }
+.choice > p { margin: 0.25rem 0 0; color: #4a4540; }
+.choice ul { flex: 1; display: grid; align-content: start; gap: 0.5rem; margin-block: 1.125rem 1.25rem; padding-top: 1.125rem; border-top: 1px solid rgb(23 19 15 / 0.12); }
+.choice li { display: flex; align-items: center; gap: 0.625rem; }
+@media (min-width: 40rem) { .choices { grid-template-columns: 1fr 1fr; } .choice { padding: 1.5rem; } }
+
+/* One question over the page, before something that cannot be taken back. */
+.ask { width: min(27rem, 100vw - 2.5rem); max-height: calc(100dvh - 2.5rem); margin: auto; padding: 0; border-radius: 1.25rem; background: #fff; color: var(--color-ink); box-shadow: 0 24px 64px -16px rgb(74 40 16 / 0.35); opacity: 0; scale: 0.97; transition: opacity 180ms var(--ease-out), scale 180ms var(--ease-out), overlay 180ms allow-discrete, display 180ms allow-discrete; }
+.ask form { padding: 1.5rem 1.25rem 1.25rem; }
+.ask[open] { opacity: 1; scale: 1; }
+.ask::backdrop { background: rgb(23 19 15 / 0.45); opacity: 0; transition: opacity 180ms ease, overlay 180ms allow-discrete, display 180ms allow-discrete; }
+.ask[open]::backdrop { opacity: 1; }
+@starting-style { .ask[open] { opacity: 0; scale: 0.97; } .ask[open]::backdrop { opacity: 0; } }
+@media (min-width: 40rem) { .ask form { padding: 1.75rem; } }
+@media (prefers-reduced-motion: reduce) { .ask { scale: 1; } }
+
+/* A username: the @ is always there. */
+.handle { position: relative; display: block; }
+.handle > span { position: absolute; left: 0.875rem; bottom: 0; display: grid; place-items: center; height: 3rem; color: var(--color-muted); }
+.handle > input { padding-left: 2.125rem; }
+/* Where the mark of a wallet goes once there is one. */
+.no-wallet { flex: none; width: 2.5rem; height: 2.5rem; border: 1.5px dashed var(--color-field); border-radius: 50%; }
+
+/* Get paid on the dashboard: one row, like the fold above it. */
+.incoming { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 1rem; min-height: 3.25rem; padding: 0.25rem 1rem; }
+.incoming > p { grid-row: 2; grid-column: 1 / -1; padding-bottom: 0.625rem; }
+@media (min-width: 40rem) { .incoming { grid-template-columns: auto 1fr auto; padding-inline: 1.375rem; } .incoming > p { grid-area: auto; padding: 0; text-align: right; } }

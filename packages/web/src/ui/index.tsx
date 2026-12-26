@@ -161,6 +161,22 @@ export function FieldError({ id, children }: { id?: string; children: ReactNode 
 /** Every text field in the app. */
 export const field = "h-12 w-full min-w-0 rounded-xl border border-field bg-white px-3 aria-invalid:border-2 aria-invalid:border-red";
 
+/** A labelled field with a hint or its problem under it. */
+export function Field({ id, label, problem, hint, children, className = "" }: { id: string; label: string; problem?: ReactNode; hint?: string; children: (props: { id: string; className: string; "aria-invalid": boolean; "aria-describedby"?: string }) => ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      {children({ id, className: `${field} mt-1`, "aria-invalid": !!problem, "aria-describedby": problem ? `${id}-error` : hint ? `${id}-hint` : undefined })}
+      {problem ? <FieldError id={`${id}-error`}>{problem}</FieldError> : hint && <p id={`${id}-hint`} className="mt-1.5 text-sm text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+/** A username field. The @ stands in front of it, so nobody has to type it. */
+export function Handle({ className, ...props }: ComponentProps<"input">) {
+  return <span className="handle"><span aria-hidden="true">@</span><input {...props} className={className} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={31} /></span>;
+}
+
 export function Countdown({ endsAt }: { endsAt: number }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

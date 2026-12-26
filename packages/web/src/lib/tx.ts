@@ -2,15 +2,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { BaseError, InsufficientFundsError, UserRejectedRequestError, type Hex } from "viem";
 import { usePublicClient, useConnection, useSwitchChain, useWriteContract } from "wagmi";
-import { hasServer } from "./api";
 import { CHAIN_ID } from "./chain";
 
-const NO_FEE = "This wallet needs test BNB for the network fee.";
+const NO_FEE = "This wallet needs test BNB for the network fee. You can get some under Settings.";
 
 export function explain(error: unknown): string {
   if (error instanceof BaseError) {
     if (error.walk((e) => e instanceof UserRejectedRequestError)) return "You cancelled this in your wallet. Nothing was sent.";
-    if (error.walk((e) => e instanceof InsufficientFundsError) || /insufficient funds/i.test(error.message)) return hasServer ? `${NO_FEE} You can get some under Account.` : NO_FEE;
+    if (error.walk((e) => e instanceof InsufficientFundsError) || /insufficient funds/i.test(error.message)) return NO_FEE;
     return error.shortMessage;
   }
   if (error instanceof Error && error.message === "Encryption failed") return "Could not encrypt the amounts. Nothing was sent. Try again in a moment.";
