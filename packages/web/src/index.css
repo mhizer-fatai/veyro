@@ -398,28 +398,41 @@ main:has(> .blank) { flex: 1; }
 @keyframes enter { from { opacity: 0; } }
 
 /* The landing page. */
-.landing { --side: 1.25rem; overflow-x: clip; }
+/* One white sheet between two margins, hatched with the slant of the logo. */
+.landing { --side: 1.25rem; overflow-x: clip; background: repeating-linear-gradient(113.6deg, #ece8e3 0 1px, #fff 1px 7px); }
+.sheet { max-width: 80rem; margin-inline: auto; background: #fff; }
+@media (min-width: 64rem) { .sheet { width: calc(100% - 5rem); border-inline: 1px solid var(--color-line); } }
 @media (min-width: 40rem) { .landing { --side: 2.5rem; } }
-.landing h2 { font-size: clamp(1.75rem, 3.6vw, 2.75rem); line-height: 1.08; letter-spacing: -0.04em; text-wrap: balance; }
-.landing .band { max-width: 78rem; margin-inline: auto; padding: clamp(5rem, 10vw, 8.5rem) var(--side) 0; scroll-margin-top: var(--above); }
+.landing h2 { font-size: clamp(1.875rem, 4vw, 3.25rem); line-height: 1.08; letter-spacing: -0.04em; text-wrap: balance; }
+.landing .band { padding: clamp(4rem, 8vw, 6.5rem) var(--side); border-top: 1px solid var(--color-line); scroll-margin-top: calc(4rem + var(--above)); }
 .skip { position: fixed; z-index: 20; top: 0.75rem; left: 0.75rem; padding: 0.75rem 1rem; border-radius: 0.75rem; background: var(--color-ink); color: #fff; font-weight: 600; }
 .skip:not(:focus) { translate: 0 -6rem; }
-/* A section's heading on the left, what it means on the right. */
-.lead { display: grid; gap: 1rem; margin-bottom: clamp(2rem, 4vw, 3.25rem); }
-.lead p { font-size: 1.0625rem; color: var(--color-muted); text-wrap: pretty; }
-@media (min-width: 64rem) { .lead { grid-template-columns: 1fr minmax(0, 25rem); gap: 4rem; align-items: end; } }
+/* A section's heading, and what it means under it. */
+.lead { display: grid; justify-items: center; gap: 1rem; margin-bottom: clamp(2rem, 5vw, 4rem); text-align: center; }
+.lead p { max-width: 32rem; font-size: 1.0625rem; color: var(--color-muted); text-wrap: balance; }
 
-.opening { max-width: 78rem; margin-inline: auto; padding: max(1rem, env(safe-area-inset-top, 0px)) var(--side) 0; }
-.opening-bar { display: flex; align-items: center; justify-content: space-between; height: 3rem; }
-.opening-bar nav { display: flex; gap: 1.75rem; }
-.opening-bar nav a { padding-block: 0.625rem; font-weight: 500; text-underline-offset: 4px; }
-@media (hover: hover) and (pointer: fine) { .opening-bar nav a:hover { text-decoration: underline; } }
-.opening-bar img { height: 2rem; margin-left: auto; }
-.opening-words { display: grid; gap: 1.5rem; padding-block: clamp(2rem, 7svh, 4.5rem) clamp(2rem, 5svh, 3rem); }
-.opening h1 { font-size: clamp(2.375rem, 5vw, 4rem); line-height: 1.04; letter-spacing: -0.045em; white-space: nowrap; }
-.opening-offer p { max-width: 25rem; margin-bottom: 1.25rem; font-size: 1.0625rem; line-height: 1.5; color: var(--color-muted); text-wrap: pretty; }
-@media (max-width: 47.99rem) { .opening-bar nav { display: none; } }
-@media (min-width: 64rem) { .opening-words { grid-template-columns: 1fr 23rem; align-items: end; } }
+/* Logo, sections, way in. On a phone the logo stands on the right, like in the app. */
+.landing-bar { position: sticky; z-index: 10; top: 0; display: flex; align-items: center; justify-content: space-between; height: calc(4.5rem + var(--above)); padding: var(--above) max(var(--side), env(safe-area-inset-right, 0px), 50% - 37.5rem) 0 max(var(--side), env(safe-area-inset-left, 0px), 50% - 37.5rem); background: #fff; box-shadow: 0 1px var(--color-line); }
+.landing-logo { border-radius: 0.5rem; }
+.landing-logo img { height: 2rem; }
+.landing-bar nav { display: none; padding: 0.25rem; border-radius: 99px; box-shadow: 0 0 0 1px var(--color-line), 0 2px 6px rgb(23 19 15 / 0.06); }
+.landing-bar nav a { display: grid; place-items: center; height: 2.5rem; padding-inline: 1.125rem; border-radius: 99px; font-size: 0.9375rem; font-weight: 500; white-space: nowrap; color: var(--color-muted); transition: background-color 150ms, color 150ms; }
+.landing-bar nav a[aria-current] { background: var(--color-soft); color: var(--color-ink); }
+@media (hover: hover) and (pointer: fine) { .landing-bar nav a:hover { color: var(--color-ink); } }
+@media (max-width: 47.99rem) { .landing-bar { flex-direction: row-reverse; height: calc(4rem + var(--above)); } }
+@media (min-width: 48rem) { .landing-bar { display: grid; grid-template-columns: 1fr auto 1fr; } .landing-bar nav { display: flex; } .landing-logo { justify-self: start; } .landing-go { justify-self: end; } }
+
+.opening { scroll-margin-top: calc(5rem + var(--above)); }
+.opening-words { display: grid; justify-items: center; padding: clamp(2.5rem, 8svh, 5.5rem) var(--side) clamp(2.25rem, 6svh, 3.75rem); text-align: center; background: radial-gradient(closest-side, #fff 62%, transparent), radial-gradient(circle, #ddd5cc 0.75px, transparent 1px) center / 1rem 1rem; }
+.opening h1 { font-size: clamp(2.375rem, 7vw, 5.25rem); line-height: 1.04; letter-spacing: -0.045em; white-space: nowrap; }
+.opening-words > p { max-width: 33rem; margin-block: 1.375rem 1.75rem; font-size: clamp(1.0625rem, 1.5vw, 1.1875rem); line-height: 1.5; color: var(--color-muted); text-wrap: balance; }
+.go { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-left: 0.375rem; border-radius: 99px; background: #fff; color: var(--color-brand); }
+.parts { display: grid; justify-items: center; gap: 1.25rem; padding: 1.75rem var(--side) 2.25rem; }
+.parts p { font-weight: 500; color: var(--color-muted); }
+.parts ul { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem clamp(1rem, 9vw, 7.5rem); }
+.parts li { display: flex; align-items: center; gap: 0.625rem; height: 1.75rem; font: 600 1rem/1 var(--font-display); letter-spacing: -0.02em; }
+.parts img { height: 1.25rem; }
+@media (min-width: 48rem) { .parts li { font-size: 1.25rem; } .parts img { height: 1.625rem; } }
 /* The headline lands word by word. Then the logo's strokes cover the one word that stays private. */
 .word { display: inline-block; animation: land 520ms calc(var(--i) * 70ms + 120ms) var(--ease-out) both; }
 @keyframes land { from { opacity: 0; transform: translateY(0.35em); } }
@@ -438,13 +451,27 @@ main:has(> .blank) { flex: 1; }
 .scene { position: relative; isolation: isolate; overflow: hidden; border-radius: 1.5rem; }
 .scene .land { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .screen { border-radius: 1rem; background: #fff; box-shadow: 0 0 0 1px rgb(74 22 2 / 0.1), 0 24px 60px -16px rgb(74 22 2 / 0.45); }
-.opening .scene { display: grid; justify-items: center; padding: 1.5rem 1.75rem 0; }
-.opening .screen { width: 100%; max-width: 21rem; aspect-ratio: 393 / 600; object-fit: cover; object-position: top; margin-bottom: -2.5rem; }
+/* The first screen: the app in a window with a glass rim, cut off by the edge of the picture. */
+.opening .scene { border-radius: 0; padding: 4rem 1.5rem 0; background: linear-gradient(#e9985f, #f9d3b6 38%, #fff 62%); }
+.opening .land { mix-blend-mode: multiply; }
+.tab { position: absolute; top: 0; left: 50%; translate: -50%; display: grid; place-items: center; height: 2.25rem; padding-inline: 1.25rem; border-radius: 0 0 1.125rem 1.125rem; background: #fff; font-size: 0.875rem; font-weight: 500; white-space: nowrap; }
+.tab::before, .tab::after { content: ""; position: absolute; top: 0; width: 1.125rem; height: 1.125rem; background: radial-gradient(circle at 0 100%, transparent 1.08rem, #fff 1.125rem); }
+.tab::before { right: 100%; }
+.tab::after { left: 100%; scale: -1 1; }
+.window { max-width: 21rem; margin-inline: auto; overflow: hidden; border-radius: 1.25rem 1.25rem 0 0; background: #fff; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.65), 0 0 0 0.5rem rgb(255 255 255 / 0.32), 0 0 0 calc(0.5rem + 1px) rgb(255 255 255 / 0.5), 0 1.5rem 4rem rgb(74 22 2 / 0.5); }
+.window img { display: block; width: 100%; aspect-ratio: 393 / 440; object-fit: cover; object-position: top; }
+.window-bar { position: relative; display: flex; align-items: center; height: 2.75rem; padding-inline: 1rem; border-bottom: 1px solid var(--color-line); }
+.dots { display: flex; gap: 0.4375rem; }
+.dots i { width: 0.6875rem; height: 0.6875rem; border-radius: 99px; background: var(--color-line); }
+.address { position: absolute; left: 50%; translate: -50%; display: flex; align-items: center; justify-content: center; gap: 0.375rem; width: min(40%, 15rem); height: 1.75rem; border-radius: 0.5rem; background: var(--color-soft); font-size: 0.8125rem; color: var(--color-muted); }
+.address svg { width: 0.75rem; height: 0.75rem; }
 @media (min-width: 48rem) {
-  .opening .scene { padding: clamp(1.5rem, 3vw, 2.5rem) clamp(2.5rem, 8vw, 8rem) clamp(3rem, 7vw, 6rem); }
-  .opening .screen { max-width: none; aspect-ratio: 1160 / 590; margin-bottom: 0; }
+  .opening .scene { padding: clamp(4.5rem, 8vw, 7rem) clamp(2.5rem, 6.5vw, 5.5rem) 0; }
+  .window { max-width: none; }
+  .window-bar { height: 3.25rem; padding-inline: 1.25rem; }
+  .window img { aspect-ratio: 1280 / 760; }
 }
-[data-leaving] .opening .screen, [data-leaving] .opening-words, [data-leaving] .opening-bar { opacity: 0; transition: opacity 180ms ease; }
+[data-leaving] .window, [data-leaving] .tab, [data-leaving] .opening-words, [data-leaving] .landing-bar { opacity: 0; transition: opacity 180ms ease; }
 [data-leaving] .opening .land { scale: 3.2; transition: scale 470ms cubic-bezier(0.55, 0.055, 0.675, 0.19); }
 
 .try { display: grid; gap: 2.5rem; }
@@ -482,23 +509,19 @@ main:has(> .blank) { flex: 1; }
 .contracts li a { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding-block: 1.125rem; }
 @media (hover: hover) and (pointer: fine) { .contracts li a:hover { color: var(--color-brand); } }
 .questions { display: grid; gap: 2rem; }
+.questions > h2 { text-align: center; }
+.questions > div { width: 100%; max-width: 48rem; margin-inline: auto; }
 .questions details { border-top: 1px solid var(--color-line); }
 .questions summary { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; min-height: 3.75rem; padding-block: 1rem; font-size: 1.0625rem; font-weight: 500; cursor: pointer; }
 .questions summary::-webkit-details-marker { display: none; }
 .questions details p { max-width: 38rem; padding: 0 2.5rem 1.5rem 0; color: var(--color-muted); }
-@media (min-width: 64rem) { .questions { grid-template-columns: 1fr minmax(0, 44rem); gap: 4rem; } }
+@media (min-width: 64rem) { .questions { gap: 3.25rem; } }
 
 /* The page ends in the landscape, with the logo standing in the sand. */
-.ending { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: center; margin-top: clamp(4rem, 8vw, 7rem); min-height: max(46rem, 62vw); padding: 3rem var(--side) 0; text-align: center; }
+.ending { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: center; min-height: min(max(46rem, 62vw), 56rem); padding: clamp(4rem, 8vw, 6.5rem) var(--side) 0; text-align: center; }
 .ending .land { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
 .ending p { margin-inline: auto; text-wrap: balance; }
 .ending-mark { width: 88%; max-width: 84rem; aspect-ratio: 10 / 3; margin-top: auto; margin-bottom: -3.4%; background: linear-gradient(#fff, rgb(255 255 255 / 0.55)); mask: url("/logo.svg") center / 100% no-repeat; }
-
-/* Sticky, so the strip under the phone's clock only arrives once the first screen has left it. */
-.landing main > .status-bar { position: sticky; top: 0; margin-bottom: calc(env(safe-area-inset-top, 0px) * -1.2); }
-.landing-bar { position: fixed; z-index: 10; inset: 0 0 auto; display: flex; align-items: center; gap: 1.75rem; height: calc(4rem + var(--above)); padding: var(--above) max(var(--side), 50% - 39rem + var(--side)) 0; background: #fff; box-shadow: 0 1px var(--color-line); transition: translate 320ms var(--ease-out), visibility 320ms; }
-.landing-bar > a:not(:last-child) { padding-block: 0.75rem; font-weight: 500; white-space: nowrap; }
-.landing-bar:not([data-shown]) { translate: 0 -101%; visibility: hidden; }
 
 /* The way in: one question on the dunes, then one card at a time. */
 .start { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100dvh; padding: calc(0.75rem + var(--above)) max(1.25rem, env(safe-area-inset-right, 0px)) calc(1.25rem + var(--below)) max(1.25rem, env(safe-area-inset-left, 0px)); background: #fff url("/photo/dunes-tall.webp") bottom / cover no-repeat; }

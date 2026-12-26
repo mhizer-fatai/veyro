@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { ArrowRight, Lock } from "lucide-react";
 import { addressUrl, CUSDC, INVOICES, USDC, VAULT } from "../lib/links";
 import { loadApp } from "../lib/load";
 import { parseAmount, parseRate, shorten, taxOf } from "../lib/payroll";
@@ -6,21 +7,17 @@ import { Amount, buttonLook, field, FieldError, More } from "../ui";
 import { Choices } from "../ui/Choices";
 import { calm, useGo } from "../ui/motion";
 
-const sections = [["try", "Try it"], ["how", "How it works"], ["questions", "Questions"]] as const;
+const sections = [["top", "Home"], ["try", "Try it"], ["how", "How it works"], ["questions", "Questions"]] as const;
 
 /** The public page. Every claim on it is something the contract or the app does today. */
 export function Landing() {
   const { go } = useGo();
   const [leaving, setLeaving] = useState(false);
-  const top = useRef<HTMLElement>(null);
-  const end = useRef<HTMLElement>(null);
-  const [seen, setSeen] = useState({ top: true, end: false });
-  const past = !seen.top && !seen.end; // the bar leaves the first screen and the last one alone: they have the button already
+  const [here, setHere] = useState("top"); // the section in the middle of the window
 
   useEffect(() => {
-    const watch = new IntersectionObserver((entries) => entries.forEach((e) => setSeen((now) => ({ ...now, [e.target === top.current ? "top" : "end"]: e.isIntersecting }))), { rootMargin: "-30% 0px" });
-    watch.observe(top.current!);
-    watch.observe(end.current!);
+    const watch = new IntersectionObserver((entries) => entries.forEach((e) => e.isIntersecting && setHere(e.target.id)), { rootMargin: "-45% 0px -54%" });
+    document.querySelectorAll(".landing [data-spy]").forEach((part) => watch.observe(part));
     return () => watch.disconnect();
   }, []);
 
@@ -28,7 +25,7 @@ export function Landing() {
   const enter = async (e: MouseEvent, to = "/app") => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    const rush = seen.top && !calm();
+    const rush = here === "top" && !calm();
     if (rush) setLeaving(true);
     try {
       await Promise.all([loadApp(), rush && new Promise((done) => setTimeout(done, 470))]);
@@ -37,19 +34,23 @@ export function Landing() {
       location.assign(to); // the download failed: let the browser try
     }
   };
-  const open = (kind: "primary" | "light", className = "") => <a href="/app" onClick={(e) => void enter(e)} onPointerEnter={() => void loadApp().catch(() => {})} className={`${buttonLook(kind)} ${className}`}>Get started</a>;
+  const open = (className: string, children: ReactNode = "Get started") => <a href="/app" onClick={(e) => void enter(e)} onPointerEnter={() => void loadApp().catch(() => {})} className={`${buttonLook("primary")} rounded-full! ${className}`}>{children}</a>;
 
   return (
     <div className="landing" data-leaving={leaving ? "" : undefined}>
       <a href="#try" className="skip">Skip to content</a>
-      <Opening place={top}>{open("primary", "h-12 px-6 text-base!")}</Opening>
-      <main>
-        <div className="status-bar" aria-hidden="true" />
+      <header className="landing-bar">
+        <a href="#top" className="landing-logo"><img src="/logo.svg" alt="Veyro, back to top" /></a>
+        <nav aria-label="On this page">{sections.map(([id, name]) => <a key={id} href={`#${id}`} aria-current={here === id ? "true" : undefined}>{name}</a>)}</nav>
+        {open(`landing-go px-5! ${here === "top" ? "max-md:hidden!" : ""}`)}
+      </header>
+      <main className="sheet">
+        <Opening>{open("h-13! pr-1.75! pl-6! text-base!", <>Get started<span className="go"><ArrowRight aria-hidden="true" /></span></>)}</Opening>
         <TryIt />
         <How />
         <Contracts />
         <Questions />
-        <section ref={end} className="ending">
+        <section className="ending" id="start" data-spy>
           <Dunes />
           <h2>How will you use Veyro?</h2>
           <p className="mt-4 mb-7 max-w-md text-muted">You need a browser wallet. The test money is free and has no value.</p>
@@ -57,10 +58,6 @@ export function Landing() {
           <span className="ending-mark" aria-hidden="true" />
         </section>
       </main>
-      <nav className="landing-bar" aria-label="Page" inert={!past} data-shown={past ? "" : undefined}>
-        {sections.map(([id, name]) => <a key={id} href={`#${id}`} className={id === "how" ? "max-sm:hidden" : ""}>{name}</a>)}
-        {open("primary", "ml-auto")}
-      </nav>
     </div>
   );
 }
@@ -69,25 +66,27 @@ const Words = ({ children, from = 0 }: { children: string; from?: number }) => c
 
 const Dunes = ({ now }: { now?: boolean }) => <picture><source media="(max-width: 47.99rem)" srcSet="/photo/dunes-tall.webp" /><img src="/photo/dunes.webp" alt="" className="land" loading={now ? "eager" : "lazy"} /></picture>;
 
-function Opening({ place, children }: { place: RefObject<HTMLElement | null>; children: ReactNode }) {
+/** What Veyro is made with, under its own marks. */
+const parts = [["BNB Chain", "/marks/bnbchain.svg"], ["Zama", "/marks/zama.svg"], ["OpenZeppelin", "/marks/openzeppelin.svg"]] as const;
+
+function Opening({ children }: { children: ReactNode }) {
   return (
-    <header ref={place} className="opening">
-      <div className="opening-bar">
-        <nav aria-label="On this page">{sections.map(([id, name]) => <a key={id} href={`#${id}`}>{name}</a>)}</nav>
-        <img src="/logo.svg" alt="Veyro" />
-      </div>
+    <section id="top" className="opening" data-spy>
       <div className="opening-words">
         <h1><span className="block"><Words>Pay everyone.</Words></span><span className="block"><Words from={2}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 4 } as CSSProperties}>amount.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
-        <div className="opening-offer">
-          <p>Run payroll and pay supplier bills on BNB Chain. Everyone can see that you paid. Only the two sides see how much.</p>
-          {children}
-        </div>
+        <p>Run payroll and pay supplier bills on BNB Chain. Everyone can see that you paid. Only the two sides see how much.</p>
+        {children}
       </div>
       <div className="scene" data-part="block">
         <Dunes now />
-        <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/run.webp" alt="A payroll in Veyro, unlocked by the business: net pay, tax withheld and each person's figures. Test data." className="screen" /></picture>
+        <p className="tab">The app, with test data</p>
+        <div className="window">
+          <div className="window-bar" aria-hidden="true"><span className="dots"><i /><i /><i /></span><span className="address"><Lock />Veyro</span></div>
+          <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/dashboard.webp" alt="The Veyro dashboard, unlocked by the business: what is available, what is open to pay, the active payroll and the next payment." /></picture>
+        </div>
       </div>
-    </header>
+      <div className="parts"><p>Built with</p><ul>{parts.map(([name, mark]) => <li key={name}><img src={mark} alt={name === "Zama" ? name : ""} />{name !== "Zama" && name}</li>)}</ul></div>
+    </section>
   );
 }
 
@@ -108,7 +107,7 @@ function TryIt() {
   const mine = valid && viewer > 0, all = valid && viewer === 2;
   const net = valid ? pay - tax : 0n;
   return (
-    <section id="try" className="band">
+    <section id="try" data-spy className="band">
       <div className="lead"><h2>Type a salary.<br />See who can read it.</h2><p>On chain, a payslip is public and its amounts are not. Who can open them depends on who is asking.</p></div>
       <div className="try">
         <div>
@@ -158,7 +157,7 @@ function How() {
   const [at, setAt] = useState(0);
   const { name, shot } = stages[at]!;
   return (
-    <section id="how" className="band">
+    <section id="how" data-spy className="band">
       <div className="lead"><h2>From typed salary<br />to private payslip</h2><p>{stages.length} steps, with what the public sees and what stays private at each one.</p></div>
       <div className="how">
         <ol className="stages">
@@ -204,7 +203,7 @@ const questions = [
 
 function Questions() {
   return (
-    <section id="questions" className="band questions">
+    <section id="questions" data-spy className="band questions">
       <h2>Questions</h2>
       <div>{questions.map(([ask, answer]) => <details key={ask} className="group"><summary>{ask}<More /></summary><p>{answer}</p></details>)}</div>
     </section>
