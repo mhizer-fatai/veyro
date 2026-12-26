@@ -20,3 +20,8 @@ typechain-types/
 Thumbs.db
 coverage/
 lcov.info
+
+# Local design handoff — never committed/pushed
+/DESIGN.md
+/DESIGN_BRIEF.md
+/docs/design-reference/
