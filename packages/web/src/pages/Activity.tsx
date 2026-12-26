@@ -1,5 +1,4 @@
 import { useState, type CSSProperties } from "react";
-import { Link } from "react-router";
 import { getAddress } from "viem";
 import { useConnection } from "wagmi";
 import { roleNames, useInvoiceName, useInvoiceRecords, useLog, useNames, useRecords, useTeam } from "../lib/company";
@@ -8,14 +7,13 @@ import { shorten } from "../lib/payroll";
 import { useChainNews, useInvoices, useRuns } from "../lib/runs";
 import { Group, Page, Title } from "../ui";
 import { linkLook } from "../ui/Access";
-import { useGo } from "../ui/motion";
 import { ReadError } from "./Runs";
 
 /** Who did what. Steps on the chain come from the chain, the rest from the company's log. */
-function useNews(all: boolean) {
+function useNews() {
   const { address } = useConnection();
   const chain = useChainNews();
-  const { data: log } = useLog(all);
+  const { data: log } = useLog();
   const { data: records } = useRecords();
   const { data: bills } = useInvoiceRecords();
   const { data: runs } = useRuns();
@@ -55,26 +53,13 @@ function Item({ item, time }: { item: News; time: string }) {
 }
 
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-const shortDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const longDay = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const isToday = (at: number) => longDay.format(at) === longDay.format(Date.now());
 
-/** The latest news, on the dashboard. */
-export function RecentActivity() {
-  const news = useNews(false).slice(0, 5);
-  const { link } = useGo();
-  if (news.length === 0) return null;
-  return (
-    <Group title="Activity" action={<Link to="/app/activity" onClick={link("/app/activity", "next")} className={`text-[0.9375rem] ${linkLook}`}>See all</Link>}>
-      <ul>{news.map((item) => <Item key={item.key} item={item} time={(isToday(item.at) ? clock : shortDay).format(item.at)} />)}</ul>
-    </Group>
-  );
-}
-
 const PAGE = 40;
 export function Activity() {
-  const news = useNews(true);
-  const chain = useRuns(), log = useLog(true);
+  const news = useNews();
+  const chain = useRuns(), log = useLog();
   const [count, setCount] = useState(PAGE);
   const failed = chain.error ? chain : log.error ? log : null;
   const days = new Map<string, typeof news>();

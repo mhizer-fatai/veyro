@@ -63,7 +63,7 @@ export function NextStep({ next, step, busy, problem }: { next: Step; step: stri
   const { link } = useGo();
   const go = next.link && link(next.link.to, "match");
   return (
-    <section className="mt-6" aria-label="Next step">
+    <section className="mt-3 border-t border-line pt-4" aria-label="Next step">
       {next.lead && <p className="mb-1 flex items-center gap-2 font-medium"><CircleAlert className="size-5 text-brand" aria-hidden="true" />{next.lead}</p>}
       <p className="text-sm text-muted">{next.note} {next.link && next.title && <Link to={next.link.to} onClick={go} className={linkLook}>{next.link.title}</Link>}</p>
       {problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
@@ -93,7 +93,7 @@ export function Proof({ txs }: { txs: RunTxs }) {
   const done = (Object.keys(names) as (keyof RunTxs)[]).flatMap((key) => (txs[key] ? [{ name: names[key], hash: txs[key] }] : []));
   if (done.length === 0) return null;
   return (
-    <p className="mt-4 flex flex-wrap items-center gap-x-4 text-sm text-muted">
+    <p className="flex flex-wrap items-center gap-x-4 text-sm text-muted">
       On BscScan
       {done.map(({ name, hash }) => <a key={name} href={txUrl(hash)} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-0.5 font-medium text-ink underline decoration-field underline-offset-4 hover:decoration-ink">{name}<ArrowUpRight className="size-4 text-muted" aria-hidden="true" /></a>)}
     </p>

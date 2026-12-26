@@ -103,8 +103,7 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
   return (
     <Page head={head} aside={summary}>
       {run && !onlyMine && <People rows={rows} />}
-      <Proof txs={txs} />
-      {paying && <CancelRun id={id} />}
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 px-1"><Proof txs={txs} />{paying && <CancelRun id={id} />}</div>
     </Page>
   );
 }
@@ -198,7 +197,7 @@ function CancelRun({ id }: { id: Hex }) {
   const write = useSend();
   const cancel = () => window.confirm("Cancel this payroll? You cannot undo this.") && act((s) => { s("Confirm in your wallet"); return write({ address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "cancelRun", args: [id] }); });
   return (
-    <div className="mt-4">
+    <div>
       <button type="button" className={dangerLook} onClick={cancel} disabled={busy}><Trash2 aria-hidden="true" />{step ?? "Cancel payroll"}</button>
       {error && <Problem>{error}</Problem>}
     </div>

@@ -135,8 +135,8 @@ export const useRecords = (watch = false) => useCompanyData("runs", async (send,
 
 export const useInvoiceRecords = (watch = false) => useCompanyData("invoices", async (send, path) => new Map((await readAll<InvoiceRecord>(send, `${path}/invoices`)).map((record) => [record.onchainInvoiceId, record])), watch);
 
-/** The company's log, newest first. It never holds an amount. A page that shows only the start asks for only that. */
-export const useLog = (all = false) => useCompanyData(all ? "log-all" : "log", async (send, path) => (all ? readAll<LogEntry>(send, `${path}/audit-log`) : (await send<{ items: LogEntry[] }>("GET", `${path}/audit-log?limit=60`)).items), true);
+/** The company's log, newest first. It never holds an amount. */
+export const useLog = () => useCompanyData("log", (send, path) => readAll<LogEntry>(send, `${path}/audit-log`), true);
 
 /** The invoices sent by the wallet that signed in, with the number and date the company wrote down. */
 export function useMyInvoiceRecords() {

@@ -78,7 +78,7 @@ function OwnerFunds({ address }: { address: Address }) {
       <div className="mt-4 min-h-11 text-sm text-muted">
         {funds.error ? <ReadError error={funds.error} retry={funds.refetch} />
           : !session.unlocked ? (
-            <Button onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>
+            <Button className="max-sm:w-full" onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>
           ) : funds.left === undefined || funds.inWallet === undefined ? <p role="status">Decrypting on this device</p>
           : <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className="font-semibold text-brand underline-offset-4 hover:underline" onClick={session.lock}>Lock now</button></p>}
         {session.error && <div className="mt-3"><Problem>{explain(session.error)}</Problem></div>}

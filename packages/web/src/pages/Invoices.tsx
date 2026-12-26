@@ -151,7 +151,7 @@ function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: 
             : short ? <span className="font-medium text-red">Short by {formatAmount(short)} cUSDC</span>
             : <>Total <span className="num font-medium text-ink">{formatAmount(total)}</span> cUSDC, in one transaction</>}</p>
           {session.unlocked ? <Button onClick={pay} disabled={busy || chosen.length === 0 || total === undefined || left === undefined || blocked}>{!busy && <Send aria-hidden="true" />}{step ?? (chosen.length === 1 ? "Pay 1 invoice" : `Pay ${chosen.length} invoices`)}</Button>
-            : <Button onClick={session.unlock} disabled={session.isUnlocking}><LockOpen aria-hidden="true" />Unlock to pay</Button>}
+            : <Button className="max-sm:w-full" onClick={session.unlock} disabled={session.isUnlocking}><LockOpen aria-hidden="true" />Unlock to pay</Button>}
         </div>
         {invoices.length > MAX_BATCH && <p className="mt-3 text-sm text-muted">One transaction pays up to {MAX_BATCH} invoices.</p>}
         {error && <div className="mt-3"><Problem>{error}</Problem></div>}

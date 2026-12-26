@@ -88,9 +88,8 @@ function Loaded({ id }: { id: Hex }) {
           {status === INVOICE.PAID && <Line icon={Send} name="Payment sent">{fullDate(Number(invoice.paidAt))}</Line>}
         </dl></Group>
       )}
-      <Proof txs={txs} />
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 px-1"><Proof txs={txs} />{role.isOwner && invoice && isOpen && <Cancel id={id} />}</div>
       {isVendor && status === INVOICE.PAID && <ShareProof id={id} />}
-      {role.isOwner && invoice && isOpen && <Cancel id={id} />}
     </Page>
   );
 }
@@ -172,5 +171,5 @@ function Cancel({ id }: { id: Hex }) {
   const { run, step, error, busy } = useAction();
   const write = useSend();
   const cancel = () => window.confirm("Cancel this invoice? You cannot undo this.") && run((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "cancelInvoice", args: [id] }); });
-  return <div className="mt-2"><button type="button" className={dangerLook} onClick={cancel} disabled={busy}><Trash2 aria-hidden="true" />{step ?? "Cancel invoice"}</button>{error && <Problem>{error}</Problem>}</div>;
+  return <div><button type="button" className={dangerLook} onClick={cancel} disabled={busy}><Trash2 aria-hidden="true" />{step ?? "Cancel invoice"}</button>{error && <Problem>{error}</Problem>}</div>;
 }

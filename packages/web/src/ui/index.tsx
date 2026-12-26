@@ -54,7 +54,7 @@ export function Hero({ name, facts = [], action, news, children }: { name: React
         <p className="font-semibold">{name}</p>
         <div className="mt-2 mb-4">{children}</div>
         <div className="hero-foot">
-          <dl className="grid gap-2">{facts.map((fact) => <div key={fact.name}><dt className="text-sm">{fact.name}</dt><dd className="num text-lg leading-6 font-semibold">{fact.value}</dd></div>)}</dl>
+          <dl>{facts.map((fact) => <div key={fact.name}><dt className="text-sm">{fact.name}</dt><dd className="num text-lg leading-6 font-semibold">{fact.value}</dd></div>)}</dl>
           {action}
         </div>
       </div>
@@ -100,14 +100,14 @@ export function Line({ icon: Icon, name, children }: { icon: LucideIcon; name: s
   return <div className="flex min-h-15 items-center justify-between gap-5 border-t border-line py-2.5 first:border-0"><dt className="flex items-center gap-3 text-muted"><Icon className="size-5 shrink-0 text-ink" aria-hidden="true" />{name}</dt><dd className="text-right font-medium">{children}</dd></div>;
 }
 
-const buttons = { primary: "bg-brand text-white hover:bg-brand-dark", quiet: "border border-field bg-white text-ink hover:bg-soft", light: "bg-white text-ink hover:bg-tint" };
+const buttons = { primary: "bg-brand text-white shadow-key hover:bg-brand-dark", quiet: "bg-white text-ink shadow-quiet hover:bg-soft", light: "bg-white text-ink hover:bg-tint" };
 export const buttonLook = (kind: keyof typeof buttons = "primary") => `inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4.5 text-[0.9375rem] font-medium whitespace-nowrap transition-[background-color,scale] duration-150 active:scale-[0.97] disabled:opacity-55 [&_svg]:size-4.5 [&_svg]:shrink-0 ${buttons[kind]}`;
 
 export function Button({ kind = "primary", className = "", ...props }: ComponentProps<"button"> & { kind?: keyof typeof buttons }) {
   return <button type="button" {...props} className={`${buttonLook(kind)} ${className}`} />;
 }
 
-const inks = [["#c2470a", "#ffd9c2"], ["#1c5796", "#c3defa"], ["#1f6a3c", "#c4ebcf"], ["#17130f", "#ff8a4c"], ["#f3c964", "#5e3d02"], ["#ffd9c2", "#a33a06"], ["#7b2a4f", "#ffd0e3"]] as const;
+const inks = [["#c2470a", "#ffd9c2"], ["#1c5796", "#c3defa"], ["#1f6a3c", "#c4ebcf"], ["#17130f", "#ff8a4c"], ["#f3c964", "#5e3d02"], ["#ffd9c2", "#a33a06"], ["#5a3216", "#f6cfa6"]] as const;
 
 /** Four logo strokes whose heights and colors come from the address, so the same wallet always looks the same. */
 export function WalletMark({ address, className = "size-10" }: { address: string; className?: string }) {

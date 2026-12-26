@@ -16,7 +16,7 @@ export function LockHead({ title, action, canUnlock = true }: { title: string; a
     <>
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <Title>{title}</Title>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="head-actions">
           {canUnlock && (session.unlocked ? <p className="flex h-11 items-center gap-3 text-sm text-muted"><span>Locks in <Countdown endsAt={session.endsAt} /></span><button type="button" className={`h-11 ${linkLook}`} onClick={session.lock}>Lock now</button></p>
             : <Button kind="quiet" onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>)}
           {action}

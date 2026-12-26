@@ -1,5 +1,5 @@
-import { ChevronRight, KeyRound, Plus } from "lucide-react";
-import type { CSSProperties } from "react";
+import { ChevronDown, ChevronRight, KeyRound, Plus } from "lucide-react";
+import { useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 import type { Address, Hex } from "viem";
 import { useConnection } from "wagmi";
@@ -16,7 +16,7 @@ import { explain } from "../lib/tx";
 import { Amount, Button, buttonLook, Group, Page, Problem, Step, Title } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
-import { RecentActivity } from "./Activity";
+import { Unfold } from "../ui/Unfold";
 import { InvoiceList } from "./Invoices";
 import { Payables } from "./Payables";
 import { Empty, fullDate, NewPayrollLink, ReadError, RunList } from "./Runs";
@@ -75,9 +75,9 @@ function OwnerView({ address, runs }: { address: Address; runs: RunListItem[] })
           { name: "Payroll", to: "/app/funds", left: funds.left, owed: owedRuns, tax: taxOf("people") },
           { name: "Invoices", to: "/app/funds?for=invoices", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), tax: taxOf("vendors") },
         ]} />
+        <Months payments={payments} />
         <ActivePayroll runs={runs} query="?view=private" net={(id) => nets.get(id)} />
         <Payables runs={runs} invoices={invoices} query="?view=private" net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, invoices: bank.left }} />
-        <div className="dash-foot"><Months payments={payments} /><RecentActivity /></div>
       </div>
       {hidden > 0 && <p className="mt-4 text-sm text-muted">{hidden} {hidden === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
     </Page>
@@ -140,16 +140,23 @@ function Balance({ value }: { value?: bigint }) {
 const monthName = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" });
 const parts = [{ key: "people", name: "People", ink: "var(--color-brand)" }, { key: "vendors", name: "Vendors", ink: "var(--color-blue)" }, { key: "tax", name: "Tax withheld", ink: "var(--color-gold)" }] as const;
 
-/** What went out each month, and the tax kept back. While amounts are locked every bar is the same, so its shape tells nothing. */
+/** What went out each month, and the tax kept back. Folded, it shows the latest month. While amounts are locked every bar is the same, so its shape tells nothing. */
 function Months({ payments }: { payments: Payment[] }) {
-  const months = byMonth(payments).slice(0, 6);
+  const [open, setOpen] = useState(false);
+  const months = byMonth(payments).slice(0, 6), latest = months[0];
   const sum = (month: Month) => addOrUndefined(addOrUndefined(month.people, month.vendors), month.tax);
   const most = Math.max(...months.map((month) => Number(sum(month) ?? 0n)), 1);
+  if (!latest) return null;
   return (
-    <Group title="Paid by month, cUSDC">
-      {months.length === 0 ? <p className="py-5 text-muted">Payments appear here once you send them.</p> : (
-        <div className="months">
-          <div className="m-row m-head" aria-hidden="true"><span>Month</span>{parts.map((part) => <span key={part.key}><i className="swatch" style={{ "--ink": part.ink } as CSSProperties} />{part.name}</span>)}<span>Total</span></div>
+    <section className="group-box">
+      <h2 className="text-lg">
+        <button type="button" aria-expanded={open} aria-controls="months" onClick={() => setOpen(!open)} className="fold-head">
+          Paid by month<span className="fold-now">{monthName.format(new Date(`${latest.key}-15`))}<Amount value={sum(latest)} /></span><ChevronDown className="l-more" strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </h2>
+      <Unfold id="months" open={open}>{() => (
+        <div className="group-panel border-t border-line">
+          <div className="m-row m-head" aria-hidden="true"><span>Month</span>{parts.map((part) => <span key={part.key}><i className="swatch" style={{ "--ink": part.ink } as CSSProperties} />{part.name}</span>)}<span>Total, cUSDC</span></div>
           {months.map((month) => {
             const total = sum(month);
             return (
@@ -162,8 +169,8 @@ function Months({ payments }: { payments: Payment[] }) {
             );
           })}
         </div>
-      )}
-    </Group>
+      )}</Unfold>
+    </section>
   );
 }
 
@@ -175,7 +182,7 @@ function TeamView({ runs }: { runs: RunListItem[] }) {
   const { invoices } = useInvoices();
   return (
     <Page head={<LockHead title="Dashboard" canUnlock={false} action={(canCreate || bills.canCreate) && <div className="flex gap-2">{bills.canCreate && <NewInvoiceLink />}{canCreate && <NewPayrollLink />}</div>} />}>
-      <div className="dash"><SetUp /><ActivePayroll runs={runs} /><Payables runs={runs} invoices={invoices} /><RecentActivity /></div>
+      <div className="dash"><SetUp /><ActivePayroll runs={runs} /><Payables runs={runs} invoices={invoices} /></div>
     </Page>
   );
 }
