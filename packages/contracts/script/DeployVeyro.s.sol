@@ -4,27 +4,28 @@ pragma solidity ^0.8.27;
 import {Script, console2} from "forge-std/Script.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
-import {VeyroComplianceACL} from "../src/VeyroComplianceACL.sol";
-import {VeyroPayrollVault} from "../src/VeyroPayrollVault.sol";
-import {VeyroInvoicePay} from "../src/VeyroInvoicePay.sol";
+import {VeyroFactory} from "../src/VeyroFactory.sol";
 import {IConfidentialTokenWrappersRegistry} from "../src/interfaces/IConfidentialTokenWrappersRegistry.sol";
 
 /**
  * @title DeployVeyro
- * @notice Deploys the Veyro confidential finance suite against the official Zama-verified
- *         confidential token resolved from Zama's on-chain Wrappers Registry.
+ * @notice Deploys the VeyroFactory against the official Zama-verified confidential token resolved
+ *         from Zama's on-chain Wrappers Registry. Every business then deploys its own payroll +
+ *         invoice vaults through the factory, owned by the business wallet.
  *
  *         No mock tokens are deployed. The script:
  *           1. Reads Zama's ConfidentialTokenWrappersRegistry for the target chain.
- *           2. Resolves `getConfidentialTokenAddress(underlyingToken)` and requires `isValid == true`.
- *           3. Deploys VeyroComplianceACL, VeyroPayrollVault and VeyroInvoicePay pointed at that
- *              verified ERC-7984 wrapper.
+ *           2. Resolves `getConfidentialTokenAddress(underlyingToken)` and requires a valid, unrevoked wrapper.
+ *           3. Deploys VeyroFactory pointed at that verified ERC-7984 wrapper.
  *
  * @dev Usage (BNB Smart Chain Testnet, chain ID 97):
  *      forge script script/DeployVeyro.s.sol:DeployVeyro \
  *        --rpc-url $BSC_TESTNET_RPC_URL \
  *        --private-key $DEPLOYER_PRIVATE_KEY \
- *        --broadcast --verify
+ *        --broadcast
+ *
+ *      Prefer `node scripts/deploy.mjs` when a full manifest with block numbers and tx hashes is needed
+ *      (the viem deployer writes the same factory deployment plus `blocks`, `txHashes` and `links`).
  *
  *      Defaults on BSC Testnet (97):
  *        registry   : 0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43 (Zama Wrappers Registry)
@@ -32,10 +33,8 @@ import {IConfidentialTokenWrappersRegistry} from "../src/interfaces/IConfidentia
  *        resolved   : 0xbD875FBC6048461f703691793049Da082CeF9e78 (cUSDCMock, ERC-7984)
  *
  *      Optional env vars:
- *        VEYRO_OWNER              - treasury owner address (default: deployer)
  *        WRAPPER_REGISTRY         - override Zama registry address
- *        UNDERLYING_TOKEN_ADDRESS - override underlying ERC-20 (e.g. official USDT when a
- *                                   registry-verified confidential wrapper exists for it)
+ *        UNDERLYING_TOKEN_ADDRESS - override underlying ERC-20
  */
 contract DeployVeyro is Script {
     address internal constant BSC_TESTNET_WRAPPERS_REGISTRY = 0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43;
@@ -44,7 +43,6 @@ contract DeployVeyro is Script {
     function run() external {
         uint256 pk = vm.envUint("DEPLOYER_PRIVATE_KEY");
         address deployer = vm.addr(pk);
-        address owner = vm.envOr("VEYRO_OWNER", deployer);
 
         (address registry, address underlying) = _resolveChainConfig();
 
@@ -61,34 +59,26 @@ contract DeployVeyro is Script {
 
         vm.startBroadcast(pk);
 
-        VeyroComplianceACL acl = new VeyroComplianceACL();
-        VeyroPayrollVault vault = new VeyroPayrollVault(IERC7984(confidentialToken), acl, owner);
-        VeyroInvoicePay invoicePay = new VeyroInvoicePay(IERC7984(confidentialToken), acl, owner);
+        VeyroFactory factory = new VeyroFactory(IERC7984(confidentialToken));
 
         vm.stopBroadcast();
 
         console2.log("chainId             :", block.chainid);
         console2.log("deployer            :", deployer);
-        console2.log("owner               :", owner);
         console2.log("wrapper registry    :", registry);
         console2.log("underlying token    :", underlying);
         console2.log("confidential token  :", confidentialToken);
-        console2.log("VeyroComplianceACL  :", address(acl));
-        console2.log("VeyroPayrollVault   :", address(vault));
-        console2.log("VeyroInvoicePay     :", address(invoicePay));
+        console2.log("VeyroFactory        :", address(factory));
 
-        // Persist deployment manifest for backend + UI consumption.
+        // Persist manifest for backend + UI consumption (node scripts/deploy.mjs adds blocks/txHashes/links).
         string memory key = "veyro";
         vm.serializeUint(key, "chainId", block.chainid);
         vm.serializeUint(key, "deployedAt", block.timestamp);
         vm.serializeAddress(key, "deployer", deployer);
-        vm.serializeAddress(key, "owner", owner);
         vm.serializeAddress(key, "wrapperRegistry", registry);
         vm.serializeAddress(key, "underlyingToken", underlying);
         vm.serializeAddress(key, "confidentialToken", confidentialToken);
-        vm.serializeAddress(key, "complianceACL", address(acl));
-        vm.serializeAddress(key, "payrollVault", address(vault));
-        string memory json = vm.serializeAddress(key, "invoicePay", address(invoicePay));
+        string memory json = vm.serializeAddress(key, "factory", address(factory));
 
         string memory path = string.concat("deployments/", vm.toString(block.chainid), ".json");
         vm.writeJson(json, path);

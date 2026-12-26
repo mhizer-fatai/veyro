@@ -5,10 +5,10 @@
 Built for the **BNB Chain Privacy Hackathon** — **Zama Track ($10,000)**.
 Submission deadline: **Jan 15, 2027 23:59 UTC** · Repository: [`mhizer-fatai/veyro`](https://github.com/mhizer-fatai/veyro)
 
-> **v2 simplification — backend implemented (26 Dec 2026):** The backend now runs the **two-account model**: **Business (owner-only)** and **Employee**, with global `@usernames`, employee username claims, suppliers added by business username, a single-owner **Review & confirm** step, and **Get paid**. Auditors, extra roles, the approvals inbox and selective disclosures are retired from the API. `packages/web` follows the same model. See [`packages/backend/README.md`](packages/backend/README.md) for the current backend/API reference — earlier sections below that describe the interim six-role model are being updated.
+> **v2 build status (26 Dec 2026):** Veyro now runs the **two-account model**: **Business (owner-only)** and **Employee**, with global `@usernames`, employee username claims, suppliers added by business username, a single-owner **Review & confirm** step, and **Get paid**. The backend and `packages/web` implement this model, and the web app encrypts/decrypts amounts in the browser with the Zama SDK. **Contracts v2** — `VeyroFactory` plus per-business `VeyroPayrollVault` and `VeyroInvoicePay` owned by the business wallet, owner-only emergency pause, auditors/operators/disclosures removed — are implemented and covered by 51 Foundry tests (see [`packages/contracts/SPEC.md`](packages/contracts/SPEC.md)); the factory is not yet deployed on BNB Smart Chain Testnet, so the app currently talks to the legacy shared vaults. Backend/API reference: [`packages/backend/README.md`](packages/backend/README.md). Sections below that still describe the earlier six-role/auditor design are being refreshed.
 
 > Counterparty wallet addresses, timestamps and settlement events stay **public and verifiable** on BNB Smart Chain.
-> Salaries, vendor invoice totals, treasury balances and statutory withholdings stay **encrypted end-to-end** with Zama FHEVM — decryptable only by the parties an organization explicitly authorizes (CFO, the individual employee/vendor, or a scoped auditor).
+> Salaries, supplier invoice totals, treasury balances and statutory withholdings stay **encrypted end-to-end** with Zama FHEVM — decryptable only by the business that owns the vault and the individual employee or supplier paid from it.
 
 ---
 

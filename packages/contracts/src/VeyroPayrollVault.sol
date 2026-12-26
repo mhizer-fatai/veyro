@@ -6,48 +6,39 @@ import {ZamaMultiChainConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {VeyroComplianceACL} from "./VeyroComplianceACL.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 /**
  * @title  VeyroPayrollVault
- * @notice Per-organization confidential payroll vault on BNB Smart Chain (Zama FHEVM + ERC-7984).
+ * @notice Per-business confidential payroll vault on BNB Smart Chain (Zama FHEVM + ERC-7984).
+ *         Deployed by {VeyroFactory} for one business wallet, which is the only owner.
  *
- *         - Employer/HR (operator) drafts payroll runs with FHE-encrypted gross salaries.
- *         - Statutory withholding (PAYE / WHT) and net pay are computed HOMOMORPHICALLY on-chain.
- *         - The CFO (owner) certifies a public 1-bit "within budget" proof (KMS-signed) before payout.
- *         - On execution, encrypted net pay is transferred via the ERC-7984 payment token and withheld tax is
- *           accumulated in an encrypted Statutory Tax Escrow ledger.
- *         - Approved auditors ("Observers") receive ACL permissions to decrypt runs / payslips / escrow.
- *         - Employees can grant time-boxed selective disclosure of their own payslip to third parties.
+ *         - The owner drafts payroll runs with FHE-encrypted gross salaries.
+ *         - Statutory withholding (PAYE) and net pay are computed homomorphically on-chain.
+ *         - The owner certifies a public 1-bit "within budget" proof (KMS-signed) before payout.
+ *         - On execution, encrypted net pay is transferred via the ERC-7984 payment token and withheld
+ *           tax is accumulated in an encrypted statutory tax escrow ledger.
+ *         - The owner may pause new runs and payouts in an emergency; pausing never blocks cancellation.
  *
  * @dev    Addresses, timestamps, run IDs and ciphertext handles are public; all monetary values
  *         are stored exclusively as FHE ciphertext handles (`euint64`).
  */
-contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
+contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984Receiver {
     /// @notice Maximum number of payslips per encrypted batch (sized to testnet FHEVM HCU limits).
     uint256 public constant MAX_BATCH_SIZE = 12;
 
     /// @notice Basis-point denominator for tax rates (100% = 10,000 bps).
     uint64 public constant BPS_DENOMINATOR = 10_000;
 
-    /// @notice Maximum lifetime of an employee-granted selective disclosure.
-    uint64 public constant MAX_DISCLOSURE_DURATION = 365 days;
-
     /// @notice Zama-registry-verified ERC-7984 confidential payment token managed by this vault
     ///         (e.g. cUSDCMock on BNB Smart Chain Testnet; official cUSDC / cUSDT on BSC Mainnet).
     IERC7984 public immutable paymentToken;
-
-    /// @notice Shared auditor registry.
-    VeyroComplianceACL public immutable compliance;
 
     /// @notice Encrypted statutory tax escrow balance held inside this vault.
     euint64 private _taxEscrow;
 
     /// @notice Encrypted per-cycle payroll budget cap set by the owner.
     euint64 private _budgetCap;
-
-    /// @notice HR / AP "maker" operators allowed to create runs (owner is always allowed).
-    mapping(address operator => bool allowed) private _operators;
 
     enum RunStatus {
         NONE,
@@ -82,26 +73,13 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         ebool withinBudget;
     }
 
-    struct DisclosureGrant {
-        bytes32 id;
-        bytes32 runId;
-        uint256 payslipIndex;
-        address grantor;
-        address viewer;
-        uint64 createdAt;
-        uint64 expiresAt;
-        bool revoked;
-    }
-
     mapping(bytes32 runId => PayrollRun) private _runs;
     mapping(bytes32 runId => Payslip[]) private _payslips;
-    mapping(bytes32 grantId => DisclosureGrant) private _grants;
 
     // ---------------------------------------------------------------------
     // Events (public metadata + ciphertext handles only — never cleartext amounts)
     // ---------------------------------------------------------------------
 
-    event OperatorUpdated(address indexed operator, bool allowed);
     event BudgetCapSet(address indexed setter, bytes32 budgetCapHandle, uint64 timestamp);
     event VaultFunded(address indexed from, bytes32 amountHandle, uint64 timestamp);
     event RunCreated(
@@ -126,33 +104,46 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         uint64 timestamp
     );
     event RunCancelled(bytes32 indexed runId, uint64 timestamp);
-    event AuditorUpdated(address indexed auditor, bool approved, uint64 timestamp);
-    event AuditorAccessGranted(bytes32 indexed runId, address indexed auditor, uint64 timestamp);
-    event DisclosureGranted(
-        bytes32 indexed grantId,
-        bytes32 indexed runId,
-        address indexed grantor,
-        uint256 payslipIndex,
-        address viewer,
-        uint64 expiresAt,
-        uint64 timestamp
-    );
-    event DisclosureRevoked(bytes32 indexed grantId, uint64 timestamp);
 
-    modifier onlyOperator() {
-        require(msg.sender == owner() || _operators[msg.sender], "Veyro: not operator");
-        _;
-    }
+    // ---------------------------------------------------------------------
+    // Errors
+    // ---------------------------------------------------------------------
 
-    constructor(IERC7984 paymentToken_, VeyroComplianceACL compliance_, address initialOwner) Ownable(initialOwner) {
-        require(address(paymentToken_) != address(0), "Veyro: zero token");
-        require(address(compliance_) != address(0), "Veyro: zero compliance");
+    error ZeroToken();
+    error NotPaymentToken();
+    error RunExists(bytes32 runId);
+    error BadBatchSize(uint256 count);
+    error LengthMismatch();
+    error BudgetCapNotSet();
+    error BadStatus();
+    error AlreadyRequested();
+    error AlreadyCertified();
+    error NotRequested();
+    error BudgetNotPassed();
+    error ZeroEmployee();
+    error BpsTooHigh(uint16 bps);
+
+    constructor(IERC7984 paymentToken_, address initialOwner) Ownable(initialOwner) {
+        if (address(paymentToken_) == address(0)) revert ZeroToken();
         paymentToken = paymentToken_;
-        compliance = compliance_;
 
         _taxEscrow = FHE.asEuint64(0);
         FHE.allowThis(_taxEscrow);
         FHE.allow(_taxEscrow, initialOwner);
+    }
+
+    // ---------------------------------------------------------------------
+    // Emergency stop (owner only)
+    // ---------------------------------------------------------------------
+
+    /// @notice Pauses new payroll runs and payouts. Requesting/certifying and cancelling stay open.
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    /// @notice Resumes new payroll runs and payouts.
+    function unpause() external onlyOwner {
+        _unpause();
     }
 
     // ---------------------------------------------------------------------
@@ -166,7 +157,7 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         euint64 amount,
         bytes calldata
     ) external returns (ebool) {
-        require(msg.sender == address(paymentToken), "Veyro: only payment token");
+        if (msg.sender != address(paymentToken)) revert NotPaymentToken();
         ebool accepted = FHE.asEbool(true);
         FHE.allowThis(accepted);
         FHE.allow(accepted, msg.sender);
@@ -175,20 +166,8 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
     }
 
     // ---------------------------------------------------------------------
-    // Access control & compliance configuration
+    // Payroll configuration
     // ---------------------------------------------------------------------
-
-    /// @notice Allows or revokes a "maker" operator (HR / AP admin) to draft runs.
-    function setOperator(address operator, bool allowed) external onlyOwner {
-        require(operator != address(0), "Veyro: zero operator");
-        _operators[operator] = allowed;
-        emit OperatorUpdated(operator, allowed);
-    }
-
-    /// @notice Returns true if `account` may draft runs.
-    function isOperator(address account) external view returns (bool) {
-        return account == owner() || _operators[account];
-    }
 
     /// @notice Sets the encrypted per-cycle payroll budget cap.
     function setBudgetCap(externalEuint64 encryptedCap, bytes calldata inputProof) external onlyOwner {
@@ -199,19 +178,13 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         emit BudgetCapSet(owner(), FHE.toBytes32(cap), uint64(block.timestamp));
     }
 
-    /// @notice Approves or revokes an auditor in the shared compliance registry.
-    function setAuditor(address auditor, bool approved) external onlyOwner {
-        compliance.setAuditor(address(this), auditor, approved);
-        emit AuditorUpdated(auditor, approved, uint64(block.timestamp));
-    }
-
     // ---------------------------------------------------------------------
     // Payroll lifecycle
     // ---------------------------------------------------------------------
 
     /**
      * @notice Creates an encrypted payroll run.
-     * @param runId          Unique run identifier (e.g. keccak256 of orgId + period).
+     * @param runId          Unique run identifier (chosen by the business client).
      * @param label          Human-readable label (e.g. "December 2026 Payroll").
      * @param employees      Recipient wallet addresses (public).
      * @param encryptedGross Encrypted gross salaries, one per employee, sharing `inputProof`.
@@ -225,12 +198,12 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         externalEuint64[] calldata encryptedGross,
         uint16[] calldata taxBps,
         bytes calldata inputProof
-    ) external onlyOperator returns (bytes32) {
-        require(_runs[runId].status == RunStatus.NONE, "Veyro: run exists");
+    ) external onlyOwner whenNotPaused returns (bytes32) {
+        if (_runs[runId].status != RunStatus.NONE) revert RunExists(runId);
         uint256 n = employees.length;
-        require(n > 0 && n <= MAX_BATCH_SIZE, "Veyro: bad batch size");
-        require(encryptedGross.length == n && taxBps.length == n, "Veyro: length mismatch");
-        require(FHE.isInitialized(_budgetCap), "Veyro: budget cap not set");
+        if (n == 0 || n > MAX_BATCH_SIZE) revert BadBatchSize(n);
+        if (encryptedGross.length != n || taxBps.length != n) revert LengthMismatch();
+        if (!FHE.isInitialized(_budgetCap)) revert BudgetCapNotSet();
 
         _initRun(runId, label, n);
         _importPayslips(runId, employees, encryptedGross, taxBps, inputProof);
@@ -247,9 +220,8 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
      */
     function requestBudgetCheck(bytes32 runId) external onlyOwner {
         PayrollRun storage run = _runs[runId];
-        require(run.status == RunStatus.CREATED, "Veyro: bad status");
-        require(!run.budgetCheckRequested, "Veyro: already requested");
-        require(FHE.isInitialized(run.withinBudget), "Veyro: no budget check");
+        if (run.status != RunStatus.CREATED) revert BadStatus();
+        if (run.budgetCheckRequested) revert AlreadyRequested();
 
         run.budgetCheckRequested = true;
         FHE.makePubliclyDecryptable(run.withinBudget);
@@ -263,9 +235,9 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
      */
     function certifyBudget(bytes32 runId, bool passed, bytes calldata decryptionProof) external onlyOwner {
         PayrollRun storage run = _runs[runId];
-        require(run.status == RunStatus.CREATED, "Veyro: bad status");
-        require(run.budgetCheckRequested, "Veyro: not requested");
-        require(!run.budgetCertified, "Veyro: already certified");
+        if (run.status != RunStatus.CREATED) revert BadStatus();
+        if (!run.budgetCheckRequested) revert NotRequested();
+        if (run.budgetCertified) revert AlreadyCertified();
 
         bytes32[] memory handles = new bytes32[](1);
         handles[0] = ebool.unwrap(run.withinBudget);
@@ -281,10 +253,10 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
     }
 
     /// @notice Executes a certified payroll run: transfers encrypted net pay and books the tax escrow.
-    function executePayrollRun(bytes32 runId) external onlyOwner {
+    function executePayrollRun(bytes32 runId) external onlyOwner whenNotPaused {
         PayrollRun storage run = _runs[runId];
-        require(run.status == RunStatus.CERTIFIED, "Veyro: not certified");
-        require(run.budgetCertified && run.budgetPassed, "Veyro: budget not passed");
+        if (run.status != RunStatus.CERTIFIED) revert BadStatus();
+        if (!run.budgetCertified || !run.budgetPassed) revert BudgetNotPassed();
 
         run.status = RunStatus.EXECUTED;
         run.executedAt = uint64(block.timestamp);
@@ -301,107 +273,23 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         _taxEscrow = FHE.add(_taxEscrow, run.totalTax);
         FHE.allowThis(_taxEscrow);
         FHE.allow(_taxEscrow, owner());
-        _propagateEscrowToAuditors();
 
-        _emitRunExecuted(runId);
+        emit RunExecuted(
+            runId,
+            run.payslipCount,
+            FHE.toBytes32(run.totalNet),
+            FHE.toBytes32(run.totalTax),
+            FHE.toBytes32(_taxEscrow),
+            uint64(block.timestamp)
+        );
     }
 
     /// @notice Cancels a run that has not been executed.
     function cancelRun(bytes32 runId) external onlyOwner {
         PayrollRun storage run = _runs[runId];
-        require(run.status == RunStatus.CREATED || run.status == RunStatus.CERTIFIED, "Veyro: cannot cancel");
+        if (run.status != RunStatus.CREATED && run.status != RunStatus.CERTIFIED) revert BadStatus();
         run.status = RunStatus.CANCELLED;
         emit RunCancelled(runId, uint64(block.timestamp));
-    }
-
-    // ---------------------------------------------------------------------
-    // Auditor access & employee selective disclosure
-    // ---------------------------------------------------------------------
-
-    /// @notice Grants an approved auditor ACL decryption rights over a run, its payslips, and tax escrow.
-    function grantAuditorAccess(bytes32 runId, address auditor) external onlyOwner {
-        require(compliance.isAuditor(address(this), auditor), "Veyro: not approved auditor");
-        PayrollRun storage run = _runs[runId];
-        require(run.status != RunStatus.NONE, "Veyro: no run");
-
-        FHE.allow(run.totalGross, auditor);
-        FHE.allow(run.totalTax, auditor);
-        FHE.allow(run.totalNet, auditor);
-        FHE.allow(_taxEscrow, auditor);
-
-        Payslip[] storage slips = _payslips[runId];
-        uint256 n = slips.length;
-        for (uint256 i; i < n; ++i) {
-            FHE.allow(slips[i].gross, auditor);
-            FHE.allow(slips[i].tax, auditor);
-            FHE.allow(slips[i].net, auditor);
-        }
-
-        emit AuditorAccessGranted(runId, auditor, uint64(block.timestamp));
-    }
-
-    /**
-     * @notice Employee grants a third party (landlord, lender, bank) access to their own payslip.
-     * @dev    Only the payslip's employee may call. The grant registry enforces expiry and revocation;
-     *         consumers must check `isDisclosureValid(grantId)` before trusting a disclosure.
-     */
-    function grantPayslipDisclosure(
-        bytes32 runId,
-        uint256 payslipIndex,
-        address viewer,
-        uint64 expiresAt
-    ) external returns (bytes32 grantId) {
-        require(viewer != address(0), "Veyro: zero viewer");
-        require(viewer != msg.sender, "Veyro: self viewer");
-
-        PayrollRun storage run = _runs[runId];
-        require(run.status == RunStatus.EXECUTED, "Veyro: run not executed");
-
-        Payslip[] storage slips = _payslips[runId];
-        require(payslipIndex < slips.length, "Veyro: bad index");
-        Payslip storage p = slips[payslipIndex];
-        require(msg.sender == p.employee, "Veyro: not employee");
-
-        require(expiresAt > block.timestamp, "Veyro: expiry in past");
-        require(expiresAt <= block.timestamp + MAX_DISCLOSURE_DURATION, "Veyro: expiry too far");
-
-        grantId = keccak256(abi.encode(runId, payslipIndex, msg.sender, viewer, expiresAt, block.timestamp));
-        require(_grants[grantId].id == bytes32(0), "Veyro: grant exists");
-
-        _grants[grantId] = DisclosureGrant({
-            id: grantId,
-            runId: runId,
-            payslipIndex: payslipIndex,
-            grantor: msg.sender,
-            viewer: viewer,
-            createdAt: uint64(block.timestamp),
-            expiresAt: expiresAt,
-            revoked: false
-        });
-
-        FHE.allow(p.gross, viewer);
-        FHE.allow(p.tax, viewer);
-        FHE.allow(p.net, viewer);
-
-        emit DisclosureGranted(
-            grantId,
-            runId,
-            msg.sender,
-            payslipIndex,
-            viewer,
-            expiresAt,
-            uint64(block.timestamp)
-        );
-    }
-
-    /// @notice Revokes a disclosure grant. Only the grantor (employee) may revoke.
-    function revokeDisclosure(bytes32 grantId) external {
-        DisclosureGrant storage g = _grants[grantId];
-        require(g.id != bytes32(0), "Veyro: no grant");
-        require(g.grantor == msg.sender, "Veyro: not grantor");
-        require(!g.revoked, "Veyro: already revoked");
-        g.revoked = true;
-        emit DisclosureRevoked(grantId, uint64(block.timestamp));
     }
 
     // ---------------------------------------------------------------------
@@ -424,7 +312,7 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         return _payslips[runId].length;
     }
 
-    /// @notice Returns the encrypted budget cap handle.
+    /// @notice Returns the encrypted budget cap handle (zero when never set).
     function getBudgetCap() external view returns (euint64) {
         return _budgetCap;
     }
@@ -437,16 +325,6 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
     /// @notice Returns the encrypted `withinBudget` boolean handle for KMS public decryption.
     function withinBudget(bytes32 runId) external view returns (ebool) {
         return _runs[runId].withinBudget;
-    }
-
-    function getDisclosureGrant(bytes32 grantId) external view returns (DisclosureGrant memory) {
-        return _grants[grantId];
-    }
-
-    /// @notice Returns true while the grant is unrevoked and within its validity window.
-    function isDisclosureValid(bytes32 grantId) public view returns (bool) {
-        DisclosureGrant storage g = _grants[grantId];
-        return g.id != bytes32(0) && !g.revoked && block.timestamp <= g.expiresAt;
     }
 
     // ---------------------------------------------------------------------
@@ -482,8 +360,8 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
         uint16 bps,
         bytes calldata inputProof
     ) internal {
-        require(employee != address(0), "Veyro: zero employee");
-        require(bps <= BPS_DENOMINATOR, "Veyro: bps too high");
+        if (employee == address(0)) revert ZeroEmployee();
+        if (bps > BPS_DENOMINATOR) revert BpsTooHigh(bps);
 
         euint64 gross = FHE.fromExternal(encryptedGross, inputProof);
         euint64 tax = FHE.div(FHE.mul(gross, uint64(bps)), BPS_DENOMINATOR);
@@ -546,28 +424,5 @@ contract VeyroPayrollVault is Ownable, ZamaMultiChainConfig, IERC7984Receiver {
             FHE.toBytes32(run.withinBudget),
             uint64(block.timestamp)
         );
-    }
-
-    function _emitRunExecuted(bytes32 runId) internal {
-        PayrollRun storage run = _runs[runId];
-        emit RunExecuted(
-            runId,
-            run.payslipCount,
-            FHE.toBytes32(run.totalNet),
-            FHE.toBytes32(run.totalTax),
-            FHE.toBytes32(_taxEscrow),
-            uint64(block.timestamp)
-        );
-    }
-
-    /// @dev Re-applies the (rotated) tax escrow handle ACL to every approved auditor.
-    function _propagateEscrowToAuditors() internal {
-        address[] memory auditors = compliance.getAuditors(address(this));
-        uint256 len = auditors.length;
-        for (uint256 i; i < len; ++i) {
-            if (compliance.isAuditor(address(this), auditors[i])) {
-                FHE.allow(_taxEscrow, auditors[i]);
-            }
-        }
     }
 }

@@ -5,41 +5,42 @@ import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
 import {euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 import {MockUSDC} from "./mocks/MockUSDC.sol";
 import {MockConfidentialWrapper} from "./mocks/MockConfidentialWrapper.sol";
-import {VeyroComplianceACL} from "../src/VeyroComplianceACL.sol";
 import {VeyroInvoicePay} from "../src/VeyroInvoicePay.sol";
 
 /**
  * @title VeyroInvoicePayTest
- * @notice End-to-end verification of confidential B2B invoice-to-pay (Accounts Payable):
+ * @notice End-to-end verification of confidential B2B invoice-to-pay (v2 contract):
  *         encrypted invoice -> homomorphic WHT split -> confidential settlement ->
- *         WHT tax escrow -> auditor access & vendor selective disclosure.
+ *         WHT tax escrow, with a single owner and emergency pause.
  */
 contract VeyroInvoicePayTest is TestFhevm {
     MockUSDC internal usdc;
     MockConfidentialWrapper internal cUSDC;
-    VeyroComplianceACL internal acl;
     VeyroInvoicePay internal ap;
 
     address internal employer = makeAddr("employer");
-    address internal apClerk = makeAddr("apClerk");
+    address internal attacker = makeAddr("attacker");
     address internal vendorA = makeAddr("vendorA");
     address internal vendorB = makeAddr("vendorB");
-    address internal auditor = makeAddr("auditor");
-    address internal lender = makeAddr("lender");
 
     bytes32 internal constant INV_A = keccak256("INV-2026-001");
     bytes32 internal constant INV_B = keccak256("INV-2026-002");
+    bytes32 internal constant INV_C = keccak256("INV-2026-003");
+
+    /// @dev Largest amount whose `amount * 10_000` still fits in a euint64.
+    uint64 internal constant MAX_AMOUNT = type(uint64).max / 10_000;
 
     function setUp() public override {
         super.setUp();
 
         usdc = new MockUSDC();
         cUSDC = new MockConfidentialWrapper(IERC20(address(usdc)), "Veyro Confidential USDC", "cUSDC", "https://veyro.xyz/cusdc");
-        acl = new VeyroComplianceACL();
-        ap = new VeyroInvoicePay(IERC7984(address(cUSDC)), acl, employer);
+        ap = new VeyroInvoicePay(IERC7984(address(cUSDC)), employer);
 
         // Fund the AP vault with 50,000 cUSDC.
         vm.startPrank(employer);
@@ -53,15 +54,9 @@ contract VeyroInvoicePayTest is TestFhevm {
     // Helpers
     // ---------------------------------------------------------------------
 
-    function _createInvoice(
-        bytes32 invoiceId,
-        address vendor,
-        uint16 whtBps,
-        uint64 amount,
-        address submitter
-    ) internal {
-        (externalEuint64 encAmount, bytes memory proof) = encryptUint64(amount, address(ap), submitter);
-        vm.prank(submitter);
+    function _createInvoice(bytes32 invoiceId, address vendor, uint16 whtBps, uint64 amount) internal {
+        (externalEuint64 encAmount, bytes memory proof) = encryptUint64(amount, address(ap), employer);
+        vm.prank(employer);
         ap.createInvoice(invoiceId, keccak256("ref"), vendor, whtBps, encAmount, proof);
     }
 
@@ -70,7 +65,7 @@ contract VeyroInvoicePayTest is TestFhevm {
     // ---------------------------------------------------------------------
 
     function test_createInvoice_computesWhtHomomorphically() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer); // 5% WHT
+        _createInvoice(INV_A, vendorA, 500, 10_000e6); // 5% WHT
 
         VeyroInvoicePay.Invoice memory inv = ap.getInvoice(INV_A);
         assertEq(uint8(inv.status), uint8(VeyroInvoicePay.InvoiceStatus.CREATED));
@@ -88,20 +83,52 @@ contract VeyroInvoicePayTest is TestFhevm {
     }
 
     function test_createInvoice_rejectsDuplicateId() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
 
         (externalEuint64 encAmount, bytes memory proof) = encryptUint64(1_000e6, address(ap), employer);
         vm.prank(employer);
-        vm.expectRevert(bytes("Veyro: invoice exists"));
+        vm.expectRevert(abi.encodeWithSelector(VeyroInvoicePay.InvoiceExists.selector, INV_A));
         ap.createInvoice(INV_A, keccak256("dup"), vendorA, 500, encAmount, proof);
     }
 
+    function test_createInvoice_validatesVendorAndRate() public {
+        // Checks happen before the encrypted amount is read, so a dummy handle is enough.
+        vm.prank(employer);
+        vm.expectRevert(VeyroInvoicePay.ZeroVendor.selector);
+        ap.createInvoice(INV_A, keccak256("ref"), address(0), 500, externalEuint64.wrap(bytes32(0)), "");
+
+        vm.prank(employer);
+        vm.expectRevert(abi.encodeWithSelector(VeyroInvoicePay.BpsTooHigh.selector, 10_001));
+        ap.createInvoice(INV_A, keccak256("ref"), vendorA, 10_001, externalEuint64.wrap(bytes32(0)), "");
+    }
+
     function test_aclIsolation_vendorCannotDecryptAnotherVendorsInvoice() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
         VeyroInvoicePay.Invoice memory inv = ap.getInvoice(INV_A);
 
         vm.expectRevert();
         this.decryptAs(inv.net, address(ap), "vendorB");
+    }
+
+    function test_onlyOwner_canCallEveryFunction() public {
+        bytes memory expected = abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, attacker);
+
+        vm.startPrank(attacker);
+
+        vm.expectRevert(expected);
+        ap.createInvoice(INV_A, keccak256("ref"), vendorA, 500, externalEuint64.wrap(bytes32(0)), "");
+        vm.expectRevert(expected);
+        ap.payInvoice(INV_A);
+        vm.expectRevert(expected);
+        ap.payInvoiceBatch(new bytes32[](0));
+        vm.expectRevert(expected);
+        ap.cancelInvoice(INV_A);
+        vm.expectRevert(expected);
+        ap.pause();
+        vm.expectRevert(expected);
+        ap.unpause();
+
+        vm.stopPrank();
     }
 
     // ---------------------------------------------------------------------
@@ -109,7 +136,7 @@ contract VeyroInvoicePayTest is TestFhevm {
     // ---------------------------------------------------------------------
 
     function test_payInvoice_transfersNetAndEscrowsWht() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
 
         vm.prank(employer);
         ap.payInvoice(INV_A);
@@ -123,19 +150,19 @@ contract VeyroInvoicePayTest is TestFhevm {
     }
 
     function test_payInvoice_preventsDoublePayment() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
 
         vm.prank(employer);
         ap.payInvoice(INV_A);
 
         vm.prank(employer);
-        vm.expectRevert(bytes("Veyro: invoice not payable"));
+        vm.expectRevert(VeyroInvoicePay.InvoiceNotPayable.selector);
         ap.payInvoice(INV_A);
     }
 
     function test_payInvoiceBatch_settlesAtomicallyAndAccumulatesEscrow() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer); // wht 500, net 9,500
-        _createInvoice(INV_B, vendorB, 1000, 4_000e6, employer); // wht 400, net 3,600
+        _createInvoice(INV_A, vendorA, 500, 10_000e6); // wht 500, net 9,500
+        _createInvoice(INV_B, vendorB, 1000, 4_000e6); // wht 400, net 3,600
 
         bytes32[] memory ids = new bytes32[](2);
         ids[0] = INV_A;
@@ -149,114 +176,172 @@ contract VeyroInvoicePayTest is TestFhevm {
         assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 900e6);
     }
 
+    function test_payInvoiceBatch_isAtomicWhenOneInvoiceCannotPay() public {
+        _createInvoice(INV_A, vendorA, 500, 10_000e6); // wht 500
+        _createInvoice(INV_B, vendorB, 1000, 4_000e6); // wht 400
+
+        // Pay A on its own first.
+        vm.prank(employer);
+        ap.payInvoice(INV_A);
+
+        // A batch containing the already-paid A and unpaid B must revert as a whole.
+        bytes32[] memory ids = new bytes32[](2);
+        ids[0] = INV_A;
+        ids[1] = INV_B;
+        vm.prank(employer);
+        vm.expectRevert(VeyroInvoicePay.InvoiceNotPayable.selector);
+        ap.payInvoiceBatch(ids);
+
+        // Nothing changed: B is still payable and the escrow still holds only A's WHT.
+        assertEq(uint8(ap.getInvoice(INV_B).status), uint8(VeyroInvoicePay.InvoiceStatus.CREATED));
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 500e6);
+
+        bytes32[] memory onlyB = new bytes32[](1);
+        onlyB[0] = INV_B;
+        vm.prank(employer);
+        ap.payInvoiceBatch(onlyB);
+        assertEq(uint8(ap.getInvoice(INV_B).status), uint8(VeyroInvoicePay.InvoiceStatus.PAID));
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 900e6);
+    }
+
+    function test_payInvoiceBatch_rejectsEmptyBatch() public {
+        vm.prank(employer);
+        vm.expectRevert(VeyroInvoicePay.EmptyBatch.selector);
+        ap.payInvoiceBatch(new bytes32[](0));
+    }
+
     function test_cancelInvoice_blocksPayment() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
 
         vm.prank(employer);
         ap.cancelInvoice(INV_A);
         assertEq(uint8(ap.getInvoice(INV_A).status), uint8(VeyroInvoicePay.InvoiceStatus.CANCELLED));
 
         vm.prank(employer);
-        vm.expectRevert(bytes("Veyro: invoice not payable"));
+        vm.expectRevert(VeyroInvoicePay.InvoiceNotPayable.selector);
         ap.payInvoice(INV_A);
+
+        vm.prank(employer);
+        vm.expectRevert(VeyroInvoicePay.InvoiceNotCancellable.selector);
+        ap.cancelInvoice(INV_A);
+    }
+
+    function test_cancelInvoice_revertsAfterPayment() public {
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
+        vm.prank(employer);
+        ap.payInvoice(INV_A);
+
+        vm.prank(employer);
+        vm.expectRevert(VeyroInvoicePay.InvoiceNotCancellable.selector);
+        ap.cancelInvoice(INV_A);
     }
 
     // ---------------------------------------------------------------------
-    // Auditor access
+    // Invariants, boundaries and fuzz
     // ---------------------------------------------------------------------
 
-    function test_auditorAccess_requiresApprovalAndDecryptsInvoiceAndEscrow() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
+    function test_invariants_escrowEqualsSumOfPaidWht() public {
+        _createInvoice(INV_A, vendorA, 500, 10_000e6); // wht 500, net 9,500
+        _createInvoice(INV_B, vendorB, 1000, 4_000e6); // wht 400, net 3,600
+        _createInvoice(INV_C, vendorA, 250, 2_000e6); // wht 50, never paid
 
+        bytes32[] memory ids = new bytes32[](2);
+        ids[0] = INV_A;
+        ids[1] = INV_B;
+        vm.startPrank(employer);
+        ap.payInvoiceBatch(ids);
+        ap.cancelInvoice(INV_C);
+        vm.stopPrank();
+
+        // Escrow equals the WHT of paid invoices only.
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 900e6);
+        // Paid vendors received exactly net amounts.
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorA), address(cUSDC), "vendorA"), 9_500e6);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorB), address(cUSDC), "vendorB"), 3_600e6);
+        // Cancelled invoice cannot be paid afterwards.
         vm.prank(employer);
-        vm.expectRevert(bytes("Veyro: not approved auditor"));
-        ap.grantAuditorAccess(INV_A, lender);
+        vm.expectRevert(VeyroInvoicePay.InvoiceNotPayable.selector);
+        ap.payInvoice(INV_C);
+    }
 
-        vm.prank(employer);
-        ap.setAuditor(auditor, true);
-        assertTrue(acl.isAuditor(address(ap), auditor));
-
-        vm.prank(employer);
-        ap.grantAuditorAccess(INV_A, auditor);
-
-        // Pay after auditor is approved: escrow handle rotates and propagates.
+    function test_boundaries_zeroAndFullWithholding() public {
+        // 0% withholding: nothing goes to escrow, vendor receives the full amount.
+        _createInvoice(INV_A, vendorA, 0, 1_000e6);
+        VeyroInvoicePay.Invoice memory zero = ap.getInvoice(INV_A);
+        assertEq(decrypt(zero.wht, address(ap), "employer"), 0);
+        assertEq(decrypt(zero.net, address(ap), "employer"), 1_000e6);
         vm.prank(employer);
         ap.payInvoice(INV_A);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorA), address(cUSDC), "vendorA"), 1_000e6);
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 0);
+
+        // 100% withholding: everything goes to escrow.
+        _createInvoice(INV_B, vendorB, 10_000, 2_500e6);
+        VeyroInvoicePay.Invoice memory full = ap.getInvoice(INV_B);
+        assertEq(decrypt(full.wht, address(ap), "employer"), 2_500e6);
+        assertEq(decrypt(full.net, address(ap), "employer"), 0);
+        vm.prank(employer);
+        ap.payInvoice(INV_B);
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 2_500e6);
+    }
+
+    function testFuzz_whtMath_matchesFloor(uint64 amount, uint16 whtBps) public {
+        amount = uint64(bound(amount, 0, MAX_AMOUNT));
+        whtBps = uint16(bound(whtBps, 0, 10_000));
+
+        _createInvoice(INV_A, vendorA, whtBps, amount);
+
+        uint64 expectedWht = uint64((uint256(amount) * whtBps) / 10_000);
+        uint64 expectedNet = amount - expectedWht;
 
         VeyroInvoicePay.Invoice memory inv = ap.getInvoice(INV_A);
-        assertEq(decrypt(inv.net, address(ap), "auditor"), 9_500e6);
-        assertEq(decrypt(inv.wht, address(ap), "auditor"), 500e6);
-        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "auditor"), 500e6);
+        assertEq(decrypt(inv.amount, address(ap), "employer"), amount);
+        assertEq(decrypt(inv.wht, address(ap), "employer"), expectedWht);
+        assertEq(decrypt(inv.net, address(ap), "employer"), expectedNet);
+        assertEq(decrypt(inv.net, address(ap), "vendorA"), expectedNet);
     }
 
     // ---------------------------------------------------------------------
-    // Vendor selective disclosure
+    // Emergency pause
     // ---------------------------------------------------------------------
 
-    function test_vendorDisclosure_timeBoxedAfterPayment() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
-
-        uint64 expiresAt = uint64(block.timestamp + 30 days);
-
-        // Cannot disclose before settlement.
-        vm.prank(vendorA);
-        vm.expectRevert(bytes("Veyro: invoice not paid"));
-        ap.grantInvoiceDisclosure(INV_A, lender, expiresAt);
+    function test_pause_blocksNewInvoicesAndPayments_butNotCancellation() public {
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
 
         vm.prank(employer);
-        ap.payInvoice(INV_A);
+        ap.pause();
+        assertTrue(ap.paused());
 
-        // Only the vendor may grant disclosure.
-        vm.prank(vendorB);
-        vm.expectRevert(bytes("Veyro: not vendor"));
-        ap.grantInvoiceDisclosure(INV_A, lender, expiresAt);
-
-        vm.prank(vendorA);
-        bytes32 grantId = ap.grantInvoiceDisclosure(INV_A, lender, expiresAt);
-        assertTrue(ap.isDisclosureValid(grantId));
-
-        VeyroInvoicePay.Invoice memory inv = ap.getInvoice(INV_A);
-        assertEq(decrypt(inv.net, address(ap), "lender"), 9_500e6);
-        assertEq(decrypt(inv.amount, address(ap), "lender"), 10_000e6);
-        assertEq(decrypt(inv.wht, address(ap), "lender"), 500e6);
-
-        // Expires.
-        vm.warp(expiresAt + 1);
-        assertFalse(ap.isDisclosureValid(grantId));
-    }
-
-    function test_vendorDisclosure_revoke() public {
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, employer);
+        // New invoices and payments are blocked while paused (modifier runs before the body).
         vm.prank(employer);
-        ap.payInvoice(INV_A);
+        vm.expectRevert(Pausable.EnforcedPause.selector);
+        ap.createInvoice(INV_B, keccak256("ref"), vendorB, 500, externalEuint64.wrap(bytes32(0)), "");
 
-        uint64 expiresAt = uint64(block.timestamp + 7 days);
-        vm.prank(vendorA);
-        bytes32 grantId = ap.grantInvoiceDisclosure(INV_A, lender, expiresAt);
-
-        vm.prank(vendorB);
-        vm.expectRevert(bytes("Veyro: not grantor"));
-        ap.revokeInvoiceDisclosure(grantId);
-
-        vm.prank(vendorA);
-        ap.revokeInvoiceDisclosure(grantId);
-        assertFalse(ap.isDisclosureValid(grantId));
-    }
-
-    // ---------------------------------------------------------------------
-    // Maker / Checker separation
-    // ---------------------------------------------------------------------
-
-    function test_makerChecker_clerkCanDraftInvoiceButNotPay() public {
         vm.prank(employer);
-        ap.setOperator(apClerk, true);
-
-        _createInvoice(INV_A, vendorA, 500, 10_000e6, apClerk);
-        assertEq(uint8(ap.getInvoice(INV_A).status), uint8(VeyroInvoicePay.InvoiceStatus.CREATED));
-
-        vm.prank(apClerk);
-        vm.expectRevert();
+        vm.expectRevert(Pausable.EnforcedPause.selector);
         ap.payInvoice(INV_A);
+
+        bytes32[] memory one = new bytes32[](1);
+        one[0] = INV_A;
+        vm.prank(employer);
+        vm.expectRevert(Pausable.EnforcedPause.selector);
+        ap.payInvoiceBatch(one);
+
+        // Cancelling an unpaid invoice is allowed while paused.
+        vm.prank(employer);
+        ap.cancelInvoice(INV_A);
+        assertEq(uint8(ap.getInvoice(INV_A).status), uint8(VeyroInvoicePay.InvoiceStatus.CANCELLED));
+
+        // Unpause and settle a new invoice end-to-end.
+        vm.prank(employer);
+        ap.unpause();
+        assertFalse(ap.paused());
+
+        _createInvoice(INV_B, vendorB, 500, 4_000e6);
+        vm.prank(employer);
+        ap.payInvoice(INV_B);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorB), address(cUSDC), "vendorB"), 3_800e6);
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 200e6);
     }
 
     /// @dev External self-call wrapper so `vm.expectRevert` can catch SDK decryption reverts.

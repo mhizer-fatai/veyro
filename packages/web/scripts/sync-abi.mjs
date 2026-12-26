@@ -5,7 +5,7 @@ const from = new URL("../../contracts/abis/", import.meta.url);
 const out = new URL("../src/generated/", import.meta.url);
 mkdirSync(out, { recursive: true });
 
-const names = { VeyroPayrollVault: "payrollVaultAbi", VeyroInvoicePay: "invoicePayAbi", VeyroComplianceACL: "complianceAbi" };
+const names = { VeyroPayrollVault: "payrollVaultAbi", VeyroInvoicePay: "invoicePayAbi", VeyroFactory: "factoryAbi" };
 const body = Object.entries(names).map(([file, name]) => {
   const json = JSON.parse(readFileSync(new URL(`${file}.json`, from), "utf8"));
   return `export const ${name} = ${JSON.stringify(json.abi ?? json, null, 2)} as const;\n`;

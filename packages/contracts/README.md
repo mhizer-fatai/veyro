@@ -1,8 +1,12 @@
 # Veyro Contracts (`@veyro/contracts`)
 
-Solidity contracts powering **Veyro — Confidential B2B Payments, Accounts Payable & Compliant Payroll** on BNB Smart Chain (Zama FHEVM v0.14 + ERC-7984).
+Solidity contracts powering **Veyro** — private payroll and B2B supplier payments for African businesses on **BNB Smart Chain** (Zama FHEVM v0.14 + ERC-7984).
 
-## Official tokens — no mocks in production
+- **Model in one line:** one `VeyroFactory`; each business wallet deploys its own **payroll vault** + **invoice vault** through the factory and is the sole owner of both. No roles, approvers, auditors or disclosures.
+- **Full behaviour spec, privacy model, ACL matrix and invariant register:** [`SPEC.md`](SPEC.md).
+- **Status:** v2 contracts implemented and tested in Foundry (**51/51 tests**). The factory is **not yet deployed** to BSC Testnet (97); `deployments/97.json` still holds the legacy v1 single-owner deployment until Sprint 2.
+
+## Official token — no mocks in production
 
 Veyro does **not** deploy its own stablecoin or wrapper. Every vault points at the **official Zama-verified confidential token** resolved on-chain from Zama's **Confidential Token Wrappers Registry** (the registry is the source of truth, not a token list).
 
@@ -12,82 +16,108 @@ Veyro does **not** deploy its own stablecoin or wrapper. Every vault points at t
 | BNB Smart Chain Mainnet (56) — Q1 2027 | configured via env at deploy | official USDC / USDT | resolved from registry (`getConfidentialTokenAddress`) |
 | Ethereum Sepolia (11155111) — optional | `0x2f0750Bbb0A246059d80e94c454586a7F27a128e` | `Tether USD (Mock)` — `0xa7dA08FafDC9097Cc0E7D4f113A61e31d7e8e9b0` | **`cUSDTMock`** — `0x4E7B06D78965594eB5EF5414c357ca21E1554491` |
 
-**Verified on-chain (BSC Testnet, block 150,202,195):**
-`registry.getConfidentialTokenAddress(0xF468…24DC)` → `(true, 0xbD875FBC6048461f703691793049Da082CeF9e78)`.
-
 Token facts worth knowing (as of Dec 2026):
-- **Testnets do not carry real Circle USDC / Tether USDT.** Testnet "USDC"/"USDT" are faucet/mock ERC-20s; the "official" part is that Zama's registry maps them to a **verified ConfidentialWrapper**.
+- **Testnets do not carry real Circle USDC / Tether USDT.** Testnet "USDC"/"USDT" are mock ERC-20s; the "official" part is that Zama's registry maps them to a **verified ConfidentialWrapper**. On BSC Testnet the mock USDC exposes a public `mint(address, uint256)`, which is how the app's Funds page hands out test USDC.
 - **On BSC Testnet today, Zama lists only one confidential wrapper: `cUSDCMock`.** There is no confidential USDT wrapper on BSC Testnet yet.
-- **USDT (Zama-verified `cUSDTMock`) is live on Ethereum Sepolia** — Veyro contracts are chain-agnostic (`ZamaMultiChainConfig` + constructor-injected `IERC7984 paymentToken`), so a Sepolia deployment simply resolves that token from Sepolia's registry.
 - **BSC Mainnet (Q1 2027):** official USDC/USDT confidential wrappers will be resolved from Zama's registry at deploy time with zero contract changes.
 
 ## Architecture (`src/`)
 
 | Contract | Role |
 |---|---|
-| `VeyroComplianceACL.sol` | Shared auditor ("Observer") registry per entity contract. Only the entity itself can mutate its auditor list. |
-| `VeyroPayrollVault.sol` | Per-org confidential payroll vault. Constructor takes `IERC7984 paymentToken_` (the Zama-verified wrapper). Encrypted gross inputs (`externalEuint64`), homomorphic PAYE (`tax = gross * bps / 10000`), encrypted budget cap + 1-bit KMS-certified `withinBudget` proof, confidential batch payouts, encrypted statutory tax escrow, auditor ACL grants, time-boxed employee selective disclosure. |
-| `VeyroInvoicePay.sol` | Per-org confidential B2B invoice-to-pay vault. Encrypted vendor invoices, homomorphic WHT split, single & atomic batch settlement, encrypted WHT escrow, auditor access, vendor selective disclosure. |
-| `interfaces/IConfidentialTokenWrappersRegistry.sol` | Minimal interface to Zama's Wrappers Registry used by the deploy script (and available to any on-chain validator). |
+| `VeyroFactory.sol` | Holds the immutable token address. `createBusinessVaults()` deploys one `VeyroPayrollVault` and one `VeyroInvoicePay`, both owned by the calling business wallet; registry maps business → vaults; emits `BusinessVaultsCreated`. |
+| `VeyroPayrollVault.sol` | Per-business confidential payroll vault. Encrypted gross salaries (`externalEuint64` + ZK input proof) → homomorphic PAYE (`tax = floor(gross × bps / 10 000)`, `net = gross − tax`) → encrypted totals → encrypted budget cap and 1-bit KMS-certified `withinBudget` proof → confidential batch payouts through the ERC-7984 token → encrypted statutory tax escrow. Owner-only `pause` / `unpause` emergency stop. |
+| `VeyroInvoicePay.sol` | Per-business confidential accounts-payable vault. Encrypted supplier invoices → homomorphic WHT split → single or atomic batch settlement in the ERC-7984 token → encrypted WHT escrow. Owner-only `pause` / `unpause`. |
+| `interfaces/IConfidentialTokenWrappersRegistry.sol` | Minimal interface to Zama's Wrappers Registry used by the deploy script. |
+
+Removed in v2: `VeyroComplianceACL.sol`, auditor grants, selective disclosures, maker/checker operators.
 
 `test/mocks/MockUSDC.sol` and `test/mocks/MockConfidentialWrapper.sol` are **test-only fixtures** for local in-memory Foundry tests (no RPC fork required). They are never deployed to any network.
 
 ## Key flows
 
-### Payroll run
-1. Employer shields USDC → cUSDCMock using Zama's official wrapper: `underlying.transferAndCall(cUSDCMock, amount, abi.encodePacked(to))` (ERC-1363 single tx) or `approve` + `wrap(to, amount)`.
-2. Employer funds the vault: `cUSDCMock.confidentialTransferAndCall(vault, encryptedAmount, inputProof, "")` — or wraps directly to the vault address.
-3. Employer sets encrypted budget cap: `Vault.setBudgetCap(externalEuint64 cap, proof)`.
-4. HR/AP operator drafts run: `Vault.createPayrollRun(runId, label, employees[], externalEuint64 gross[], uint16 bps[], inputProof)` — one ZK proof covers every encrypted input in the batch (max 12 per batch).
-5. CFO requests public decryption of the 1-bit `withinBudget` result: `Vault.requestBudgetCheck(runId)`.
-6. Off-chain: Zama SDK public decryption → `(passed, decryptionProof)`.
-7. CFO certifies: `Vault.certifyBudget(runId, passed, proof)` — `FHE.checkSignatures` verifies KMS signatures.
-8. CFO executes: `Vault.executePayrollRun(runId)` → confidential net transfers to employees via `paymentToken.confidentialTransfer`, withheld tax added to encrypted tax escrow.
+### 1. A business gets its own vaults (one transaction)
 
-### Auditor ("Observer") access
-- Owner: `Vault.setAuditor(auditor, true)` → `Vault.grantAuditorAccess(runId, auditor)`.
-- Auditor wallet decrypts run totals, every payslip (gross/tax/net) and the tax escrow handle via authorized user-decryption (EIP-712).
-- On every execution the rotated tax-escrow handle is re-allowed to all approved auditors automatically.
+```solidity
+(address vault, address invoicePay) = factory.createBusinessVaults();
+// msg.sender is the owner of both contracts
+```
 
-### Employee selective disclosure (proof of income)
-- Employee: `Vault.grantPayslipDisclosure(runId, payslipIndex, viewer, expiresAt)` → emits `grantId`.
-- Validity: `Vault.isDisclosureValid(grantId)` (unrevoked & `block.timestamp <= expiresAt`).
-- Revoke: `Vault.revokeDisclosure(grantId)`.
+### 2. Confidential payroll
 
-> **Revocation semantics:** Zama's FHEVM ACL `allow` is append-only (no on-chain un-allow). `isDisclosureValid` + grant registry + backend/API enforcement govern the validity window; production can rotate handles per period for hard cryptographic expiry.
+1. Business converts test USDC → cUSDCMock with Zama's official wrapper (`approve` + `wrap`, or `transferAndCall`) and sends an encrypted amount to its payroll vault: `cUSDCMock.confidentialTransferAndCall(vault, encryptedAmount, inputProof, "")`.
+2. Owner sets an encrypted per-cycle budget cap: `vault.setBudgetCap(externalEuint64 cap, proof)`.
+3. Owner creates a run in the browser: the Zama SDK encrypts every gross salary on-device, then `vault.createPayrollRun(runId, label, employees[], externalEuint64 gross[], taxBps[], inputProof)` (one proof covers the batch, max 12 payslips).
+4. Owner requests the public 1-bit budget check: `vault.requestBudgetCheck(runId)`.
+5. Off-chain: Zama public decryption of the emitted `withinBudget` handle → `(passed, decryptionProof)`.
+6. Owner certifies on-chain: `vault.certifyBudget(runId, passed, proof)` — `FHE.checkSignatures` verifies the KMS signature; a forged proof reverts.
+7. Owner executes: `vault.executePayrollRun(runId)` → `paymentToken.confidentialTransfer(employee, net)` per payslip and `_taxEscrow += totalTax`.
+8. Employees unlock their own payslips with their wallet (EIP-712 user decryption); nobody else can read them.
 
-### B2B invoice-to-pay
-- Draft: `InvoicePay.createInvoice(invoiceId, referenceHash, vendor, whtBps, externalEuint64 amount, inputProof)`.
-- Settle: `InvoicePay.payInvoice(invoiceId)` or `InvoicePay.payInvoiceBatch(invoiceIds[])`.
-- Audit: `InvoicePay.setAuditor(...)` + `InvoicePay.grantAuditorAccess(invoiceId, auditor)`.
-- Vendor disclosure: `InvoicePay.grantInvoiceDisclosure(invoiceId, viewer, expiresAt)` (only after `PAID`).
+A run can be cancelled from `CREATED` or `CERTIFIED`; `EXECUTED` is terminal. If the 1-bit proof returns `false`, the run can never execute or be re-certified — it can only be cancelled.
+
+### 3. Confidential supplier bills
+
+1. Business converts USDC → cUSDCMock and sends an encrypted deposit to its invoice vault: `cUSDCMock.confidentialTransfer(invoicePay, encryptedAmount, inputProof)`.
+2. Browser encrypts the bill total; `invoicePay.createInvoice(invoiceId, referenceHash, vendor, whtBps, encryptedAmount, inputProof)` computes WHT and net homomorphically.
+3. Owner settles: `invoicePay.payInvoice(invoiceId)` or `invoicePay.payInvoiceBatch(invoiceIds[])` (atomic — any non-payable invoice reverts the whole batch).
+4. Vendor decrypts its own invoice amount/WHT/net; WHT accrues in the encrypted tax escrow.
+
+### 4. Emergency stop
+
+- `vault.pause()` / `invoicePay.pause()` block new runs/invoices and payouts.
+- While paused, the owner can still cancel runs/invoices and run the budget-check request/certify steps.
+- `unpause()` restores normal operation. Only the business owner can call either.
 
 ## Local development
 
 ```bash
 cd packages/contracts
 forge build
-forge test -vv          # 33 tests, ~0.5s runtime
-forge test --gas-report
-npm run export-abis      # writes abis/*.json (3 production contracts + registry interface)
+forge test              # 51 tests, ~11s
+npm run export-abis     # writes abis/{VeyroFactory,VeyroPayrollVault,VeyroInvoicePay,IConfidentialTokenWrappersRegistry}.json
 ```
 
-Tests use `@fhevm/forge`'s `TestFhevm` (in-memory cleartext FHEVM host) with real encrypted inputs, KMS public-decryption proofs, and ACL permission checks.
+Tests use `@fhevm/forge`'s `TestFhevm` (in-memory FHEVM host) with real encrypted inputs, KMS public-decryption proofs and ACL permission checks.
+
+| Suite | Tests | Covers |
+|---|---|---|
+| `test/VeyroFactory.t.sol` | 6 | factory deployment, one pair per business, ownership, registry, event, end-to-end payroll + invoice through factory vaults, cross-business isolation |
+| `test/VeyroPayrollVault.t.sol` | 21 | homomorphic PAYE, input validation, ACL isolation, owner-only matrix, budget proof (pass / fail / forged / replay), execution + escrow, multi-run invariants, fuzz tax math, pause rules, ERC-7984 receiver hook |
+| `test/VeyroInvoicePay.t.sol` | 16 | homomorphic WHT, validation, ACL isolation, owner-only matrix, single + atomic batch settlement, cancellation rules, escrow invariant, 0% / 100% boundaries, fuzz WHT math, pause rules |
+| `test/ConfidentialToken.t.sol` | 8 | test-fixture wrapper: wrap, confidential transfer, insufficient balance, public-decrypt unwrap, faucet cooldown |
+
+Contract sizes (EIP-170 limit 24,576 B): `VeyroFactory` 21,154 B · `VeyroPayrollVault` 10,407 B · `VeyroInvoicePay` 5,653 B.
 
 ## Deploy to BNB Smart Chain Testnet (Chain ID 97)
 
+The deploy wallet needs tBNB for gas (the factory costs a few million gas; the script requires ≥ 0.01 tBNB).
+
 ```bash
-export BSC_TESTNET_RPC_URL=https://data-seed-prebsc-1-s1.bnbchain.org:8545
-export DEPLOYER_PRIVATE_KEY=0x...
-# optional: export VEYRO_OWNER=0x...
-# optional: export WRAPPER_REGISTRY=0x...  UNDERLYING_TOKEN_ADDRESS=0x...
+cd packages/contracts
+# packages/contracts/.env: BSC_TESTNET_RPC_URL, DEPLOYER_PRIVATE_KEY
+node scripts/deploy.mjs      # resolves the Zama-verified token, deploys VeyroFactory, writes deployments/97.json
+```
+
+Or with Foundry:
+
+```bash
 forge script script/DeployVeyro.s.sol:DeployVeyro --rpc-url $BSC_TESTNET_RPC_URL --private-key $DEPLOYER_PRIVATE_KEY --broadcast
 ```
 
-The script resolves the official wrapper from the registry, reverts if the pair is missing/revoked, then deploys `VeyroComplianceACL`, `VeyroPayrollVault`, `VeyroInvoicePay` and writes `deployments/97.json` (`wrapperRegistry`, `underlyingToken`, `confidentialToken`, `complianceACL`, `payrollVault`, `invoicePay`).
+`scripts/deploy.mjs` resolves `cUSDCMock` from Zama's Wrappers Registry, requires the wrapper to be valid and unrevoked, deploys `VeyroFactory`, and writes the manifest in the v2 schema (`factory`, `txHashes.factory`, `blocks.factory`, `links.explorer`). Verify source on BscScan after deployment (`forge verify-contract`).
 
 ## Contract addresses (Zama host, resolved automatically)
 
 `ZamaMultiChainConfig` resolves via `block.chainid` (`@fhevm/solidity/config/ZamaConfig.sol`):
 - BNB Smart Chain Testnet (97): `ACL 0x9Adac…ac36`, `FHEVMExecutor 0x24f6…ce08`, `KMSVerifier 0x1F7C…cdcB`
 - BNB Smart Chain Mainnet (56): `ACL 0xf54F…5bc9`, `FHEVMExecutor 0x2bD8…db25`, `KMSVerifier 0x3895…a06F`
+
+## Security notes
+
+- Every state-changing function is `onlyOwner`; ownership is the business wallet itself. No admin can act for another business.
+- State is updated before external token calls (checks-effects-interactions); batch settlement reverts atomically.
+- Handles are ACL-scoped per party (see `SPEC.md` §6); the only public decryption is the single 1-bit budget result.
+- `paymentToken.confidentialTransfer` silently transfers `0` on insufficient balance (ERC-7984 semantics). The app therefore pre-checks the vault's available funds from public deposit/payment events before enabling "Pay"; large external deposits it cannot read are surfaced with a warning.
+- KMS public decryption proofs are verified on-chain and each run can be certified at most once.
+- The current deployment has not been audited by a third party; `SPEC.md` §7 tracks invariants covered by tests.

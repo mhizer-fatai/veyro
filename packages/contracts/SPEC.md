@@ -1,0 +1,223 @@
+# Veyro contracts — v2 specification
+
+Status: **implemented and tested** in Foundry (`forge test`: 51/51). The `VeyroFactory` is **not yet deployed** to BSC Testnet (97); the existing `deployments/97.json` still points at the legacy single-owner v1 contracts until Sprint 2 deploys the factory.
+
+This file is the Spec-IR for the `spec-to-code-compliance` audit: every behaviour below is checked in `test/VeyroFactory.t.sol`, `test/VeyroPayrollVault.t.sol` or `test/VeyroInvoicePay.t.sol`.
+
+---
+
+## 1. Actors and trust model
+
+| Actor | Capabilities |
+|---|---|
+| **Zama FHEVM host** | ACL, FHEVM executor and KMS verifier, resolved by chain id through `ZamaMultiChainConfig` (97 testnet / 56 mainnet). |
+| **Zama Wrappers Registry** | Source of truth for the ERC-7984 confidential token; the deploy script resolves and validates it (never a self-deployed wrapper). |
+| **`VeyroFactory`** | Holds the immutable token address; deploys one payroll vault + one invoice vault per business wallet; public registry. No owner, no admin functions. |
+| **Business wallet (owner)** | Sole admin of its own two vaults. Encrypts inputs client-side with the Zama relayer SDK, signs transactions, pays gas. |
+| **Employee wallet** | Recipient of payroll. Can decrypt only its own payslip rows. |
+| **Supplier wallet (vendor)** | Recipient of invoice settlement. Can decrypt its own invoice amounts. |
+| **Public** | Reads metadata, events, handles; reads the 1-bit `withinBudget` boolean once the owner makes it publicly decryptable. |
+
+There are no operator, approver, auditor, compliance or disclosure roles. The legacy `VeyroComplianceACL` contract and all auditor/disclosure/operator code were removed.
+
+---
+
+## 2. `VeyroFactory`
+
+```
+constructor(IERC7984 paymentToken_)
+  - reverts ZeroToken() if paymentToken_ == address(0)
+  - paymentToken is immutable
+
+createBusinessVaults() external returns (address payrollVault, address invoicePay)
+  - reverts VaultsAlreadyCreated(msg.sender) if the caller already has a pair
+  - deploys VeyroPayrollVault(paymentToken, msg.sender) and VeyroInvoicePay(paymentToken, msg.sender)
+  - both vaults are owned by msg.sender
+  - records payrollVaultOf[msg.sender] / invoicePayOf[msg.sender]
+  - emits BusinessVaultsCreated(owner=msg.sender, payrollVault, invoicePay, block.timestamp)
+
+getVaults(address business) view returns (address payrollVault, address invoicePay)
+```
+
+- One call, one gas payment, one pair per business wallet.
+- Anyone may call it; the caller becomes the owner — no admin can create vaults on someone else's behalf.
+- Runtime bytecode: 21,154 B (EIP-170 limit 24,576 B) → one factory fits both children.
+
+---
+
+## 3. `VeyroPayrollVault`
+
+`constructor(IERC7984 paymentToken_, address initialOwner)` — token non-zero; initialises the encrypted tax escrow to `0` (`FHE.asEuint64(0)`, allowed to the contract and the owner). Inherits `Ownable`, `Pausable`, `ZamaMultiChainConfig`, `IERC7984Receiver`.
+
+`MAX_BATCH_SIZE = 12`, `BPS_DENOMINATOR = 10_000`.
+
+### Functions
+
+| Function | Access | Paused? | What it does |
+|---|---|---|---|
+| `pause()` / `unpause()` | owner | — | Emergency stop for `createPayrollRun` and `executePayrollRun` only. |
+| `setBudgetCap(externalEuint64, bytes proof)` | owner | allowed | `FHE.fromExternal` → `_budgetCap`; ACL to contract + owner; emits `BudgetCapSet`. |
+| `createPayrollRun(runId, label, employees[], encryptedGross[], taxBps[], proof)` | owner | **blocked** | Validates batch 1..12, equal lengths, budget cap set, non-zero employees, `bps <= 10_000`. Per payslip: `gross = fromExternal`, `tax = floor(gross * bps / 10_000)`, `net = gross - tax`; totals accumulated with `FHE.add`; `withinBudget = FHE.le(totalGross, _budgetCap)`. ACL: contract, employee (own row), owner (all). Emits `RunCreated`. |
+| `requestBudgetCheck(runId)` | owner | allowed | Only `CREATED`, only once. `FHE.makePubliclyDecryptable(withinBudget)`; emits `BudgetCheckRequested(runId, handle, ts)`. |
+| `certifyBudget(runId, passed, decryptionProof)` | owner | allowed | Only `CREATED`, after request, only once. `FHE.checkSignatures([withinBudget], abi.encode(passed), decryptionProof)` — invalid or forged proof reverts. Sets `budgetCertified = true`, `budgetPassed = passed`; if `passed`, status → `CERTIFIED`. Emits `BudgetCertified`. |
+| `executePayrollRun(runId)` | owner | **blocked** | Only `CERTIFIED` with `budgetPassed == true`. Marks `EXECUTED` + `executedAt` before external calls (CEI). For each payslip: `allowTransient(net, token)`, `paymentToken.confidentialTransfer(employee, net)`. `_taxEscrow = FHE.add(_taxEscrow, totalTax)`; re-allows escrow to contract + owner. Emits `RunExecuted`. |
+| `cancelRun(runId)` | owner | allowed | Only `CREATED` or `CERTIFIED` → `CANCELLED`. Emits `RunCancelled`. |
+| `onConfidentialTransferReceived(...)` | payment token only | — | ERC-7984 receiver hook; returns an allowed encrypted `true`; emits `VaultFunded(from, amountHandle, ts)`. |
+
+### Views
+
+`getRun(runId)`, `getPayslip(runId, index)`, `getPayslips(runId)`, `getPayslipCount(runId)`, `getBudgetCap()`, `getTaxEscrow()`, `withinBudget(runId)` — struct/field layout is unchanged from v1 so the existing web ABI decoding keeps working.
+
+### State machine
+
+```
+NONE ──createPayrollRun──▶ CREATED ──certifyBudget(true)──▶ CERTIFIED ──executePayrollRun──▶ EXECUTED (terminal)
+                              │                                 │
+                              ├─ certifyBudget(false): stays CREATED, budgetCertified=true, never executable/certifiable again
+                              └──────────── cancelRun ──────────┴──▶ CANCELLED (terminal)
+```
+
+### Events
+
+`BudgetCapSet`, `VaultFunded`, `RunCreated`, `BudgetCheckRequested`, `BudgetCertified`, `RunExecuted`, `RunCancelled` (signatures unchanged from v1) + OZ `Paused` / `Unpaused`.
+
+### Errors
+
+`ZeroToken`, `NotPaymentToken`, `RunExists`, `BadBatchSize`, `LengthMismatch`, `BudgetCapNotSet`, `BadStatus`, `AlreadyRequested`, `AlreadyCertified`, `NotRequested`, `BudgetNotPassed`, `ZeroEmployee`, `BpsTooHigh` (+ inherited `OwnableUnauthorizedAccount`, `OwnableInvalidOwner`, `EnforcedPause`, `ExpectedPause`).
+
+---
+
+## 4. `VeyroInvoicePay`
+
+`constructor(IERC7984 paymentToken_, address initialOwner)` — same token/owner rules and encrypted `_taxEscrow` initialisation. Inherits `Ownable`, `Pausable`, `ZamaMultiChainConfig`.
+
+`BPS_DENOMINATOR = 10_000`.
+
+| Function | Access | Paused? | What it does |
+|---|---|---|---|
+| `pause()` / `unpause()` | owner | — | Emergency stop for `createInvoice`, `payInvoice`, `payInvoiceBatch` only. |
+| `createInvoice(invoiceId, referenceHash, vendor, whtBps, encryptedAmount, proof)` | owner | **blocked** | Validates no existing invoice, non-zero vendor, `whtBps <= 10_000`. `amount = fromExternal`; `wht = floor(amount * whtBps / 10_000)`; `net = amount - wht`; ACL to contract, owner, vendor. Emits `InvoiceCreated`. |
+| `payInvoice(invoiceId)` | owner | **blocked** | Only `CREATED`. Marks `PAID` + `paidAt` first; `allowTransient(net, token)`, `paymentToken.confidentialTransfer(vendor, net)`; `_taxEscrow = FHE.add(_taxEscrow, wht)`; re-allows escrow to contract + owner. Emits `InvoicePaid`. |
+| `payInvoiceBatch(invoiceIds[])` | owner | **blocked** | Rejects empty batch; calls `_payInvoice` for each; any failure reverts the whole transaction (atomic). Emits `BatchSettled(count, ts)`. |
+| `cancelInvoice(invoiceId)` | owner | allowed | Only `CREATED` → `CANCELLED`. Emits `InvoiceCancelled`. |
+
+### Views
+
+`getInvoice(invoiceId)`, `getTaxEscrow()` — struct layout unchanged from v1.
+
+### State machine
+
+```
+NONE ──createInvoice──▶ CREATED ──payInvoice / payInvoiceBatch──▶ PAID (terminal)
+                            └──────────── cancelInvoice ─────────▶ CANCELLED (terminal)
+```
+
+### Events
+
+`InvoiceCreated`, `InvoicePaid`, `InvoiceCancelled`, `BatchSettled` (signatures unchanged from v1) + OZ `Paused` / `Unpaused`.
+
+### Errors
+
+`ZeroToken`, `InvoiceExists`, `ZeroVendor`, `BpsTooHigh`, `InvoiceNotPayable`, `InvoiceNotCancellable`, `EmptyBatch` (+ inherited Ownable / Pausable errors).
+
+---
+
+## 5. Privacy model
+
+| Public (cleartext, on-chain) | Encrypted (FHE handle only) |
+|---|---|
+| Factory: business wallet, vault addresses | — |
+| Vault: owner, run id, label, creator, timestamps, status, payslip count, employee wallets, tax rates (bps), all handles | `gross`, `tax`, `net`, `totalGross`, `totalTax`, `totalNet`, `withinBudget`, budget cap, tax escrow |
+| Invoice vault: owner, invoice id, reference hash, vendor wallet, WHT rate (bps), timestamps, status, all handles | `amount`, `wht`, `net`, tax escrow |
+| Budget result: the single 1-bit `passed` boolean (after request + KMS certificate) | everything else about the run |
+| Token: encrypted transfer handles/events | balances and transfer amounts |
+
+The backend never receives an amount; it stores names, usernames, references and the handles read back from the chain.
+
+## 6. ACL matrix
+
+| Handle | Allowed to decrypt |
+|---|---|
+| Payslip `gross` / `tax` / `net` | contract, `owner()`, that payslip's `employee` |
+| Run `totalGross` / `totalTax` / `totalNet` | contract, `owner()` |
+| `withinBudget` | contract, `owner()`, then publicly decryptable after `requestBudgetCheck` |
+| `_taxEscrow` | contract, `owner()` (re-allowed on every rotation) |
+| Invoice `amount` / `wht` / `net` | contract, `owner()`, that invoice's `vendor` |
+| `net` during payout | contract, `owner()`, `vendor`/`employee`, plus transient access for `paymentToken` for the payout transaction only |
+
+No other wallet can decrypt these handles; `test_aclIsolation_*` asserts an employee cannot read another employee's payslip or the company totals, and a vendor cannot read another vendor's invoice.
+
+---
+
+## 7. Invariants and verification
+
+| ID | Target | Property | Verified by |
+|---|---|---|---|
+| INV-01 | Payroll vault | `totalGross == Σ payslip.gross`, `totalTax == Σ payslip.tax`, `totalNet == Σ payslip.net` | `test_invariants_totalsMatchPayslipsAndEscrowIsSumOfExecutedTax` |
+| INV-02 | Payroll vault | `_taxEscrow` increases only by `run.totalTax` of an executed run | same + `test_budgetFlow_withinBudget_executesAndEscrowsTax` |
+| INV-03 | Payroll vault | only legal status transitions; `EXECUTED` / `CANCELLED` are terminal | `test_cancelRun_fromCreatedAndCertified_blocksExecution`, `test_executedRun_isTerminal`, `test_budgetFlow_overBudget_cannotExecuteOrRecertify` |
+| INV-04 | Payroll vault | execute requires `CERTIFIED` + `budgetPassed`; certification happens once and only with a valid KMS proof | `test_budgetFlow_*`, `test_forgedBudgetCertification_reverts`, `test_requestBudgetCheck_cannotBeRequestedTwice`, `test_certify_revertsBeforeRequest` |
+| INV-05 | Invoice vault | each invoice is paid at most once; batched payment is atomic; `_taxEscrow == Σ wht` of paid invoices | `test_invariants_escrowEqualsSumOfPaidWht`, `test_payInvoice_preventsDoublePayment`, `test_payInvoiceBatch_isAtomicWhenOneInvoiceCannotPay`, `test_payInvoiceBatch_settlesAtomicallyAndAccumulatesEscrow` |
+| INV-06 | Both vaults | `tax/wht = floor(gross/amount * bps / 10_000)`; `net = gross/amount − tax/wht` for every `bps ∈ [0, 10_000]` | `testFuzz_taxMath_matchesFloor`, `testFuzz_whtMath_matchesFloor` (256 fuzz runs each), `test_boundaries_zeroAndFullWithholding` |
+| INV-07 | Both vaults | ACL isolation between employees and vendors | `test_aclIsolation_employeeCannotDecryptOthersOrTotals`, `test_aclIsolation_vendorCannotDecryptAnotherVendorsInvoice` |
+| INV-08 | Factory | every business gets exactly one pair; both owned by that business; shared immutable token; registry matches; reuse reverts | `test_createBusinessVaults_*`, `test_factoryVaults_areIsolatedAndFullyFunctional` |
+| INV-09 | Both vaults + factory | every mutating function rejects non-owners | `test_onlyOwner_canCallEveryAdminFunction`, `test_onlyOwner_canCallEveryFunction`, factory isolation check |
+| INV-10 | Both vaults | pause blocks new runs/invoices and payouts but never cancellation | `test_pause_blocksNewRunsAndPayouts_butNotCancellation`, `test_pause_blocksNewInvoicesAndPayments_butNotCancellation` |
+
+Test run: **51 passed, 0 failed** (`forge test`, ~11 s). Foundry's `TestFhevm` provides the in-memory FHEVM host with real ACL checks and KMS-signed public decryption.
+
+---
+
+## 8. Deliberate limitations
+
+- **Short vault balance is silent at the token level.** ERC-7984 `confidentialTransfer` selects `0` when the balance is insufficient instead of reverting. The vault does not hold a readable balance; the web app adds up the owner's deposits and subtracts payments before offering "Pay" (`useFunds`) and the README warns about deposits from other wallets.
+- **Two-step budget proof.** The contract cannot fetch the KMS public decryption itself: `requestBudgetCheck` makes the 1-bit result public, the client calls Zama's public decrypt, and `certifyBudget` verifies the KMS signature on-chain.
+- **No upgradeability.** Vaults are plain immutable contracts deployed by the factory; a logic change means deploying a new factory.
+- **Pause scope is intentionally narrow.** Pausing blocks value-moving / creating entry points; the owner can still cancel, request and certify.
+- **Client-chosen IDs.** `runId` / `invoiceId` are opaque `bytes32` values from the client; uniqueness is enforced on-chain (status NONE) and in the backend database.
+- **Plaintext tax rate.** `taxBps` / `whtBps` are public inputs (needed as plaintext operands for the FHE scalar multiplication); the resulting tax amount stays encrypted.
+- **Overflow bound.** `gross * bps` must fit in `uint64`; the web caps input amounts at `floor((2^64 − 1) / 10_000)` units.
+- **Ownership transfer** exists through OZ `Ownable.transferOwnership` but there is no product flow for it yet.
+
+---
+
+## 9. Spec ↔ code alignment notes
+
+| Item | State |
+|---|---|
+| Auditor / compliance / selective-disclosure / operator code from v1 | **Removed** from contracts; `VeyroComplianceACL.sol` deleted. |
+| Single shared owner-only vaults (v1 deployment) | **Replaced in code** by `VeyroFactory` per-business pairs. The v1 contracts remain on chain at their old addresses and in git history; `deployments/97.json` still points to them until Sprint 2. |
+| Web app `APPROVED` ("Ready to pay") step for bills | Backend-only; on-chain invoices go `CREATED → PAID / CANCELLED`. |
+| Web `links.ts` / `runs.ts` reading one global `VAULT` / `INVOICES` | Out of date for v2 — Sprint 2 wires per-org `payrollVaultAddress` / `invoicePayAddress` from the org record + a deploy step using `VeyroFactory`. |
+| Web `sync-abi.mjs` | Updated: `factoryAbi` added, `complianceAbi` removed. |
+
+---
+
+## 10. Deployment
+
+```bash
+cd packages/contracts
+forge build
+node scripts/export-abis.mjs                         # abis/{VeyroFactory,VeyroPayrollVault,VeyroInvoicePay,...}.json
+node scripts/deploy.mjs                              # needs >= 0.01 tBNB in DEPLOYER_PRIVATE_KEY's wallet
+# or:
+forge script script/DeployVeyro.s.sol:DeployVeyro --rpc-url $BSC_TESTNET_RPC_URL --private-key $DEPLOYER_PRIVATE_KEY --broadcast
+```
+
+`scripts/deploy.mjs` writes `deployments/97.json` in the v2 schema:
+
+```json
+{
+  "chainId": 97,
+  "network": "BNB Smart Chain Testnet",
+  "deployedAt": 0,
+  "deployer": "0x...",
+  "wrapperRegistry": "0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43",
+  "underlyingToken": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
+  "confidentialToken": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+  "factory": "0x...",
+  "txHashes": { "factory": "0x..." },
+  "blocks": { "factory": 0 },
+  "links": { "explorer": "https://testnet.bscscan.com" }
+}
+```
