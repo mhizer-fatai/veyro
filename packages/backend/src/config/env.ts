@@ -2,13 +2,16 @@ import "dotenv/config";
 import { z } from "zod";
 
 /** Coerces "true"/"false" env strings properly (z.coerce.boolean() treats "false" as true). */
-const boolFromEnv = z
-  .preprocess((value) => {
-    if (typeof value === "boolean") return value;
-    if (typeof value === "string") return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
-    return value;
-  }, z.boolean())
-  .default(false);
+const envBool = (fallback: boolean) =>
+  z
+    .preprocess((value) => {
+      if (typeof value === "boolean") return value;
+      if (typeof value === "string") return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
+      return value;
+    }, z.boolean())
+    .default(fallback);
+
+const boolFromEnv = envBool(false);
 
 const weiString = z.string().regex(/^\d+$/, "must be an unsigned integer string (wei)");
 
@@ -34,12 +37,14 @@ const envSchema = z
 
     // Chain
     CHAIN_ID: z.coerce.number().int().positive().default(97),
-    BSC_TESTNET_RPC_URL: z.string().url().default("https://data-seed-prebsc-2-s1.bnbchain.org:8545"),
+    BSC_TESTNET_RPC_URL: z.string().url().default("https://bsc-testnet-rpc.publicnode.com"),
+    /** Verify submitted transaction hashes against chain receipts + business vault events. */
+    CHAIN_VERIFY: envBool(true),
 
-    // On-chain addresses
-    PAYROLL_VAULT_ADDRESS: z.string().optional().default(""),
-    INVOICE_PAY_ADDRESS: z.string().optional().default(""),
-    COMPLIANCE_ACL_ADDRESS: z.string().optional().default(""),
+    // On-chain addresses (see packages/contracts/deployments/97.json)
+    /** VeyroVaults — issues one payroll vault + one bills vault per business wallet. */
+    VEYRO_VAULTS_ADDRESS: z.string().optional().default(""),
+    VEYRO_VAULTS_START_BLOCK: z.coerce.number().int().nonnegative().default(0),
     CONFIDENTIAL_TOKEN_ADDRESS: z.string().optional().default("0xbD875FBC6048461f703691793049Da082CeF9e78"),
     WRAPPER_REGISTRY_ADDRESS: z.string().optional().default("0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43"),
     UNDERLYING_TOKEN_ADDRESS: z.string().optional().default("0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"),
@@ -52,7 +57,7 @@ const envSchema = z
     RELAYER_DAILY_BUDGET_WEI: weiString.default("200000000000000000"), // 0.2 tBNB
     RELAYER_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(86_400),
 
-    // Indexer
+    // Indexer: watches VeyroVaults for new business vaults, then watches each vault it issued
     INDEXER_ENABLED: boolFromEnv,
     INDEXER_POLL_MS: z.coerce.number().int().positive().default(4000),
     INDEXER_START_BLOCK: z.coerce.number().int().nonnegative().default(0),

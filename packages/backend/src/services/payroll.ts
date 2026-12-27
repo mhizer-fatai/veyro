@@ -6,6 +6,8 @@ import * as payrollRepo from "../repositories/payroll.js";
 import type { PayrollRunRecord, PayslipRecord, WorkerPayslipRecord } from "../repositories/payroll.js";
 import * as dirs from "../repositories/directories.js";
 import { insertAuditLog } from "../repositories/audit.js";
+import type { ChainVerifier } from "./chain-verifier.js";
+import { resolveVaultAddress } from "./vault-address.js";
 
 export const PAYROLL_MAX_BATCH_SIZE = 12;
 
@@ -38,7 +40,9 @@ export interface PayrollRunWithPayslips {
  *   DRAFT → confirm → PENDING_BUDGET_CHECK → certify (pass) → CERTIFIED → execute → EXECUTED
  *   (cancel is allowed before execution)
  */
-export function createPayrollService(db: Db) {
+export function createPayrollService(db: Db, deps: { verifier: ChainVerifier }) {
+  const { verifier } = deps;
+
   async function getRunOrThrow(orgId: string, runId: string): Promise<PayrollRunRecord> {
     const run = await payrollRepo.getPayrollRun(db, orgId, runId);
     if (!run) throw new NotFoundError("Payroll run not found");
@@ -68,6 +72,16 @@ export function createPayrollService(db: Db) {
 
       try {
         return await db.transaction(async (tx) => {
+          // When the client says this draft came from a transaction, the handles are read from
+          // that transaction's RunCreated event on the business's own payroll vault.
+          const created = input.txHashCreated
+            ? await verifier.verifyPayrollRunCreated(
+                input.txHashCreated,
+                await resolveVaultAddress(tx, membership.orgId, "payroll"),
+                input.onchainRunId,
+              )
+            : {};
+
           const resolved: Array<{ employeeId: string; walletAddress: string; taxBps: number; slip: CreatePayrollRunInput["payslips"][number] }> = [];
           for (const slip of input.payslips) {
             const employee = await dirs.getEmployee(tx, membership.orgId, slip.employeeId);
@@ -94,10 +108,10 @@ export function createPayrollService(db: Db) {
             periodEnd: input.periodEnd ?? null,
             createdBy: actor.userId,
             txHashCreated: input.txHashCreated ?? null,
-            totalGrossHandle: input.totalGrossHandle ?? null,
-            totalTaxHandle: input.totalTaxHandle ?? null,
-            totalNetHandle: input.totalNetHandle ?? null,
-            withinBudgetHandle: input.withinBudgetHandle ?? null,
+            totalGrossHandle: created.totalGrossHandle ?? input.totalGrossHandle ?? null,
+            totalTaxHandle: created.totalTaxHandle ?? input.totalTaxHandle ?? null,
+            totalNetHandle: created.totalNetHandle ?? input.totalNetHandle ?? null,
+            withinBudgetHandle: created.withinBudgetHandle ?? input.withinBudgetHandle ?? null,
           });
 
           const payslips: PayslipRecord[] = [];
@@ -185,7 +199,15 @@ export function createPayrollService(db: Db) {
           );
         }
         if (run.txHashBudgetRequested) throw new ConflictError("Budget check has already been requested for this run");
-        const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, { txHashBudgetRequested: input.txHash });
+        const verified = await verifier.verifyBudgetCheckRequested(
+          input.txHash,
+          await resolveVaultAddress(tx, orgId, "payroll"),
+          run.onchainRunId,
+        );
+        const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, {
+          txHashBudgetRequested: input.txHash,
+          withinBudgetHandle: verified.withinBudgetHandle ?? run.withinBudgetHandle,
+        });
         await insertAuditLog(tx, {
           orgId,
           actorUserId: actor.userId,
@@ -217,6 +239,13 @@ export function createPayrollService(db: Db) {
         if (run.txHashBudgetCertified || run.budgetPassed !== null) {
           throw new ConflictError("Budget has already been certified for this run");
         }
+        // The transaction must have certified this run with the same passed/failed answer.
+        await verifier.verifyBudgetCertified(
+          input.txHash,
+          await resolveVaultAddress(tx, orgId, "payroll"),
+          run.onchainRunId,
+          input.passed,
+        );
         const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, {
           budgetPassed: input.passed,
           txHashBudgetCertified: input.txHash,
@@ -257,13 +286,20 @@ export function createPayrollService(db: Db) {
         if (run.status !== "CERTIFIED") {
           throw new ConflictError(`executePayrollRun requires a CERTIFIED run (current status: ${run.status})`);
         }
+        // The run is EXECUTED only once its own vault's RunExecuted event is on-chain; the
+        // handles and execution time are taken from that event.
+        const executed = await verifier.verifyRunExecuted(
+          input.txHash,
+          await resolveVaultAddress(tx, orgId, "payroll"),
+          run.onchainRunId,
+        );
         const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, {
           status: "EXECUTED",
           txHashExecuted: input.txHash,
-          executedAt: new Date().toISOString(),
-          taxEscrowHandle: input.taxEscrowHandle ?? run.taxEscrowHandle,
-          totalNetHandle: input.totalNetHandle ?? run.totalNetHandle,
-          totalTaxHandle: input.totalTaxHandle ?? run.totalTaxHandle,
+          executedAt: executed.timestamp ? new Date(executed.timestamp * 1000).toISOString() : new Date().toISOString(),
+          taxEscrowHandle: executed.taxEscrowHandle ?? input.taxEscrowHandle ?? run.taxEscrowHandle,
+          totalNetHandle: executed.totalNetHandle ?? input.totalNetHandle ?? run.totalNetHandle,
+          totalTaxHandle: executed.totalTaxHandle ?? input.totalTaxHandle ?? run.totalTaxHandle,
         });
         await insertAuditLog(tx, {
           orgId,
@@ -290,6 +326,13 @@ export function createPayrollService(db: Db) {
         const cancellable: payrollRepo.PayrollRunStatus[] = ["DRAFT", "PENDING_BUDGET_CHECK", "CERTIFIED"];
         if (!cancellable.includes(run.status)) {
           throw new ConflictError(`Payroll run cannot be cancelled from status ${run.status}`);
+        }
+        if (input.txHash) {
+          await verifier.verifyRunCancelled(
+            input.txHash,
+            await resolveVaultAddress(tx, orgId, "payroll"),
+            run.onchainRunId,
+          );
         }
         const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, {
           status: "CANCELLED",

@@ -136,13 +136,40 @@ Unchanged: `GET /health`, `GET /health/db`, `GET /relayer/status`, `POST /relaye
 
 `{ error, message, details? }`. Existing codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `rate_limited` 429, `service_unavailable` / `relayer_underfunded` 503, `upstream_error` 502, `internal_error` 500. New v2 codes: `username_taken` 409, `claim_not_found` 404, `claim_wrong_type` 409 (`details.accountType`), `claim_already_claimed` 409, `business_not_found` 404.
 
+### On-chain verification (`CHAIN_VERIFY=true`, the default)
+
+Workflow states only advance after the submitted transaction is checked against BNB Smart Chain — receipt `status === "success"`, and an event emitted by the business's **own** vault with the expected on-chain id:
+
+| Action | Event required on the business's vault | Values taken from the event |
+|---|---|---|
+| `POST …/payroll-runs` with `txHashCreated` | `RunCreated(runId)` | total gross/tax/net + within-budget handles |
+| `POST …/payroll-runs/:id/budget-check` | `BudgetCheckRequested(runId)` | `withinBudgetHandle` |
+| `POST …/payroll-runs/:id/certify` | `BudgetCertified(runId, passed)` with the same `passed` | (answer must match) |
+| `POST …/payroll-runs/:id/execute` | `RunExecuted(runId)` | executed handles, `executedAt` |
+| `POST …/payroll-runs/:id/cancel` with `txHash` | `RunCancelled(runId)` | — (a draft cancelled before any chain tx needs no hash) |
+| `POST …/invoices` with `txHashCreated` | `InvoiceCreated(invoiceId)` | amount / WHT / net handles |
+| `POST …/invoices/:id/pay` and `POST …/invoices/batch-pay` | `InvoicePaid(invoiceId)` for the invoice / **every** invoice in the batch | handles, `paidAt`; batch is atomic — one missing proof → 400, nothing changes |
+| `POST …/invoices/:id/cancel` with `txHash` | `InvoiceCancelled(invoiceId)` | — |
+
+Implementation: `services/chain-verifier.ts` (viem receipt + decoded vault logs) and `services/vault-address.ts`. The expected vault is the `vault_registry` row for the org (chain-derived) when present, otherwise the owner-attested address saved on the organization; if both exist they must agree. A missing/failed/other-contract/mismatched transaction is `400 bad_request`; an RPC outage is `502 upstream_error`. If the business has no vault yet, verification refuses with "create your vaults first". Tests inject a scripted verifier (`harness.ts` defaults to a permissive fake); `chain-verification.test.ts` covers both refusal and acceptance, and that client-posted handles are ignored once a verified submit exists. `CHAIN_VERIFY=false` falls back to the permissive verifier for offline hacking only.
+
+### Indexer (`INDEXER_ENABLED=true`)
+
+`services/indexer.ts` watches `VeyroVaults` from its deployment block (env `VEYRO_VAULTS_ADDRESS` / `VEYRO_VAULTS_START_BLOCK`, defaulting to the BSC Testnet deployment). Each `BusinessVaultsCreated(owner, payrollVault, invoicePay, timestamp)` event:
+
+1. records both vaults in `vault_registry` (migration `005`), linked to the business created by `owner` (`organizations.created_by → users.wallet_address`);
+2. updates `organizations.payroll_vault_address` / `invoice_pay_address` from the chain (source of truth);
+3. adds both vaults to the watch list, each with its own cursor (`payrollVault:<address>`, `invoicePay:<address>`).
+
+Vault events are applied only to records of the business that owns the vault: a registered vault not yet linked to a business (or linked to a different business) can never change someone else's run or bill. Events are idempotent in `indexed_events`; each contract is walked in bounded chunks (`maxBlockRange`, default 2000).
+
 ## Local development
 
 ```bash
-cp .env.example .env    # DATABASE_URL, JWT_SECRET, contract addresses, relayer config
-npm run migrate         # applies 001 → 004 (004 already applied on the shared dev DB)
-npm run dev             # http://localhost:4000 · Swagger /docs
-npm test                # 7 Vitest suites, 38 tests (PGlite in-memory, no DB needed)
+cp .env.example .env    # DATABASE_URL, JWT_SECRET, chain + indexer + relayer config
+npm run migrate         # applies 001 → 005
+npm run dev             # http://localhost:4000 · Swagger /docs  (indexer starts when INDEXER_ENABLED=true)
+npm test                # 8 Vitest suites, 52 tests (PGlite in-memory, no DB needed)
 npm run typecheck
 npm run build
 ```
@@ -151,15 +178,17 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ### Test coverage after v2
 
-- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, owner-only guards, retired routes 404, employee add/claim/release, supplier lookup by business username, supplier rename sync, audit metadata assertions.
+- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, owner-only guards, retired routes 404, employee add/claim/release, supplier lookup by business username, supplier rename sync, audit metadata assertions, employer `payrollVaultAddress` on `/me/employee`.
 - `payroll.test.ts` — draft creation from handles + claimed employees, unclaimed/inactive/foreign employee rejection, single-owner lifecycle, failed 1-bit proof handling, cancellation, listing/pagination, executed-payslip portal visibility.
-- `invoices.test.ts` — bill drafts & WHT defaults, E2EE attachment validation, confirm/pay, atomic batch settlement, cancellation rules, Get paid visibility/summary/isolation, bidirectional B2B (a business acting as another business's supplier).
-- `indexer.test.ts` — payroll + invoice log projection (no compliance/auditor/disclosure events), idempotent replay, bounded chunks, polling/RPC-failure survival.
+- `invoices.test.ts` — bill drafts & WHT defaults, E2EE attachment validation, confirm/pay, atomic batch settlement, cancellation rules, Get paid visibility/summary/isolation (incl. `buyerInvoicePayAddress`), bidirectional B2B.
+- `chain-verification.test.ts` — scripted on-chain verifier: unverifiable hashes rejected without state change, verified events accepted, handles/timestamps taken from chain events, certify answer mismatch rejected, missing vault refused, batch atomicity, verified create/cancel.
+- `indexer.test.ts` — payroll + invoice log projection, idempotent replay, bounded chunks, polling/RPC-failure survival, **vault discovery** from `BusinessVaultsCreated` (registry rows + org sync + dynamic per-vault indexing + per-vault cursors) and cross-business event isolation.
 - `relayer.test.ts`, `auth/auth.test.ts`, `app.test.ts` — unchanged and passing.
 
 ## Notes / deferred
 
 - **Frontend:** `packages/web` now follows the two-account model and works with each business's own vaults issued by `VeyroVaults` on BSC Testnet (97). Links to a run or bill carry `?vault=` / `?bills=` so anyone they are shared with opens the right contracts. `GET /me/employee` also returns the employer's `payrollVaultAddress`, and `GET /orgs/:orgId/get-paid` returns `buyerInvoicePayAddress`, so employees and suppliers can read and decrypt their own records on the right contracts.
 - **On-chain contracts:** v2 — `VeyroVaults` (factory-like issuer, no admin) plus per-business `VeyroPayrollVault` and `VeyroInvoicePay`; auditors, disclosures and operators are gone. See `packages/contracts/SPEC.md`.
-- **Indexer:** `services/indexer.ts` still reads the env-configured addresses; matching `BusinessVaultsCreated` and each org's vaults, and verifying submitted transaction hashes before state changes, is the next backend step.
+- **Hosting:** backend + web still run locally (`:4000`, `:5173`); hosting, BscScan source verification and the demo video/X post are the remaining submission steps.
+- **Gas Station:** the relayer wallet needs testnet tBNB before "Get test BNB" drips work.
 - **PDF export** (accountant pack) is a future backend addition, not implemented.

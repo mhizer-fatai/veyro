@@ -10,6 +10,7 @@ import type { Db } from "./db/types.js";
 import { PgAuthStore, type AuthStore } from "./auth/store.js";
 import { registerErrorHandlers } from "./middleware/error-handler.js";
 import { createServices } from "./services/index.js";
+import { createPermissiveChainVerifier, createViemChainVerifier, type ChainVerifier } from "./services/chain-verifier.js";
 import { createViemRelayerChain } from "./services/relayer-chain.js";
 import type { RelayerChain, RelayerConfig } from "./services/relayer.js";
 import type { ResolvedRateLimits, RouteContext } from "./routes/context.js";
@@ -41,6 +42,8 @@ export interface BuildAppOptions {
   relayerConfig?: RelayerConfig;
   /** Override default per-IP rate limits (tests raise them). */
   rateLimits?: RateLimitOverrides;
+  /** Override on-chain transaction verification (tests pass a scripted fake). */
+  chainVerifier?: ChainVerifier;
 }
 
 /**
@@ -63,7 +66,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         ? createViemRelayerChain()
         : null;
 
-  const services = createServices(db, { relayerChain, relayerConfig });
+  // Production checks submitted transaction hashes against BNB Smart Chain receipts and
+  // the business vault's own events. CHAIN_VERIFY=false turns that off for local hacking.
+  const chainVerifier =
+    options.chainVerifier ?? (env.CHAIN_VERIFY ? createViemChainVerifier() : createPermissiveChainVerifier());
+
+  const services = createServices(db, { relayerChain, relayerConfig, chainVerifier });
 
   const rateLimits: ResolvedRateLimits = {
     authNonce: {

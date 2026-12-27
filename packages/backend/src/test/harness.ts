@@ -6,6 +6,7 @@ import { createTestDb, type TestDb } from "./pglite.js";
 import { buildApp } from "../app.js";
 import { PgAuthStore } from "../auth/store.js";
 import type { RelayerChain, RelayerConfig } from "../services/relayer.js";
+import { createPermissiveChainVerifier, type ChainVerifier } from "../services/chain-verifier.js";
 
 /** Deterministic Anvil/Hardhat accounts — test-only keys, never used on-chain. */
 export const TEST_KEYS = {
@@ -67,6 +68,8 @@ export interface HarnessOptions {
   relayerChain?: FakeRelayerChain | null;
   relayerConfig?: Partial<RelayerConfig>;
   rateLimits?: { authNonceMax?: number; relayerGasMax?: number; timeWindow?: number | string };
+  /** Scripted verifier for tests that exercise on-chain transaction verification. Defaults to permissive. */
+  chainVerifier?: ChainVerifier;
 }
 
 export interface SignedIn {
@@ -113,6 +116,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     relayerChain: chain,
     relayerConfig,
     rateLimits: { authNonceMax: 10_000, relayerGasMax: 10_000, ...options.rateLimits },
+    chainVerifier: options.chainVerifier ?? createPermissiveChainVerifier(),
   });
 
   const sessions = new Map<string, SignedIn>();

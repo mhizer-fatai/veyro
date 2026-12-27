@@ -77,6 +77,24 @@ export async function findOrganizationByUsername(db: DbExecutor, username: strin
   return row ? mapOrganization(row) : null;
 }
 
+/** The business workspace created by the wallet at `walletAddress` (the owner of its VeyroVaults pair). */
+export async function findOrganizationByCreatorWallet(
+  db: DbExecutor,
+  walletAddress: string,
+): Promise<OrganizationRecord | null> {
+  const result = await db.query<OrgRow>(
+    `SELECT ${ORG_COLUMNS.split(",").map((column) => `o.${column.trim()}`).join(", ")}
+       FROM organizations o
+       JOIN users u ON u.id = o.created_by
+      WHERE u.wallet_address = $1
+      ORDER BY o.created_at ASC
+      LIMIT 1`,
+    [walletAddress.toLowerCase()],
+  );
+  const row = result.rows[0];
+  return row ? mapOrganization(row) : null;
+}
+
 export interface OrganizationPatch {
   name?: string;
   username?: string;

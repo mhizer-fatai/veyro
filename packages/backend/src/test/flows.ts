@@ -39,6 +39,17 @@ export async function setupOrg(h: Harness): Promise<OrgFixture> {
   }
   const org = orgRes.body.organization;
 
+  // Every business has its own payroll vault and bills vault (normally created via VeyroVaults).
+  const vaultsRes = await h.patch(`/api/v1/orgs/${org.id}`, owner.token, {
+    payrollVaultAddress: `0x${"11".repeat(20)}`,
+    invoicePayAddress: `0x${"22".repeat(20)}`,
+  });
+  if (vaultsRes.status !== 200) {
+    throw new Error(`setupOrg: link vaults failed (${vaultsRes.status}): ${JSON.stringify(vaultsRes.body)}`);
+  }
+  org.payrollVaultAddress = `0x${"11".repeat(20)}`;
+  org.invoicePayAddress = `0x${"22".repeat(20)}`;
+
   const empRes = await h.post(`/api/v1/orgs/${org.id}/employees`, owner.token, {
     username: "ada.ng",
     fullName: "Ada Obi",
@@ -68,6 +79,15 @@ export async function setupOrg(h: Harness): Promise<OrgFixture> {
     throw new Error(`setupOrg: create supplier org failed (${supplierRes.status}): ${JSON.stringify(supplierRes.body)}`);
   }
   const supplierOrg = supplierRes.body.organization;
+  const supplierVaults = await h.patch(`/api/v1/orgs/${supplierOrg.id}`, vendor.token, {
+    payrollVaultAddress: `0x${"33".repeat(20)}`,
+    invoicePayAddress: `0x${"44".repeat(20)}`,
+  });
+  if (supplierVaults.status !== 200) {
+    throw new Error(`setupOrg: link supplier vaults failed (${supplierVaults.status}): ${JSON.stringify(supplierVaults.body)}`);
+  }
+  supplierOrg.payrollVaultAddress = `0x${"33".repeat(20)}`;
+  supplierOrg.invoicePayAddress = `0x${"44".repeat(20)}`;
 
   const vendorRes = await h.post(`/api/v1/orgs/${org.id}/vendors`, owner.token, {
     businessUsername: "lagoscloud.ng",

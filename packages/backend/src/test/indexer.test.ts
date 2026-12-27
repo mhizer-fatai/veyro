@@ -5,6 +5,7 @@ import { invoiceBody, payrollRunBody, setupOrg } from "./flows.js";
 import {
   INVOICE_EVENTS,
   PAYROLL_EVENTS,
+  VEYRO_VAULTS_EVENTS,
   createIndexer,
   startIndexerPolling,
   type IndexerClient,
@@ -590,5 +591,136 @@ describe("indexer idempotency, ranges and polling", () => {
       client.failBlockNumber.active = false;
       poller.stop();
     }
+  });
+});
+
+describe("per-business vault discovery via VeyroVaults", () => {
+  it("registers a business's vaults from BusinessVaultsCreated, updates the org, then indexes each vault", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const orgId = fx.org.id;
+
+    // The run exists in the records before its vault is known to the indexer.
+    const createRes = await h.post(
+      `/api/v1/orgs/${orgId}/payroll-runs`,
+      fx.owner.token,
+      payrollRunBody(h, fx, {
+        label: "Registry run",
+        totalGrossHandle: undefined,
+        totalTaxHandle: undefined,
+        totalNetHandle: undefined,
+        withinBudgetHandle: undefined,
+      }),
+    );
+    expect(createRes.status).toBe(201);
+    const run = createRes.body.run;
+
+    const REGISTRY = `0x${"c3".repeat(20)}`;
+    const PAYROLL_VAULT = `0x${"d4".repeat(20)}`;
+    const BILLS_VAULT = `0x${"e5".repeat(20)}`;
+    const client = new FakeIndexerClient();
+    client.latest = 500;
+    client.pushLog(
+      REGISTRY,
+      encodeLog(
+        VEYRO_VAULTS_EVENTS,
+        "BusinessVaultsCreated",
+        { owner: fx.owner.address, payrollVault: PAYROLL_VAULT, invoicePay: BILLS_VAULT, timestamp: 1_760_000_000 },
+        { address: REGISTRY, blockNumber: 300, txHash: h.nextHex(), logIndex: 0 },
+      ),
+    );
+
+    const registryContract: IndexerContractConfig = {
+      key: "veyroVaults",
+      kind: "vaults",
+      address: REGISTRY,
+      startBlock: 300,
+      abi: [...VEYRO_VAULTS_EVENTS],
+    };
+    const indexer = createIndexer({ db: h.db, client, contracts: [registryContract] });
+
+    // Tick 1: only VeyroVaults is watched; its event fills the registry and syncs the org.
+    expect(await indexer.tick()).toEqual([
+      { contractKey: "veyroVaults", fromBlock: 300, toBlock: 500, logs: 1, inserted: 1 },
+    ]);
+    const org = (await h.get(`/api/v1/orgs/${orgId}`, fx.owner.token)).body.organization;
+    expect(org).toMatchObject({ payrollVaultAddress: PAYROLL_VAULT, invoicePayAddress: BILLS_VAULT });
+    const rows = await h.db.query<{ address: string; kind: string; org_id: string; owner_address: string; created_block: string | number; created_tx: string }>(
+      "SELECT address, kind, org_id, owner_address, created_block, created_tx FROM vault_registry WHERE chain_id = 97 ORDER BY kind",
+    );
+    expect(rows.rows.map((r) => [r.kind, r.address, r.org_id, r.owner_address, Number(r.created_block)])).toEqual([
+      ["invoice", BILLS_VAULT, orgId, fx.owner.address.toLowerCase(), 300],
+      ["payroll", PAYROLL_VAULT, orgId, fx.owner.address.toLowerCase(), 300],
+    ]);
+
+    // Now the payroll vault itself emits RunCreated. Tick 2 discovers both vaults and indexes them.
+    const txCreated = h.nextHex();
+    const totals = { totalGrossHandle: h.nextHex(), totalTaxHandle: h.nextHex(), totalNetHandle: h.nextHex(), withinBudgetHandle: h.nextHex() };
+    client.pushLog(
+      PAYROLL_VAULT,
+      encodeLog(
+        PAYROLL_EVENTS,
+        "RunCreated",
+        { runId: run.onchainRunId, creator: fx.owner.address, payslipCount: 1n, label: "Registry run", ...totals, timestamp: 1_760_000_100 },
+        { address: PAYROLL_VAULT, blockNumber: 400, txHash: txCreated, logIndex: 0 },
+      ),
+    );
+    const second = await indexer.tick();
+    expect(second).toEqual(
+      expect.arrayContaining([
+        { contractKey: `payrollVault:${PAYROLL_VAULT}`, fromBlock: 300, toBlock: 500, logs: 1, inserted: 1 },
+        { contractKey: `invoicePay:${BILLS_VAULT}`, fromBlock: 300, toBlock: 500, logs: 0, inserted: 0 },
+      ]),
+    );
+    expect(second).toHaveLength(2); // VeyroVaults is already at the tip
+
+    const updated = (await h.get(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}`, fx.owner.token)).body.run;
+    expect(updated).toMatchObject({ ...totals, txHashCreated: txCreated });
+
+    // Cursors are kept per vault, so the next tick does not re-read them at the tip.
+    const cursors = await h.db.query<{ contract_key: string; last_block: string | number }>(
+      "SELECT contract_key, last_block FROM indexer_cursor WHERE chain_id = 97 ORDER BY contract_key",
+    );
+    expect(cursors.rows.map((r) => [r.contract_key, Number(r.last_block)])).toEqual([
+      [`invoicePay:${BILLS_VAULT}`, 500],
+      [`payrollVault:${PAYROLL_VAULT}`, 500],
+      ["veyroVaults", 500],
+    ]);
+  });
+
+  it("ignores a vault's event when it belongs to a different business than the run", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const orgId = fx.org.id;
+    const run = (await h.post(`/api/v1/orgs/${orgId}/payroll-runs`, fx.owner.token, payrollRunBody(h, fx))).body.run;
+
+    const OTHER_OWNER = getAddress(`0x${"77".repeat(20)}`);
+    const FOREIGN_VAULT = `0x${"f6".repeat(20)}`;
+    const client = new FakeIndexerClient();
+    client.latest = 400;
+    client.pushLog(
+      FOREIGN_VAULT,
+      encodeLog(
+        PAYROLL_EVENTS,
+        "RunCreated",
+        { runId: run.onchainRunId, creator: OTHER_OWNER, payslipCount: 1n, label: "Spoof", totalGrossHandle: h.nextHex(), totalTaxHandle: h.nextHex(), totalNetHandle: h.nextHex(), withinBudgetHandle: h.nextHex(), timestamp: 1_760_000_100 },
+        { address: FOREIGN_VAULT, blockNumber: 390, txHash: h.nextHex(), logIndex: 0 },
+      ),
+    );
+    // Register the foreign vault to another business in the registry first.
+    await h.db.query(
+      `INSERT INTO vault_registry (address, chain_id, kind, owner_address, org_id, created_block, created_tx)
+       VALUES ($1, 97, 'payroll', $2, NULL, 350, $3)`,
+      [FOREIGN_VAULT, OTHER_OWNER.toLowerCase(), h.nextHex()],
+    );
+
+    const indexer = createIndexer({ db: h.db, client, contracts: [] });
+    const results = await indexer.tick();
+    expect(results).toEqual([
+      { contractKey: `payrollVault:${FOREIGN_VAULT}`, fromBlock: 350, toBlock: 400, logs: 1, inserted: 1 },
+    ]);
+    // The event was indexed (public chain data) but must not change another business's run.
+    const unchanged = (await h.get(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}`, fx.owner.token)).body.run;
+    expect(unchanged).toMatchObject({ txHashCreated: null, totalGrossHandle: null });
   });
 });

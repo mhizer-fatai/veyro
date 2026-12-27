@@ -1,45 +1,19 @@
-import {
-  createPublicClient,
-  decodeEventLog,
-  http,
-  parseAbi,
-  type Hex,
-  type PublicClient,
-} from "viem";
+import { createPublicClient, decodeEventLog, http, type Hex, type PublicClient } from "viem";
 import { bscTestnet } from "viem/chains";
 import type { Db, DbExecutor } from "../db/types.js";
 import { env } from "../config/env.js";
 import * as payrollRepo from "../repositories/payroll.js";
 import * as invoiceRepo from "../repositories/invoices.js";
+import * as orgsRepo from "../repositories/organizations.js";
+import * as vaultsRepo from "../repositories/vaults.js";
+import type { VaultKind } from "../repositories/vaults.js";
 import { getCursor, insertIndexedEvent, setCursor } from "../repositories/indexer.js";
+import { INVOICE_EVENTS, PAYROLL_EVENTS, VEYRO_VAULTS_EVENTS } from "./chain-events.js";
 
-// ---------------------------------------------------------------------------
-// Event ABIs (mirror packages/contracts/src/*.sol — keep in sync with ABIs)
-// ---------------------------------------------------------------------------
+// Event ABIs live in services/chain-events.ts (shared with the transaction verifier).
+export { INVOICE_EVENTS, PAYROLL_EVENTS, VEYRO_VAULTS_EVENTS } from "./chain-events.js";
 
-export const PAYROLL_EVENTS = parseAbi([
-  "event OperatorUpdated(address indexed operator, bool allowed)",
-  "event BudgetCapSet(address indexed setter, bytes32 budgetCapHandle, uint64 timestamp)",
-  "event VaultFunded(address indexed from, bytes32 amountHandle, uint64 timestamp)",
-  "event RunCreated(bytes32 indexed runId, address indexed creator, uint256 indexed payslipCount, string label, bytes32 totalGrossHandle, bytes32 totalTaxHandle, bytes32 totalNetHandle, bytes32 withinBudgetHandle, uint64 timestamp)",
-  "event BudgetCheckRequested(bytes32 indexed runId, bytes32 withinBudgetHandle, uint64 timestamp)",
-  "event BudgetCertified(bytes32 indexed runId, bool passed, uint64 timestamp)",
-  "event RunExecuted(bytes32 indexed runId, uint256 indexed payslipCount, bytes32 totalNetHandle, bytes32 totalTaxHandle, bytes32 taxEscrowHandle, uint64 timestamp)",
-  "event RunCancelled(bytes32 indexed runId, uint64 timestamp)",
-]);
-
-export const INVOICE_EVENTS = parseAbi([
-  "event OperatorUpdated(address indexed operator, bool allowed)",
-  "event InvoiceCreated(bytes32 indexed invoiceId, bytes32 indexed referenceHash, address indexed vendor, uint16 whtBps, bytes32 amountHandle, bytes32 whtHandle, bytes32 netHandle, uint64 timestamp)",
-  "event InvoicePaid(bytes32 indexed invoiceId, address indexed vendor, bytes32 netHandle, bytes32 whtHandle, bytes32 taxEscrowHandle, uint64 timestamp)",
-  "event InvoiceCancelled(bytes32 indexed invoiceId, uint64 timestamp)",
-  "event BatchSettled(uint256 indexed count, uint64 timestamp)",
-]);
-
-// Auditor and selective-disclosure events from the on-chain contracts are
-// intentionally not indexed anymore — those product surfaces were retired.
-
-export type ContractKind = "payroll" | "invoice";
+export type ContractKind = "payroll" | "invoice" | "vaults";
 
 export interface IndexerContractConfig {
   key: string;
@@ -47,6 +21,8 @@ export interface IndexerContractConfig {
   address: string;
   startBlock: number;
   abi: readonly unknown[];
+  /** For per-business vaults: the business that owns the vault (events are scoped to it). */
+  orgId?: string | null;
 }
 
 export interface IndexerLog {
@@ -75,6 +51,10 @@ export interface TickResult {
   logs: number;
   inserted: number;
 }
+
+/** Deployed on BSC Testnet (97); see packages/contracts/deployments/97.json. */
+export const DEFAULT_VEYRO_VAULTS_ADDRESS = "0x663e397e532691b742774613340adf370fd0890c";
+export const DEFAULT_VEYRO_VAULTS_BLOCK = 150966126;
 
 // ---------------------------------------------------------------------------
 // viem client + default contract configuration
@@ -107,28 +87,25 @@ export function createViemIndexerClient(rpcUrl: string = env.BSC_TESTNET_RPC_URL
 }
 
 /**
- * Builds the contract list for BSC Testnet (97) from env + deployment manifest defaults.
- * When INDEXER_START_BLOCK is 0 the known deployment blocks from deployments/97.json are used.
+ * The indexer starts with VeyroVaults: its BusinessVaultsCreated events register every
+ * business's own payroll vault and bills vault, and from then on each registered vault is
+ * indexed too (see `createIndexer`). Addresses come from env with the BSC Testnet
+ * deployment as the default.
  */
 export function buildDefaultIndexerContracts(): IndexerContractConfig[] {
   const override = env.INDEXER_START_BLOCK > 0 ? env.INDEXER_START_BLOCK : null;
-  const contracts: IndexerContractConfig[] = [
+  const address = (env.VEYRO_VAULTS_ADDRESS || DEFAULT_VEYRO_VAULTS_ADDRESS).trim();
+  const startBlock = override ?? (env.VEYRO_VAULTS_START_BLOCK > 0 ? env.VEYRO_VAULTS_START_BLOCK : DEFAULT_VEYRO_VAULTS_BLOCK);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return [];
+  return [
     {
-      key: "payrollVault",
-      kind: "payroll",
-      address: env.PAYROLL_VAULT_ADDRESS,
-      startBlock: override ?? 150225596,
-      abi: [...PAYROLL_EVENTS],
-    },
-    {
-      key: "invoicePay",
-      kind: "invoice",
-      address: env.INVOICE_PAY_ADDRESS,
-      startBlock: override ?? 150225605,
-      abi: [...INVOICE_EVENTS],
+      key: "veyroVaults",
+      kind: "vaults",
+      address,
+      startBlock,
+      abi: [...VEYRO_VAULTS_EVENTS],
     },
   ];
-  return contracts.filter((c) => /^0x[0-9a-fA-F]{40}$/.test(c.address));
 }
 
 // ---------------------------------------------------------------------------
@@ -157,8 +134,67 @@ function jsonSafe(value: unknown): unknown {
   return value;
 }
 
+export interface ApplyEventContext {
+  /** The business the contract belongs to (per-business vaults), when known. */
+  orgId?: string | null;
+  chainId?: number;
+  blockNumber?: number;
+}
+
 // ---------------------------------------------------------------------------
-// Event → workflow side effects
+// Event → registry side effects (VeyroVaults)
+// ---------------------------------------------------------------------------
+
+async function applyVaultsEvent(
+  tx: DbExecutor,
+  eventName: string,
+  payload: Record<string, unknown>,
+  txHash: string,
+  ctx: ApplyEventContext,
+): Promise<void> {
+  if (eventName !== "BusinessVaultsCreated") return;
+  const owner = lower(payload.owner);
+  const payrollVault = lower(payload.payrollVault);
+  const invoicePay = lower(payload.invoicePay);
+  if (!owner || !payrollVault || !invoicePay) return;
+
+  const chainId = ctx.chainId ?? env.CHAIN_ID;
+  const blockNumber = ctx.blockNumber ?? 0;
+  // The business is the one created by the wallet that called VeyroVaults.
+  const org = await orgsRepo.findOrganizationByCreatorWallet(tx, owner);
+  const orgId = org?.id ?? null;
+
+  await vaultsRepo.registerVault(tx, {
+    address: payrollVault,
+    chainId,
+    kind: "payroll",
+    ownerAddress: owner,
+    orgId,
+    createdBlock: blockNumber,
+    createdTx: txHash,
+  });
+  await vaultsRepo.registerVault(tx, {
+    address: invoicePay,
+    chainId,
+    kind: "invoice",
+    ownerAddress: owner,
+    orgId,
+    createdBlock: blockNumber,
+    createdTx: txHash,
+  });
+
+  if (!org) return;
+  // The chain is the source of truth for the business's vault addresses.
+  const patch: orgsRepo.OrganizationPatch = {};
+  if (org.payrollVaultAddress?.toLowerCase() !== payrollVault) patch.payrollVaultAddress = payrollVault;
+  if (org.invoicePayAddress?.toLowerCase() !== invoicePay) patch.invoicePayAddress = invoicePay;
+  if (Object.keys(patch).length > 0) {
+    await orgsRepo.updateOrganization(tx, org.id, patch);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Event → workflow side effects (per-business vaults)
 // ---------------------------------------------------------------------------
 
 async function applyPayrollEvent(
@@ -166,6 +202,7 @@ async function applyPayrollEvent(
   eventName: string,
   payload: Record<string, unknown>,
   txHash: string,
+  orgId?: string | null,
 ): Promise<void> {
   const runId = lower(payload.runId);
   switch (eventName) {
@@ -173,6 +210,8 @@ async function applyPayrollEvent(
       if (!runId) return;
       const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
       if (!run) return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== run.orgId) return;
       await payrollRepo.updatePayrollRun(tx, run.orgId, run.id, {
         totalGrossHandle: run.totalGrossHandle ?? lower(payload.totalGrossHandle),
         totalTaxHandle: run.totalTaxHandle ?? lower(payload.totalTaxHandle),
@@ -186,6 +225,8 @@ async function applyPayrollEvent(
       if (!runId) return;
       const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
       if (!run) return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== run.orgId) return;
       await payrollRepo.updatePayrollRun(tx, run.orgId, run.id, {
         withinBudgetHandle: run.withinBudgetHandle ?? lower(payload.withinBudgetHandle),
         txHashBudgetRequested: run.txHashBudgetRequested ?? txHash,
@@ -196,6 +237,8 @@ async function applyPayrollEvent(
       if (!runId) return;
       const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
       if (!run) return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== run.orgId) return;
       const passed = bool(payload.passed);
       const terminal = run.status === "EXECUTED" || run.status === "CANCELLED";
       await payrollRepo.updatePayrollRun(tx, run.orgId, run.id, {
@@ -209,6 +252,8 @@ async function applyPayrollEvent(
       if (!runId) return;
       const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
       if (!run) return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== run.orgId) return;
       const timestamp = Number(payload.timestamp);
       await payrollRepo.updatePayrollRun(tx, run.orgId, run.id, {
         status: "EXECUTED",
@@ -227,6 +272,8 @@ async function applyPayrollEvent(
       if (!runId) return;
       const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
       if (!run) return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== run.orgId) return;
       await payrollRepo.updatePayrollRun(tx, run.orgId, run.id, {
         status: "CANCELLED",
         txHashCancelled: run.txHashCancelled ?? txHash,
@@ -243,6 +290,7 @@ async function applyInvoiceEvent(
   eventName: string,
   payload: Record<string, unknown>,
   txHash: string,
+  orgId?: string | null,
 ): Promise<void> {
   const invoiceId = lower(payload.invoiceId);
   switch (eventName) {
@@ -250,6 +298,8 @@ async function applyInvoiceEvent(
       if (!invoiceId) return;
       const invoice = await invoiceRepo.findInvoiceByOnchainId(tx, invoiceId);
       if (!invoice) return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== invoice.orgId) return;
       await invoiceRepo.updateInvoice(tx, invoice.orgId, invoice.id, {
         amountHandle: invoice.amountHandle ?? lower(payload.amountHandle),
         whtHandle: invoice.whtHandle ?? lower(payload.whtHandle),
@@ -262,6 +312,8 @@ async function applyInvoiceEvent(
       if (!invoiceId) return;
       const invoice = await invoiceRepo.findInvoiceByOnchainId(tx, invoiceId);
       if (!invoice || invoice.status === "CANCELLED") return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== invoice.orgId) return;
       const timestamp = Number(payload.timestamp);
       await invoiceRepo.updateInvoice(tx, invoice.orgId, invoice.id, {
         status: "PAID",
@@ -279,6 +331,8 @@ async function applyInvoiceEvent(
       if (!invoiceId) return;
       const invoice = await invoiceRepo.findInvoiceByOnchainId(tx, invoiceId);
       if (!invoice) return;
+      // undefined = fixture without registry scoping; null = vault not linked to any business yet.
+      if (orgId !== undefined && orgId !== invoice.orgId) return;
       await invoiceRepo.updateInvoice(tx, invoice.orgId, invoice.id, {
         status: "CANCELLED",
         txHashCancelled: invoice.txHashCancelled ?? txHash,
@@ -297,9 +351,11 @@ export async function applyIndexedEvent(
   eventName: string,
   payload: Record<string, unknown>,
   txHash: string,
+  ctx: ApplyEventContext = {},
 ): Promise<void> {
-  if (kind === "payroll") return applyPayrollEvent(tx, eventName, payload, txHash);
-  return applyInvoiceEvent(tx, eventName, payload, txHash);
+  if (kind === "vaults") return applyVaultsEvent(tx, eventName, payload, txHash, ctx);
+  if (kind === "payroll") return applyPayrollEvent(tx, eventName, payload, txHash, ctx.orgId);
+  return applyInvoiceEvent(tx, eventName, payload, txHash, ctx.orgId);
 }
 
 // ---------------------------------------------------------------------------
@@ -310,8 +366,21 @@ export interface CreateIndexerDeps {
   db: Db;
   client: IndexerClient;
   chainId?: number;
+  /** Explicit contracts (VeyroVaults in production, fixtures in tests). Registered vaults are added automatically. */
   contracts: IndexerContractConfig[];
   maxBlockRange?: number;
+}
+
+function vaultContract(row: vaultsRepo.VaultRegistration): IndexerContractConfig {
+  const kind: VaultKind = row.kind;
+  return {
+    key: `${kind === "payroll" ? "payrollVault" : "invoicePay"}:${row.address}`,
+    kind,
+    address: row.address,
+    startBlock: row.createdBlock,
+    abi: [...(kind === "payroll" ? PAYROLL_EVENTS : INVOICE_EVENTS)],
+    orgId: row.orgId,
+  };
 }
 
 export function createIndexer(deps: CreateIndexerDeps) {
@@ -323,7 +392,22 @@ export function createIndexer(deps: CreateIndexerDeps) {
     const results: TickResult[] = [];
     const latest = await client.getBlockNumber();
 
+    // Configured contracts plus every per-business vault registered so far.
+    const all = new Map<string, IndexerContractConfig>();
+    const seenAddresses = new Set<string>();
     for (const contract of contracts) {
+      const key = contract.address.toLowerCase();
+      if (seenAddresses.has(key)) continue;
+      seenAddresses.add(key);
+      all.set(contract.key, contract);
+    }
+    for (const row of await vaultsRepo.listVaults(db, chainId)) {
+      if (seenAddresses.has(row.address)) continue;
+      const contract = vaultContract(row);
+      all.set(contract.key, contract);
+    }
+
+    for (const contract of all.values()) {
       const lastBlock = await getCursor(db, chainId, contract.key);
       const fromBlock = lastBlock === 0 ? contract.startBlock : lastBlock + 1;
       if (latest < fromBlock) continue;
@@ -359,7 +443,11 @@ export function createIndexer(deps: CreateIndexerDeps) {
             payload,
           });
           if (fresh) {
-            await applyIndexedEvent(tx, contract.kind, eventName, payload, log.txHash);
+            await applyIndexedEvent(tx, contract.kind, eventName, payload, log.txHash, {
+              orgId: contract.orgId,
+              chainId,
+              blockNumber: log.blockNumber,
+            });
           }
           return fresh;
         });

@@ -11,6 +11,8 @@ import type {
 } from "../repositories/invoices.js";
 import * as dirs from "../repositories/directories.js";
 import { insertAuditLog } from "../repositories/audit.js";
+import type { ChainVerifier, InvoicePaidEvent } from "./chain-verifier.js";
+import { resolveVaultAddress } from "./vault-address.js";
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MiB E2EE blob
 
@@ -44,7 +46,9 @@ export interface InvoiceWithAttachment extends InvoiceRecord {
  * Bills (outbound supplier invoices) + Get paid (the same invoices seen by the
  * supplier business). One owner confirms DRAFT → APPROVED ("Ready to pay").
  */
-export function createInvoicesService(db: Db) {
+export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier }) {
+  const { verifier } = deps;
+
   return {
     async createInvoice(actor: AuthContext, membership: MembershipContext, input: CreateInvoiceInput): Promise<InvoiceRecord> {
       const vendor = await dirs.getVendor(db, membership.orgId, input.vendorId);
@@ -67,6 +71,15 @@ export function createInvoicesService(db: Db) {
 
       try {
         return await db.transaction(async (tx) => {
+          // When the bill says it came from a transaction, its handles are read from that
+          // transaction's InvoiceCreated event on the business's own bills vault.
+          const created = input.txHashCreated
+            ? await verifier.verifyInvoiceCreated(
+                input.txHashCreated,
+                await resolveVaultAddress(tx, membership.orgId, "invoice"),
+                input.onchainInvoiceId,
+              )
+            : {};
           const invoice = await invoiceRepo.createInvoice(tx, {
             orgId: membership.orgId,
             vendorId: vendor.id,
@@ -77,9 +90,9 @@ export function createInvoicesService(db: Db) {
             dueDate: input.dueDate ?? null,
             whtBps,
             createdBy: actor.userId,
-            amountHandle: input.amountHandle ?? null,
-            whtHandle: input.whtHandle ?? null,
-            netHandle: input.netHandle ?? null,
+            amountHandle: created.amountHandle ?? input.amountHandle ?? null,
+            whtHandle: created.whtHandle ?? input.whtHandle ?? null,
+            netHandle: created.netHandle ?? input.netHandle ?? null,
             txHashCreated: input.txHashCreated ?? null,
             attachmentCiphertext: ciphertext,
             attachmentIv: iv,
@@ -156,10 +169,18 @@ export function createInvoicesService(db: Db) {
         if (invoice.status !== "APPROVED") {
           throw new ConflictError(`Only confirmed bills can be paid (current status: ${invoice.status})`);
         }
+        // PAID only after the business's own bills vault emitted InvoicePaid for this bill.
+        const paid = await verifier.verifyInvoicePaid(
+          input.txHash,
+          await resolveVaultAddress(tx, orgId, "invoice"),
+          invoice.onchainInvoiceId,
+        );
         const updated = await invoiceRepo.updateInvoice(tx, orgId, invoice.id, {
           status: "PAID",
           txHashPaid: input.txHash,
-          paidAt: new Date().toISOString(),
+          paidAt: paid.timestamp ? new Date(paid.timestamp * 1000).toISOString() : new Date().toISOString(),
+          netHandle: paid.netHandle ?? invoice.netHandle,
+          whtHandle: paid.whtHandle ?? invoice.whtHandle,
         });
         await insertAuditLog(tx, {
           orgId,
@@ -195,13 +216,24 @@ export function createInvoicesService(db: Db) {
           }
           invoices.push(invoice);
         }
-        const paidAt = new Date().toISOString();
-        const paid: InvoiceRecord[] = [];
+        // One batch transaction must have emitted InvoicePaid for every bill in the batch;
+        // if any bill is missing its event the whole batch is rejected and nothing changes.
+        const vault = await resolveVaultAddress(tx, orgId, "invoice");
+        const proofs: InvoicePaidEvent[] = [];
         for (const invoice of invoices) {
+          proofs.push(await verifier.verifyInvoicePaid(input.txHash, vault, invoice.onchainInvoiceId));
+        }
+        const now = new Date().toISOString();
+        const paid: InvoiceRecord[] = [];
+        for (let i = 0; i < invoices.length; i += 1) {
+          const invoice = invoices[i]!;
+          const proof = proofs[i]!;
           const updated = await invoiceRepo.updateInvoice(tx, orgId, invoice.id, {
             status: "PAID",
             txHashPaid: input.txHash,
-            paidAt,
+            paidAt: proof.timestamp ? new Date(proof.timestamp * 1000).toISOString() : now,
+            netHandle: proof.netHandle ?? invoice.netHandle,
+            whtHandle: proof.whtHandle ?? invoice.whtHandle,
           });
           paid.push(updated!);
         }
@@ -230,6 +262,13 @@ export function createInvoicesService(db: Db) {
         const cancellable: InvoiceStatus[] = ["DRAFT", "APPROVED"];
         if (!cancellable.includes(invoice.status)) {
           throw new ConflictError(`Invoice cannot be cancelled from status ${invoice.status}`);
+        }
+        if (input.txHash) {
+          await verifier.verifyInvoiceCancelled(
+            input.txHash,
+            await resolveVaultAddress(tx, membership.orgId, "invoice"),
+            invoice.onchainInvoiceId,
+          );
         }
         const updated = await invoiceRepo.updateInvoice(tx, membership.orgId, invoice.id, {
           status: "CANCELLED",
