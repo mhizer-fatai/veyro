@@ -1,22 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Address, Hex, PublicClient } from "viem";
-import { useConnection, usePublicClient, useSignMessage } from "wagmi";
-import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
+import { useConnection, usePublicClient, useSignMessage, useSwitchChain } from "wagmi";
+import { invoicePayAbi, payrollVaultAbi, veyroVaultsAbi } from "../generated/abi";
 import { server, ServerError, type Send } from "./api";
-import { CHAIN_ID, INVOICES, VAULT } from "./chain";
+import { CHAIN_ID, VEYRO_VAULTS } from "./chain";
 import { INVOICE, missingInvoicePosts, type IncomingRecord, type InvoiceRecord } from "./invoices";
 import { RUN, type RunState } from "./payroll";
 import { missingPosts, type RunRecord } from "./records";
 import { useRunTxs, useTxs, type Invoice } from "./runs";
+import { useSend } from "./tx";
 
 export type Side = "business" | "employee";
-/** A business and its public name on Veyro. Other businesses use the username to pay it. */
-export type Company = { id: string; name: string; username: string; countryCode: string };
+/** A business and its public name on Veyro. Other businesses use the username to pay it. Its own two vaults are created through VeyroVaults. */
+export type Company = { id: string; name: string; username: string; countryCode: string; payrollVaultAddress: string | null; invoicePayAddress: string | null };
 export type Employee = { id: string; username: string; walletAddress: string | null; claimStatus: "CLAIMED" | "PENDING_CLAIM"; fullName: string; email: string | null; department: string | null; taxTemplateCode: string; taxBps: number; status: string };
 export type Supplier = { id: string; businessUsername: string; legalName: string; walletAddress: string | null; whtBps: number; paymentTermsDays: number; contactEmail: string | null; status: string };
-/** Where the person who signed in gets paid. */
-export type Job = { employeeId: string; orgName: string; username: string; fullName: string };
+/** Where the person who signed in gets paid, and the employer's payroll vault that holds their payslips. */
+export type Job = { employeeId: string; orgId?: string; orgName: string; username: string; fullName: string; payrollVaultAddress?: string | null };
 
 type Login = { token: string; userId: string; address: string; endsAt: number };
 type SignIn = { login: Login | null; send: Send; signIn: () => void; signOut: () => void; isPending: boolean; error: Error | null };
@@ -164,8 +165,8 @@ export function useChange<Input = void>(change: (send: Send, path: string, input
 const low = (value: string) => value.toLowerCase() as Hex;
 
 /** Writes a payroll that is already on the chain into the business's records, where the owner then confirms it. It reads the references back from the contract, so the records match the chain. */
-async function addRecord(send: Send, path: string, client: PublicClient, id: Hex, people: Employee[], tx?: Hex) {
-  const call = { address: VAULT, abi: payrollVaultAbi, args: [id] } as const;
+async function addRecord(send: Send, path: string, client: PublicClient, vault: Address, id: Hex, people: Employee[], tx?: Hex) {
+  const call = { address: vault, abi: payrollVaultAbi, args: [id] } as const;
   const [run, slips] = await Promise.all([client.readContract({ ...call, functionName: "getRun" }), client.readContract({ ...call, functionName: "getPayslips" })]);
   if (run.status === RUN.NONE) throw new Error("The network does not show this payroll yet. Try again in a moment.");
   const ids = slips.map((slip) => people.find((person) => person.walletAddress === slip.employee.toLowerCase())?.id);
@@ -185,7 +186,12 @@ async function addRecord(send: Send, path: string, client: PublicClient, id: Hex
 export function useAddRecord() {
   const client = usePublicClient({ chainId: CHAIN_ID });
   const people = usePeople();
-  return useChange<{ id: Hex; tx?: Hex }>((send, path, { id, tx }) => addRecord(send, path, client as PublicClient, id, people.data ?? [], tx));
+  const { company } = useCompany();
+  return useChange<{ id: Hex; tx?: Hex }>((send, path, { id, tx }) => {
+    const vault = company?.payrollVaultAddress as Address | null | undefined;
+    if (!vault) throw new Error("Create your vaults first.");
+    return addRecord(send, path, client as PublicClient, vault, id, people.data ?? [], tx);
+  });
 }
 
 /** Sends the server the steps it has not heard of. `posts` is null while the network does not show a transaction yet. */
@@ -248,8 +254,11 @@ export type InvoiceDetails = { id: Hex; vendorId: string; invoiceNumber: string;
 /** Writes a bill that is already on the chain into the business's records, where the owner then confirms it. The references come back from the contract. */
 export function useAddInvoiceRecord() {
   const client = usePublicClient({ chainId: CHAIN_ID });
+  const { company } = useCompany();
   return useChange<InvoiceDetails>(async (send, path, { id, tx, ...details }) => {
-    const invoice = await client!.readContract({ address: INVOICES, abi: invoicePayAbi, functionName: "getInvoice", args: [id] });
+    const invoices = company?.invoicePayAddress as Address | null | undefined;
+    if (!invoices) throw new Error("Create your vaults first.");
+    const invoice = await client!.readContract({ address: invoices, abi: invoicePayAbi, functionName: "getInvoice", args: [id] });
     if (invoice.status === INVOICE.NONE) throw new Error("The network does not show this bill yet. Try again in a moment.");
     await send("POST", `${path}/invoices`, {
       ...details,
@@ -268,18 +277,49 @@ export function useAddInvoiceRecord() {
 export const useConfirmRun = () => useChange<string>((send, path, id) => send("POST", `${path}/payroll-runs/${id}/confirm`));
 export const useConfirmInvoice = () => useChange<string>((send, path, id) => send("POST", `${path}/invoices/${id}/confirm`));
 
-/** Creates the business. A business whose wallet owns the contracts brings their addresses, so the server's indexer can match them. */
+/** Creates the business on the server. Its two vaults are issued next by the wallet through VeyroVaults. */
 export function useCreateCompany() {
   const { send } = useSignIn();
-  const { want } = useAccount();
+  return useMutation({
+    mutationFn: async (details: { name: string; username: string; countryCode: string }) =>
+      (await send<{ organization: Company }>("POST", "/orgs", details)).organization,
+  });
+}
+
+/**
+ * Issues the business's own payroll vault and bills vault through VeyroVaults, then saves their
+ * addresses on the business's record. Safe to call again: an existing pair is reused.
+ */
+export function useCreateVaults() {
+  const { send } = useSignIn();
+  const { address, chainId } = useConnection();
+  const { mutateAsync: switchChain } = useSwitchChain();
+  const client = usePublicClient({ chainId: CHAIN_ID });
+  const write = useSend();
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: async ({ paysFrom, ...details }: { name: string; username: string; countryCode: string; paysFrom: { payrollVaultAddress?: Address; invoicePayAddress?: Address } }) => {
-      const { organization } = await send<{ organization: Company }>("POST", "/orgs", details);
-      if (Object.keys(paysFrom).length) await send("PATCH", `/orgs/${organization.id}`, paysFrom).catch(() => {}); // the business exists either way
+    mutationFn: async (orgId: string) => {
+      if (!address || !client) throw new Error("Connect your wallet first.");
+      const read = async () => {
+        const [payrollVault, invoicePay] = await Promise.all([
+          client.readContract({ address: VEYRO_VAULTS, abi: veyroVaultsAbi, functionName: "payrollVaultOf", args: [address] }),
+          client.readContract({ address: VEYRO_VAULTS, abi: veyroVaultsAbi, functionName: "invoicePayOf", args: [address] }),
+        ]);
+        return { payrollVault, invoicePay, created: BigInt(payrollVault) !== 0n && BigInt(invoicePay) !== 0n };
+      };
+      let found = await read();
+      if (!found.created) {
+        if (chainId !== CHAIN_ID) await switchChain({ chainId: CHAIN_ID });
+        const hash = await write({ address: VEYRO_VAULTS, abi: veyroVaultsAbi, chainId: CHAIN_ID, functionName: "createBusinessVaults" });
+        const receipt = await client.waitForTransactionReceipt({ hash });
+        if (receipt.status !== "success") throw new Error("The network rejected this transaction. Nothing changed.");
+        found = await read();
+        if (!found.created) throw new Error("The network has not shown your new vaults yet. Try again in a moment.");
+      }
+      await send("PATCH", `/orgs/${orgId}`, { payrollVaultAddress: found.payrollVault, invoicePayAddress: found.invoicePay });
+      await queries.invalidateQueries({ queryKey: ["company"] });
+      return { payrollVault: found.payrollVault, invoicePay: found.invoicePay };
     },
-    onSuccess: () => want("business"),
-    onSettled: () => queries.invalidateQueries({ queryKey: ["company"] }),
   });
 }
 

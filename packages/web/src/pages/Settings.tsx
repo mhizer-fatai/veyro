@@ -2,22 +2,26 @@ import { FileCode2, FileText, Fuel, LogOut, Network, UserRound, Wallet as Wallet
 import { useState, type FormEvent } from "react";
 import { formatEther } from "viem";
 import { useBalance, useConnection, useDisconnect } from "wagmi";
-import { CHAIN_ID, INVOICES, VAULT } from "../lib/chain";
+import { CHAIN_ID } from "../lib/chain";
 import { useAccount, useChange, useGas, useSignIn, type Company } from "../lib/account";
 import { codeOf } from "../lib/api";
-import { useCanPay } from "../lib/runs";
+import { VEYRO_VAULTS } from "../lib/links";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
+import { asAddress, useVaults } from "../lib/vaults";
 import { Box, Button, Field, Group, Handle, Line, Page, Problem, Title, Wallet } from "../ui";
 import { Copy, copyLink } from "../ui/Copy";
 import { Country } from "./Start";
+import { VaultSetup } from "./Vaults";
 
 export function Settings() {
   const { address, chainId } = useConnection();
   const { mutate: disconnect } = useDisconnect();
   const { signOut } = useSignIn();
   const { side, company, jobs } = useAccount();
-  const pays = useCanPay(address);
+  const { payroll, bills } = useVaults();
+  const payrollVault = asAddress(company?.payrollVaultAddress);
+  const invoicePay = asAddress(company?.invoicePayAddress);
   if (!address) return null;
   return (
     <Page head={<Title>Settings</Title>} aside={side === "business" && company ? <Profile key={company.id} company={company} /> : (
@@ -28,10 +32,12 @@ export function Settings() {
           <Line icon={WalletIcon} name="Wallet"><Wallet address={address} /></Line>
           <Line icon={Network} name="Network">{chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet"}</Line>
           <Fees address={address} />
-          {pays.payroll && <Line icon={FileCode2} name="Payroll contract"><Wallet address={VAULT} /></Line>}
-          {pays.bills && <Line icon={FileText} name="Bill contract"><Wallet address={INVOICES} /></Line>}
+          {payrollVault && <Line icon={FileCode2} name="Payroll vault"><Wallet address={payrollVault} /></Line>}
+          {invoicePay && <Line icon={FileText} name="Bills vault"><Wallet address={invoicePay} /></Line>}
+          {side === "business" && company && <Line icon={FileCode2} name="VeyroVaults"><Wallet address={VEYRO_VAULTS} /></Line>}
         </dl>
       </Group>
+      {side === "business" && company && (!payroll || !bills) && <div className="mt-5"><VaultSetup /></div>}
       <Button kind="quiet" className="mt-4" onClick={() => { signOut(); disconnect(); }}><LogOut aria-hidden="true" />Sign out</Button>
     </Page>
   );

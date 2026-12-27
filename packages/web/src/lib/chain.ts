@@ -10,8 +10,9 @@ import deployment from "../../../contracts/deployments/97.json";
 const rpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
 
 export const CHAIN_ID = bscTestnet.id;
-export { CUSDC, INVOICES, USDC, VAULT } from "./links";
-export const DEPLOY_BLOCK = BigInt(deployment.blocks.payrollVault);
+export { CUSDC, USDC, VEYRO_VAULTS } from "./links";
+/** Every business vault is created after VeyroVaults itself, so its logs start here. */
+export const VEYRO_VAULTS_BLOCK = BigInt(deployment.blocks.veyroVaults);
 export const FHE_ACL = fheChain.aclContractAddress as Address;
 
 export const wagmiConfig = createConfig({

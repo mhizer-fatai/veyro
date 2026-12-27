@@ -246,6 +246,8 @@ export interface EmployeeProfileRecord {
   fullName: string;
   status: string;
   claimedAt: string | null;
+  /** The employer's own payroll vault, so the employee's app knows which contract holds their payslips. */
+  payrollVaultAddress: string | null;
 }
 
 /** Linked employments for the authenticated wallet (Employee portal identity). */
@@ -261,8 +263,10 @@ export async function listEmployeeProfilesByUser(
     full_name: string;
     status: string;
     claimed_at: unknown;
+    payroll_vault_address: string | null;
   }>(
-    `SELECT e.id AS employee_id, e.org_id, o.name AS org_name, e.username, e.full_name, e.status, e.claimed_at
+    `SELECT e.id AS employee_id, e.org_id, o.name AS org_name, e.username, e.full_name, e.status, e.claimed_at,
+            o.payroll_vault_address AS payroll_vault_address
        FROM employees e
        JOIN organizations o ON o.id = e.org_id
       WHERE e.user_id = $1
@@ -277,6 +281,7 @@ export async function listEmployeeProfilesByUser(
     fullName: row.full_name,
     status: row.status,
     claimedAt: iso(row.claimed_at),
+    payrollVaultAddress: row.payroll_vault_address,
   }));
 }
 

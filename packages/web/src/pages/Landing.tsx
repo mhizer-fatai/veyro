@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { ArrowRight, Lock } from "lucide-react";
-import { addressUrl, CUSDC, INVOICES, USDC, VAULT } from "../lib/links";
+import { addressUrl, CUSDC, USDC, VEYRO_VAULTS } from "../lib/links";
 import { loadApp } from "../lib/load";
 import { parseAmount, parseRate, shorten, taxOf } from "../lib/payroll";
 import { Amount, buttonLook, field, FieldError, More } from "../ui";
@@ -175,8 +175,7 @@ function How() {
 }
 
 const contracts = [
-  ["Payroll", "Holds the money, the runs and the encrypted payslips", VAULT],
-  ["Bills", "Holds the money for suppliers and the encrypted bills", INVOICES],
+  ["VeyroVaults", "Creates each business's own payroll vault and bills vault", VEYRO_VAULTS],
   ["cUSDC", "Test USDC with encrypted balances", CUSDC],
   ["Test USDC", "What cUSDC is made from", USDC],
 ] as const;

@@ -3,12 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useConnection, useDisconnect } from "wagmi";
-import { INVOICES, VAULT } from "../lib/chain";
-import { useAccount, useClaim, useCreateCompany, useSignIn, type Side } from "../lib/account";
+import { useAccount, useClaim, useCreateCompany, useCreateVaults, useSignIn, type Side } from "../lib/account";
 import { codeOf } from "../lib/api";
 import { countries } from "../lib/countries";
 import { shorten } from "../lib/payroll";
-import { useCanPay } from "../lib/runs";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
 import { Button, buttonLook, Field, Handle, Problem } from "../ui";
@@ -114,29 +112,43 @@ function Change({ as }: { as: Side }) {
 }
 
 function NewBusiness() {
-  const { address } = useConnection();
-  const pays = useCanPay(address);
   const create = useCreateCompany();
+  const vaults = useCreateVaults();
+  const queries = useQueryClient();
+  const { want } = useAccount();
   const [draft, setDraft] = useState({ name: "", username: "", countryCode: "" });
   const [tried, setTried] = useState(false);
   const [taken, setTaken] = useState("");
   const username = cleanUsername(draft.username);
   const problems = { name: draft.name.trim() ? null : "Enter your business name", username: usernameProblem(draft.username) ?? (taken === username ? `@${taken} is taken. Try another one.` : null), country: draft.countryCode ? null : "Choose a country" };
   const show = (key: keyof typeof problems) => (tried ? problems[key] : null);
-  const submit = (e: FormEvent) => {
+  const busy = create.isPending || vaults.isPending;
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     if (Object.values(problems).some(Boolean)) return;
-    create.mutate({ name: draft.name.trim(), username, countryCode: draft.countryCode, paysFrom: { ...(pays.payroll && { payrollVaultAddress: VAULT }), ...(pays.bills && { invoicePayAddress: INVOICES }) } }, { onError: (error) => codeOf(error) === "username_taken" && setTaken(username) });
+    try {
+      const organization = await create.mutateAsync({ name: draft.name.trim(), username, countryCode: draft.countryCode });
+      // The business exists on the server; one wallet confirmation then creates its own vaults.
+      // If the wallet declines, the business still opens and its dashboard offers to create them.
+      await vaults.mutateAsync(organization.id).catch(() => null);
+    } catch (error) {
+      if (codeOf(error) === "username_taken") setTaken(username);
+    } finally {
+      want("business");
+      await queries.invalidateQueries({ queryKey: ["company"] });
+    }
   };
+  const problem = create.error && codeOf(create.error) !== "username_taken" ? explain(create.error) : null;
   return (
     <Card title="Create your business">
       <form onSubmit={submit} noValidate className="mt-5 grid gap-4">
         <Field id="name" label="Business name" problem={show("name")}>{(props) => <input {...props} value={draft.name} maxLength={120} autoComplete="organization" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />}</Field>
         <Field id="username" label="Business username" problem={show("username")} hint="Other businesses use this to pay you.">{(props) => <Handle {...props} value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} />}</Field>
         <Field id="country" label="Country" problem={show("country")}>{(props) => <Country {...props} value={draft.countryCode} onChange={(countryCode) => setDraft({ ...draft, countryCode })} />}</Field>
-        {create.error && codeOf(create.error) !== "username_taken" && <Problem>{explain(create.error)}</Problem>}
-        <Button type="submit" className="mt-1 h-12" disabled={create.isPending || pays.isLoading}>{create.isPending ? "Creating" : "Create business"}</Button>
+        {problem && <Problem>{problem}</Problem>}
+        <Button type="submit" className="mt-1 h-12" disabled={busy}>{create.isPending ? "Creating" : vaults.isPending ? "Confirm in your wallet" : "Create business"}</Button>
+        {vaults.isPending && <p className="text-sm text-muted" role="status">One confirmation creates your payroll vault and your bills vault.</p>}
       </form>
       <Change as="business" />
     </Card>

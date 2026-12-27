@@ -1,7 +1,9 @@
 import { useClearCredentials, useGrantPermit } from "@zama-fhe/react-sdk";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import type { Address } from "viem";
 import { useConnection } from "wagmi";
-import { CUSDC, INVOICES, VAULT } from "./chain";
+import { CUSDC } from "./chain";
+import { useVaults } from "./vaults";
 
 const MINUTES = 15;
 
@@ -11,6 +13,7 @@ const SessionContext = createContext<Session | null>(null);
 /** One signature opens every amount this wallet may read. It closes by itself after 15 minutes. */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { address } = useConnection();
+  const { vault, invoices } = useVaults();
   const [open, setOpen] = useState<{ endsAt: number; address: string } | null>(null);
   const grant = useGrantPermit();
   const { mutate: clear } = useClearCredentials();
@@ -34,8 +37,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const unlock = async () => {
     if (!address) return;
+    // Only the contracts on screen: the business's own vaults (or the one a link names) and the token.
+    const scope = [vault, invoices, CUSDC].filter((one): one is Address => !!one);
     try {
-      await grant.mutateAsync([VAULT, INVOICES, CUSDC]);
+      await grant.mutateAsync(scope);
       setOpen({ endsAt: Date.now() + MINUTES * 60_000, address });
     } catch {
       // shown through grant.error

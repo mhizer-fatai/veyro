@@ -3,16 +3,16 @@ import { useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 import type { Address } from "viem";
 import { useConnection } from "wagmi";
-import { INVOICES } from "../lib/chain";
 import { useAccount, useGetPaid, usePeople, useRecords, useSuppliers } from "../lib/account";
 import { byMonth, type Month, type Payment, type Task } from "../lib/dashboard";
 import { INVOICE } from "../lib/invoices";
 import { RUN, runSteps } from "../lib/payroll";
-import { addOrUndefined, useAmounts, useBudgetCapSet, useCanPay, useFunds, useInvoices, useRuns, useRunStates, useTotals, type RunListItem } from "../lib/runs";
+import { addOrUndefined, useAmounts, useBudgetCapSet, useFunds, useInvoices, useRuns, useRunStates, useTotals, type RunListItem } from "../lib/runs";
 import { reviewOf } from "../lib/records";
 import { useSession } from "../lib/session";
 import { explain } from "../lib/tx";
 import { inviteMessage } from "../lib/username";
+import { useVaults } from "../lib/vaults";
 import { Amount, buttonLook, Group, Page, Problem, Step, Title } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
 import { Copy, copyLink } from "../ui/Copy";
@@ -22,21 +22,23 @@ import { GetPaid } from "./GetPaid";
 import { Payables } from "./Payables";
 import { Payslips } from "./Payslips";
 import { fullDate, NewPayrollLink, ReadError } from "./Runs";
+import { VaultSetup } from "./Vaults";
 
-/** The first screen: payslips for an employee, the whole business for whoever pays from it, and what comes in for every other business. */
+/** The first screen: payslips for an employee, the whole business for its owner, and the vaults step before a business can pay. */
 export function Home() {
   const { address } = useConnection();
-  const { side } = useAccount();
-  const pays = useCanPay(address);
+  const { side, company } = useAccount();
+  const { payroll, bills, loading } = useVaults();
   const runs = useRuns();
   const head = <Title>Dashboard</Title>;
   if (side === "employee") return <Payslips />;
-  if (pays.error) return <Page head={head}><ReadError error={pays.error} retry={pays.refetch} /></Page>;
-  if (pays.isLoading) return <Page head={head}><p className="text-muted" role="status">Reading BNB testnet</p></Page>;
-  if (!address || !(pays.payroll || pays.bills)) return <GetPaid />;
-  if (runs.isError) return <Page head={head}><ReadError error={runs.error} retry={runs.refetch} /></Page>;
-  if (runs.isPending) return <Page head={head}><p className="text-muted" role="status">Reading payroll from BNB testnet</p></Page>;
-  return <OwnerView address={address} runs={pays.payroll ? runs.data ?? [] : []} pays={pays} />;
+  if (loading) return <Page head={head}><p className="text-muted" role="status">Opening your business</p></Page>;
+  if (!company) return <GetPaid />;
+  if (!payroll && !bills) return <Page head={head}><VaultSetup /></Page>;
+  if (!address) return <GetPaid />;
+  if (payroll && runs.isError) return <Page head={head}><ReadError error={runs.error} retry={runs.refetch} /></Page>;
+  if (payroll && runs.isPending) return <Page head={head}><p className="text-muted" role="status">Reading payroll from BNB testnet</p></Page>;
+  return <OwnerView address={address} runs={payroll ? runs.data ?? [] : []} pays={{ payroll, bills }} />;
 }
 
 function NewBillLink() {
@@ -46,10 +48,13 @@ function NewBillLink() {
 
 function OwnerView({ address, runs, pays }: { address: Address; runs: RunListItem[]; pays: { payroll: boolean; bills: boolean } }) {
   const session = useSession();
+  const { vault, invoices: invoicePay } = useVaults();
+  // Every shareable link names the vaults it needs, so anyone can open it.
+  const query = `?view=private${vault ? `&vault=${vault}` : ""}${invoicePay ? `&bills=${invoicePay}` : ""}`;
   const every = useInvoices();
   const invoices = pays.bills ? every.invoices : [];
   const paid = invoices.filter((invoice) => invoice.status === INVOICE.PAID);
-  const bills = useAmounts([...invoices.map((invoice) => invoice.net), ...paid.map((invoice) => invoice.wht)], INVOICES, address, session.unlocked);
+  const bills = useAmounts([...invoices.map((invoice) => invoice.net), ...paid.map((invoice) => invoice.wht)], invoicePay, address, session.unlocked);
   const bank = useFunds(address, session.unlocked, "bills");
   const states = useRunStates(runs.map((run) => run.id));
   const funds = useFunds(address, session.unlocked);
@@ -79,10 +84,10 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
           ...(pays.bills ? [{ name: "Bills", to: "/app/funds?for=bills", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), tax: taxOf("suppliers") }] : []),
         ]} />
         <Months payments={payments} />
-        <ActivePayroll runs={runs} query="?view=private" net={(id) => nets.get(id)} />
+        <ActivePayroll runs={runs} query={query} net={(id) => nets.get(id)} />
         <Waiting />
         <Incoming />
-        <Payables runs={runs} invoices={invoices} query="?view=private" net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
+        <Payables runs={runs} invoices={invoices} query={query} net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
       </div>
       {hidden > 0 && <p className="mt-4 text-sm text-muted">{hidden} {hidden === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
     </Page>

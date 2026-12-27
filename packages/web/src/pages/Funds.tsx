@@ -4,11 +4,12 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import type { Address } from "viem";
 import { useConnection, usePublicClient } from "wagmi";
-import { CHAIN_ID, CUSDC, INVOICES, USDC, VAULT } from "../lib/chain";
+import { CHAIN_ID, CUSDC, USDC } from "../lib/chain";
 import { formatAmount, parseAmount } from "../lib/payroll";
 import { cusdcAbi, erc20Abi, useFunds, type Pot } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
+import { useVaults } from "../lib/vaults";
 import { Amount, Box, Button, Countdown, field, FieldError, Page, Problem, Statement, Title } from "../ui";
 import { ReadError } from "./Runs";
 
@@ -23,8 +24,10 @@ const head = <Title>Funds</Title>;
 
 function OwnerFunds({ address }: { address: Address }) {
   const session = useSession();
+  const { vault, invoices: invoicePay } = useVaults();
   const [params, setParams] = useSearchParams();
   const pot: Pot = params.get("for") === "bills" ? "bills" : "payroll";
+  const destination = pot === "payroll" ? vault : invoicePay;
   const funds = useFunds(address, session.unlocked, pot);
   const client = usePublicClient({ chainId: CHAIN_ID });
   const encrypt = useEncrypt();
@@ -50,14 +53,15 @@ function OwnerFunds({ address }: { address: Address }) {
     });
   };
   const send = (amount: bigint) => {
+    if (!destination) return Promise.resolve(undefined);
     setTarget("send");
     return run(async (s) => {
       s("Encrypting on this device");
       const { encryptedValues, inputProof } = await encrypt.mutateAsync({ values: [{ type: "euint64", value: amount }], contractAddress: CUSDC, userAddress: address });
       s("Confirm in your wallet");
       const token = { address: CUSDC, abi: cusdcAbi, chainId: CHAIN_ID } as const;
-      return pot === "payroll" ? write({ ...token, functionName: "confidentialTransferAndCall", args: [VAULT, encryptedValues[0]!, inputProof, "0x"] })
-        : write({ ...token, functionName: "confidentialTransfer", args: [INVOICES, encryptedValues[0]!, inputProof] });
+      return pot === "payroll" ? write({ ...token, functionName: "confidentialTransferAndCall", args: [destination, encryptedValues[0]!, inputProof, "0x"] })
+        : write({ ...token, functionName: "confidentialTransfer", args: [destination, encryptedValues[0]!, inputProof] });
     });
   };
 

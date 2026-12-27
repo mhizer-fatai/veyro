@@ -262,6 +262,8 @@ export async function listInvoices(
 export interface IncomingInvoiceRecord extends InvoiceRecord {
   buyerOrgName: string;
   buyerOrgUsername: string;
+  /** The buyer's own bills vault; the encrypted invoice handles live on this contract. */
+  buyerInvoicePayAddress: string | null;
 }
 
 export interface IncomingInvoiceSummary {
@@ -269,13 +271,18 @@ export interface IncomingInvoiceSummary {
   paid: number;
 }
 
-type IncomingRow = InvoiceRow & { buyer_org_name: string; buyer_org_username: string };
+type IncomingRow = InvoiceRow & {
+  buyer_org_name: string;
+  buyer_org_username: string;
+  buyer_invoice_pay_address: string | null;
+};
 
 const INCOMING_COLUMNS = `i.id, i.org_id, i.vendor_id, i.onchain_invoice_id, i.reference_hash, i.invoice_number,
   i.po_number, to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.wht_bps, i.status, i.amount_handle,
   i.wht_handle, i.net_handle, i.attachment_sha256, i.created_by, i.confirmed_by, i.tx_hash_created,
   i.tx_hash_paid, i.tx_hash_cancelled, i.created_at, i.paid_at,
-  b.name AS buyer_org_name, b.username AS buyer_org_username`;
+  b.name AS buyer_org_name, b.username AS buyer_org_username,
+  b.invoice_pay_address AS buyer_invoice_pay_address`;
 
 const INCOMING_FROM = `FROM invoices i
   JOIN vendors v ON v.id = i.vendor_id
@@ -290,6 +297,7 @@ function mapIncoming(row: IncomingRow): IncomingInvoiceRecord {
     ...mapInvoice(row),
     buyerOrgName: row.buyer_org_name,
     buyerOrgUsername: row.buyer_org_username,
+    buyerInvoicePayAddress: row.buyer_invoice_pay_address,
   };
 }
 

@@ -14,8 +14,8 @@ npm --workspace @veyro/web run build
 | Page | What it does |
 |---|---|
 | `/` | The public page. It loads no wallet or encryption code. "Get started" fetches that first, then moves |
-| `/app/start` | The way in: Business or Employee, then the wallet and one signature, then a new business or a username to claim. `?as=employee&claim=ada` opens the claim with the username filled in |
-| `/app` | For a business that pays: four figures (available, open to pay, after payment, tax withheld), each split by account, what was paid by month, the active payroll, pending claims, the business username, and one table of payrolls and bills with the owner's next action. The table is always last, so nothing uneven hangs below it. For any other business: Get paid. For an employee: their payslips |
+| `/app/start` | The way in: Business or Employee, then the wallet and one signature, then a new business (the wallet also creates its payroll vault and bills vault in one confirmation) or a username to claim. `?as=employee&claim=ada` opens the claim with the username filled in |
+| `/app` | For a business with vaults: four figures (available, open to pay, after payment, tax withheld), each split by account, what was paid by month, the active payroll, pending claims, the business username, and one table of payrolls and bills with the owner's next action. The table is always last, so nothing uneven hangs below it. A business without vaults yet sees "Create your vaults". For an employee: their payslips |
 | `/app/payroll` | Every payroll, newest first, by state |
 | `/app/new` | Sets the first budget cap, then creates a payroll with pay encrypted in the browser. Only employees who claimed their username can be paid |
 | `/app/run/:id` | Public view, and a private view for the owner and each paid person. The owner confirms, checks the budget, pays or cancels here. Links each step to its transaction. Open to anyone, without an account |
@@ -37,12 +37,13 @@ The app needs `packages/backend`. Set `VITE_API_URL` to its address, or leave it
 - `src/lib/api.ts` sends the calls. `src/lib/account.tsx` holds sign-in, both kinds of account, people, suppliers and records. Never send it an amount.
 - Sign-in is one free signature. The token stays in this tab (`sessionStorage`) and only works for the wallet that signed.
 - One wallet can own a business and be an employee of another. `useAccount` says which one is on screen, and the foot of the navigation switches.
-- **There is one payroll contract and one bill contract, and each has one owner.** Only that wallet can create, check and pay, so only it sees Payroll, Bills and Funds (`useCanPay`). Every other business can set up its people and suppliers, and get paid.
+- **Every business has its own payroll vault and bills vault, issued by `VeyroVaults`.** Creating a business asks the wallet for one confirmation that creates both (`createBusinessVaults`), then saves their addresses on the business's record. Only the owner of a vault can create, check and pay on it. A business without vaults yet sees **Create your vaults** on the dashboard (and in Settings); it can still set up people and suppliers, and get paid.
+- `src/lib/vaults.tsx` picks the contracts for whatever is on screen: a business's own vaults, an employee's employer payroll vault, or the vaults a shared link names (`?vault=0x…` for a payroll, `?bills=0x…` for a bill). Links to runs and bills carry those parameters, so an owner, a paid person or a supplier can open them.
 - After a payroll or a bill is created, the app reads its encrypted references back from the contract and records them. If that fails, its page offers it again.
 - The owner confirms every payroll before the budget check and every bill before the payment. **The contracts do not know about this step**, so an owner who calls them directly can skip it.
 - The chain is ahead of the records after every step. The app compares the two and sends what is missing (`missingPosts` in `src/lib/records.ts`, `missingInvoicePosts` in `src/lib/invoices.ts`), so a closed tab does no harm.
 
-- Addresses come from `packages/contracts/deployments/97.json`, ABIs from `packages/contracts/abis`.
+- Addresses of `VeyroVaults`, cUSDC and the test USDC come from `packages/contracts/deployments/97.json`; each business's vault addresses come from its server record. ABIs come from `packages/contracts/abis`.
 - One signature unlocks amounts. The app clears the keys after 15 minutes, on wallet change, and when the tab closes. They are kept in memory only.
 - The contract lets nobody read its balance. `useFunds` adds up the owner's deposits and takes off paid runs. The owner cannot pay a run until this shows enough, because the token sends zero without an error when payroll is short.
 - `src/lib/dashboard.ts` and `invoiceTasks` in `src/lib/invoices.ts` decide what waits for the owner. Keep them in step with the next step on the page itself (`Next` in `src/pages/Run.tsx` and `src/pages/Bill.tsx`).
@@ -91,6 +92,6 @@ One landscape runs through the public page, the empty screens and the photo card
 
 ## Not built yet
 
-Contracts for each business, sharing a payslip, attaching the bill itself, exporting records.
+Sharing a payslip, attaching the bill itself, exporting records.
 
-The run list reads events straight from the RPC, 9,999 blocks at a time. It gets slower as the chain grows.
+Each vault's run list, bill list and deposits are read from its own events, starting at the block `VeyroVaults` was deployed, 9,999 blocks at a time. It gets slower as the chain grows.

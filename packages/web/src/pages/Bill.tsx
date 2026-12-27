@@ -4,21 +4,20 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { invoicePayAbi } from "../generated/abi";
-import { CHAIN_ID, INVOICES } from "../lib/chain";
+import { CHAIN_ID } from "../lib/chain";
 import { useCompany, useConfirmInvoice, useGetPaid, useInvoiceBook, useNames, useSignIn } from "../lib/account";
 import { dueNote, formatDay, INVOICE, invoiceReview, invoiceSteps } from "../lib/invoices";
 import { checkMath, formatAmount, formatRate, shorten } from "../lib/payroll";
-import { useAmounts, useCanPay, useFunds, useInvoice, useRunTxs, type Invoice as InvoiceData } from "../lib/runs";
+import { useAmounts, useFunds, useInvoice, useInvoiceOwner, useRunTxs, type Invoice as InvoiceData } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
+import { useVaults } from "../lib/vaults";
 import { Amount, Back, dangerLook, Group, Line, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
 import { AccessNote, linkLook, ViewSwitch, type View } from "../ui/Access";
 import { addFunds, NextStep, Proof, Steps, useReview, useJustPaid, type Step } from "../ui/NextStep";
 import { useAsk } from "../ui/Ask";
 import { MissingDetails } from "./NewBill";
 import { fullDate, ReadError } from "./Runs";
-
-const call = { address: INVOICES, abi: invoicePayAbi, chainId: CHAIN_ID } as const;
 
 export function Bill() {
   const { id = "" } = useParams();
@@ -37,8 +36,9 @@ function Loaded({ id }: { id: Hex }) {
   const { invoice, missing, error, refetch } = useInvoice(id);
   const { address } = useConnection();
   const session = useSession();
-  const role = useCanPay(address);
-  const isOwner = role.bills;
+  const { invoices: invoicePay } = useVaults();
+  const owner = useInvoiceOwner();
+  const isOwner = !!address && owner.data?.toLowerCase() === address.toLowerCase();
   const nameOf = useNames();
   const [params] = useSearchParams();
   const book = useInvoiceBook(invoice && isOwner ? [invoice] : []);
@@ -46,15 +46,17 @@ function Loaded({ id }: { id: Hex }) {
   const isSupplier = !!invoice && !isOwner && invoice.vendor.toLowerCase() === address?.toLowerCase();
   const [view, setView] = useState<View>(params.get("view") === "private" ? "private" : "public");
   const open = view === "private" && session.unlocked;
-  const amounts = useAmounts(invoice ? [invoice.amount, invoice.wht, invoice.net] : [], INVOICES, address, open);
+  const amounts = useAmounts(invoice ? [invoice.amount, invoice.wht, invoice.net] : [], invoicePay, address, open);
   const justPaid = useJustPaid(invoice?.status, INVOICE.CREATED, INVOICE.PAID);
-  const txs = useRunTxs(id);
+  const chainTxs = useRunTxs(id);
+  const record = isSupplier ? incoming : book.recordOf(id);
+  // Steps come from this vault's events; the saved record also remembers them for shared links.
+  const txs = { ...chainTxs, ...(record?.txHashCreated ? { created: record.txHashCreated as Hex } : {}), ...(record?.txHashPaid ? { paid: record.txHashPaid as Hex } : {}), ...(record?.txHashCancelled ? { cancelled: record.txHashCancelled as Hex } : {}) };
 
   const back = isOwner ? <Back to="/app/bills">Bills</Back> : isSupplier ? <Back to="/app/get-paid">Get paid</Back> : null;
   if (missing) return <Missing />;
   if (error) return <Page head={<>{back}<Title>Bill</Title></>}><ReadError error={error} retry={refetch} /></Page>;
 
-  const record = isSupplier ? incoming : book.recordOf(id);
   const review = isSupplier ? "none" : invoiceReview(record);
   const status = invoice?.status ?? INVOICE.CREATED;
   const isOpen = status === INVOICE.CREATED;
@@ -70,7 +72,7 @@ function Loaded({ id }: { id: Hex }) {
         <div className="mt-3"><Statement total={isSupplier ? "You receive" : "Supplier receives"} value={net} news={justPaid ? "Payment sent" : undefined} facts={[{ name: "Bill total", value: <Amount value={amount} /> }, { name: "Tax withheld", value: <>{!!tax && "− "}<Amount value={tax} /></> }]} /></div>
         <div className="mt-4 grid min-h-12 content-start gap-2 text-sm text-muted">
           {adds !== undefined && (adds ? <p className="flex items-start gap-2 font-medium text-ink"><Check className="size-5 shrink-0 text-green" aria-hidden="true" />The total equals the payment plus tax.</p> : <Problem>The figures do not add up.</Problem>)}
-          <AccessNote view={view} checking={!invoice || role.isLoading || amounts.readable.isLoading} amounts={amounts} connect="Connect the wallet this bill pays, or the one that pays it." stepUnlocks={isOwner && isOpen && review === "confirmed"} quiet={isOwner && isOpen}
+          <AccessNote view={view} checking={!invoice || owner.isLoading || amounts.readable.isLoading} amounts={amounts} connect="Connect the wallet this bill pays, or the one that pays it." stepUnlocks={isOwner && isOpen && review === "confirmed"} quiet={isOwner && isOpen}
             denied="Only the business that pays and the supplier can read them." />
         </div>
         {invoice && isOpen && isOwner && <Next id={id} invoice={invoice} title={title} book={book} showAmounts={view === "private"} onUnlock={() => { setView("private"); void session.unlock(); }} />}
@@ -95,6 +97,7 @@ function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; in
   const { address } = useConnection();
   const session = useSession();
   const { company } = useCompany();
+  const { invoices: invoicePay } = useVaults();
   const { run, step, error, busy } = useAction();
   const write = useSend();
   const txs = useRunTxs(id);
@@ -114,7 +117,7 @@ function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; in
   const { left, needed } = funds;
   if (login && company && !record && !book.isLoading && !book.error) return <MissingDetails id={id} vendor={invoice.vendor} tx={txs.created} />;
 
-  const pay = () => run((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "payInvoice", args: [id] }); });
+  const pay = () => run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoice", args: [id] }); });
   // The token pays zero without an error when the money is short, so check it before offering to pay.
   const payStep = (): Step => {
     if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that the money for bills covers this one. If it is short, the supplier receives nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
@@ -134,7 +137,8 @@ function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; in
 function Cancel({ id }: { id: Hex }) {
   const { run, step, error, busy } = useAction();
   const write = useSend();
+  const { invoices: invoicePay } = useVaults();
   const ask = useAsk();
-  const cancel = async () => await ask({ title: "Cancel this bill?", note: "You cannot undo this. You can create a new one.", yes: "Cancel bill", no: "Keep it", danger: true }) && run((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "cancelInvoice", args: [id] }); });
+  const cancel = async () => await ask({ title: "Cancel this bill?", note: "You cannot undo this. You can create a new one.", yes: "Cancel bill", no: "Keep it", danger: true }) && run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "cancelInvoice", args: [id] }); });
   return <div><button type="button" className={dangerLook} onClick={cancel} disabled={busy}><Trash2 aria-hidden="true" />{step ?? "Cancel bill"}</button>{error && <Problem>{error}</Problem>}</div>;
 }

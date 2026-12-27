@@ -10,6 +10,7 @@ export const MAX_BATCH = 10;
 /** A bill in the business's records. Its amount is only ever on the chain, encrypted. */
 export type InvoiceRecord = {
   id: string;
+  orgId?: string;
   vendorId: string;
   onchainInvoiceId: Hex;
   invoiceNumber: string;
@@ -17,10 +18,21 @@ export type InvoiceRecord = {
   dueDate: string | null;
   status: "DRAFT" | "APPROVED" | "PAID" | "CANCELLED";
   createdBy: string | null;
+  /** Encrypted references, written when the bill is recorded from the chain. */
+  amountHandle?: Hex;
+  whtHandle?: Hex;
+  netHandle?: Hex;
+  referenceHash?: Hex;
+  whtBps?: number;
+  txHashCreated?: string | null;
+  txHashPaid?: string | null;
+  txHashCancelled?: string | null;
+  createdAt?: string;
+  paidAt?: string | null;
 };
 
-/** A bill another business has to pay to this one. */
-export type IncomingRecord = InvoiceRecord & { buyerOrgName: string; buyerOrgUsername: string };
+/** A bill another business has to pay to this one. Its encrypted handles live on the buyer's bills vault. */
+export type IncomingRecord = InvoiceRecord & { buyerOrgName: string; buyerOrgUsername: string; buyerInvoicePayAddress: string | null };
 
 export const invoiceReview = (record?: Pick<InvoiceRecord, "status">): Review => (!record ? "none" : record.status === "DRAFT" ? "draft" : "confirmed");
 

@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { Hex } from "viem";
 import { useConnection } from "wagmi";
-import { INVOICES, VAULT } from "../lib/chain";
 import { useInvoiceBook, useNames, useRecords } from "../lib/account";
 import { runTask, type Task } from "../lib/dashboard";
 import { dueNote, formatDay, INVOICE, invoiceReview, invoiceStatus, invoiceTasks } from "../lib/invoices";
@@ -11,6 +10,7 @@ import { formatRate, RUN, runStatus, shorten, toneOf } from "../lib/payroll";
 import { reviewOf } from "../lib/records";
 import { useAmounts, useRun, useRunStates, type Invoice, type RunListItem } from "../lib/runs";
 import { useSession } from "../lib/session";
+import { useVaults } from "../lib/vaults";
 import { Amount, Chip, Group } from "../ui";
 import { linkLook } from "../ui/Access";
 import { useGo } from "../ui/motion";
@@ -128,9 +128,10 @@ export function Payables({ runs, invoices, net, left, query }: Props) {
 function RunParts({ id, people }: { id: Hex; people: number }) {
   const { address } = useConnection();
   const { unlocked } = useSession();
+  const { vault } = useVaults();
   const { slips } = useRun(id);
   const nameOf = useNames();
-  const { read } = useAmounts(slips.flatMap((slip) => [slip.gross, slip.tax, slip.net]), VAULT, address, unlocked);
+  const { read } = useAmounts(slips.flatMap((slip) => [slip.gross, slip.tax, slip.net]), vault, address, unlocked);
   return (
     <>
       <div className="more-row more-head" aria-hidden="true"><span>Person</span><span>Gross</span><span>Tax</span><span>Net</span></div>
@@ -151,7 +152,8 @@ function RunParts({ id, people }: { id: Hex; people: number }) {
 function InvoiceParts({ invoice }: { invoice: Invoice }) {
   const { address } = useConnection();
   const { unlocked } = useSession();
-  const { read } = useAmounts([invoice.amount, invoice.wht, invoice.net], INVOICES, address, unlocked);
+  const { invoices } = useVaults();
+  const { read } = useAmounts([invoice.amount, invoice.wht, invoice.net], invoices, address, unlocked);
   const parts = [["Bill amount", invoice.amount], [`Tax withheld, ${formatRate(invoice.whtBps)}`, invoice.wht], ["Net to supplier", invoice.net]] as const;
   return <dl className="more-parts">{parts.map(([name, handle]) => <div key={name}><dt>{name}</dt><dd><Amount value={read(handle)} /></dd></div>)}</dl>;
 }

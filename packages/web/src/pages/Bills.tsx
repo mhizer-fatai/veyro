@@ -4,13 +4,14 @@ import { Link } from "react-router";
 import type { Hex } from "viem";
 import { useConnection } from "wagmi";
 import { invoicePayAbi } from "../generated/abi";
-import { CHAIN_ID, INVOICES } from "../lib/chain";
+import { CHAIN_ID } from "../lib/chain";
 import { useInvoiceBook, useNames } from "../lib/account";
 import { dueNote, INVOICE, invoiceReview, invoiceStatus, MAX_BATCH, type IncomingRecord, type InvoiceRecord } from "../lib/invoices";
 import { formatAmount, shorten, toneOf, type Review } from "../lib/payroll";
 import { useAmounts, useFunds, useInvoices, type Invoice } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { useAction, useSend } from "../lib/tx";
+import { useVaults } from "../lib/vaults";
 import { Amount, Button, buttonLook, Chip, Group, Page, Problem, Statement, Title, WalletMark } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
@@ -24,6 +25,8 @@ export function NewBillLink({ kind = "primary" }: { kind?: "primary" | "quiet" }
 
 type ListProps = {
   title: ReactNode; invoices: readonly Invoice[]; query?: string; action?: ReactNode; footer?: ReactNode;
+  /** Where each row opens. Defaults to the bill page on this business's bills vault. */
+  href?: (invoice: Invoice) => string;
   /** Bills that pay the reader: who pays them stands under the number. */
   incoming?: ReadonlyMap<Hex, IncomingRecord>;
   recordOf?: (id: Hex) => InvoiceRecord | undefined;
@@ -35,7 +38,7 @@ type ListProps = {
 };
 
 /** Bills in one group. A business sees the supplier's name and the number. A supplier sees the number and who pays. */
-export function InvoiceList({ title, invoices, action, footer, recordOf, reviewOf, net, query = net ? "?view=private" : "", picked, pick, incoming }: ListProps) {
+export function InvoiceList({ title, invoices, action, footer, recordOf, reviewOf, net, query = net ? "?view=private" : "", href, picked, pick, incoming }: ListProps) {
   const nameOf = useNames();
   const { link } = useGo();
   const cols = { "--cols": `10.5rem ${net ? "6.5rem" : "1.25rem"}` } as CSSProperties;
@@ -44,7 +47,7 @@ export function InvoiceList({ title, invoices, action, footer, recordOf, reviewO
       <div className="cols cols-head" style={cols} aria-hidden="true"><span className={pick ? "pl-9" : ""}>{incoming ? "Bill" : "Supplier"}</span><span>Status</span>{net && <span className="text-right">Net, cUSDC</span>}</div>
       <ul>
         {invoices.map((invoice) => {
-          const from = incoming?.get(invoice.id), record = from ?? recordOf?.(invoice.id), to = `/app/bills/${invoice.id}${query}`;
+          const from = incoming?.get(invoice.id), record = from ?? recordOf?.(invoice.id), to = href ? href(invoice) : `/app/bills/${invoice.id}${query}`;
           const status = from && invoice.status === INVOICE.CREATED ? "Awaiting payment" : invoiceStatus(invoice.status, reviewOf?.(invoice.id)), due = dueNote(record?.dueDate, invoice.status);
           const name = from ? from.invoiceNumber : nameOf(invoice.vendor) ?? shorten(invoice.vendor);
           const note = [from ? `From ${from.buyerOrgName}` : record?.invoiceNumber, due ? null : fullDate(Number(invoice.paidAt || invoice.createdAt))].filter(Boolean).join(", ");
@@ -76,18 +79,20 @@ export function InvoiceList({ title, invoices, action, footer, recordOf, reviewO
 export function Bills() {
   const { address } = useConnection();
   const session = useSession();
+  const { invoices: invoicePay } = useVaults();
   const data = useInvoices();
   const { invoices } = data;
   const book = useInvoiceBook(invoices);
-  const amounts = useAmounts(invoices.map((invoice) => invoice.net), INVOICES, address, session.unlocked);
+  const amounts = useAmounts(invoices.map((invoice) => invoice.net), invoicePay, address, session.unlocked);
   const funds = useFunds(address, session.unlocked, "bills");
+  const query = `?view=private${invoicePay ? `&bills=${invoicePay}` : ""}`;
   if (data.error) return <Page head={<Title>Bills</Title>}><ReadError error={data.error} retry={data.refetch} /></Page>;
   if (data.isPending) return <Page head={<Title>Bills</Title>}><p className="text-muted" role="status">Reading bills from BNB testnet</p></Page>;
   // A bill the records missed cannot be paid either, so it waits with the ones to confirm.
   const reviewOf = (id: Hex): Review => { const review = invoiceReview(book.recordOf(id)); return review === "none" && !book.isLoading ? "draft" : review; };
   const byDue = (a: Invoice, b: Invoice) => (book.recordOf(a.id)?.dueDate ?? "9").localeCompare(book.recordOf(b.id)?.dueDate ?? "9");
   const open = invoices.filter((invoice) => invoice.status === INVOICE.CREATED).sort(byDue);
-  const list = { recordOf: book.recordOf, reviewOf, net: amounts.read };
+  const list = { recordOf: book.recordOf, reviewOf, net: amounts.read, query };
   const ready = open.filter((one) => reviewOf(one.id) === "confirmed"), waiting = open.filter((one) => reviewOf(one.id) !== "confirmed"), closed = invoices.filter((one) => one.status !== INVOICE.CREATED);
   const problem = book.error ?? amounts.error ?? funds.error;
   return (
@@ -115,8 +120,9 @@ function Money({ funds }: { funds: ReturnType<typeof useFunds> }) {
 }
 
 /** Confirmed bills. The owner ticks the ones to pay and sends them in one transaction. */
-function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: Pick<ListProps, "recordOf" | "reviewOf" | "net">; left?: bigint; hidden: number }) {
+function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: Pick<ListProps, "recordOf" | "reviewOf" | "net" | "query">; left?: bigint; hidden: number }) {
   const session = useSession();
+  const { invoices: invoicePay } = useVaults();
   const { run, step, error, busy } = useAction();
   const write = useSend();
   const ask = useAsk();
@@ -131,7 +137,7 @@ function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: 
   const short = left !== undefined && total !== undefined && total > left ? total - left : 0n;
   const pay = async () => {
     if (short && !await ask({ title: "Pay without a full funds check?", note: "If the money for bills is short, some suppliers receive nothing.", yes: "Pay anyway" })) return;
-    void run((s) => { s("Confirm in your wallet"); return write({ address: INVOICES, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoiceBatch", args: [chosen.map(({ id }) => id)] }); });
+    void run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoiceBatch", args: [chosen.map(({ id }) => id)] }); });
   };
   // The token pays zero without an error when the money is short, so the total has to be known first.
   const blocked = short > 0n && hidden === 0;

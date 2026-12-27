@@ -5,13 +5,14 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
-import { CHAIN_ID, VAULT } from "../lib/chain";
+import { CHAIN_ID } from "../lib/chain";
 import { useAddRecord, useConfirmRun, useNames, useRecord } from "../lib/account";
 import { checkMath, formatAmount, formatRate, RUN, runSteps, type RunState } from "../lib/payroll";
 import { reviewOf } from "../lib/records";
-import { useAmounts, useCanPay, useFunds, useKnownRun, useRun, useRunTxs } from "../lib/runs";
+import { useAmounts, useFunds, useKnownRun, useRun, useRunTxs, useVaultOwner } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
+import { useVaults } from "../lib/vaults";
 import { Amount, Back, dangerLook, Group, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
 import { AccessNote, linkLook, ViewSwitch, type View } from "../ui/Access";
 import { addFunds, NextStep, Proof, Steps, useReview, useJustPaid, type Step } from "../ui/NextStep";
@@ -47,8 +48,9 @@ function LoadedRun({ id }: { id: Hex }) {
 /** The page stands right away with locked amounts, and fills in when the run arrives. */
 function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state?: RunState; run?: RunData; slips: readonly Slip[] }) {
   const { address } = useConnection();
-  const role = useCanPay(address);
-  const isOwner = role.payroll;
+  const { vault } = useVaults();
+  const role = useVaultOwner();
+  const isOwner = !!address && role.data?.toLowerCase() === address.toLowerCase();
   const session = useSession();
   const [params] = useSearchParams();
   const asked = params.get("view") === "private"; // links from Payslips open the private view
@@ -62,7 +64,7 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
   const mine = slips.filter((s) => isOwner || s.employee.toLowerCase() === address?.toLowerCase());
   const handles = [...mine.flatMap((s) => [s.gross, s.tax, s.net]), ...(run && isOwner ? [run.totalGross, run.totalTax, run.totalNet] : [])];
   const open = view === "private" && session.unlocked;
-  const amounts = useAmounts(handles, VAULT, address, open);
+  const amounts = useAmounts(handles, vault, address, open);
   const { read } = amounts;
 
   // On their own payslip, people see their row only.
@@ -139,6 +141,7 @@ function People({ rows }: { rows: PersonRow[] }) {
 function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: RunData; name: string; record: ReturnType<typeof useRecord>; showAmounts: boolean; onUnlock: () => void }) {
   const { run: act, step, error, busy } = useAction();
   const write = useSend();
+  const { vault } = useVaults();
   const { mutateAsync: decryptPublic } = useDecryptPublicValues();
   const txs = useRunTxs(id);
   const add = useAddRecord(), confirm = useConfirmRun(), ask = useAsk();
@@ -148,7 +151,7 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
     add: { ...add, step: { title: add.isPending ? "Saving" : "Add to records", icon: <FolderInput aria-hidden="true" />, note: "This payroll is on the blockchain, but not in your records yet. Add it, then confirm it.", go: () => add.mutate({ id, tx: txs.created }) } },
     summary: <p className="font-medium text-ink">{name}, {count} to pay.</p>,
   });
-  const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
+  const call = { address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 
   const request = () => act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "requestBudgetCheck", args: [id] }); });
   const certify = () => act(async (s) => {
@@ -194,8 +197,9 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
 function CancelRun({ id }: { id: Hex }) {
   const { run: act, step, error, busy } = useAction();
   const write = useSend();
+  const { vault } = useVaults();
   const ask = useAsk();
-  const cancel = async () => await ask({ title: "Cancel this payroll?", note: "You cannot undo this. You can create a new one.", yes: "Cancel payroll", no: "Keep it", danger: true }) && act((s) => { s("Confirm in your wallet"); return write({ address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "cancelRun", args: [id] }); });
+  const cancel = async () => await ask({ title: "Cancel this payroll?", note: "You cannot undo this. You can create a new one.", yes: "Cancel payroll", no: "Keep it", danger: true }) && act((s) => { s("Confirm in your wallet"); return write({ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "cancelRun", args: [id] }); });
   return (
     <div>
       <button type="button" className={dangerLook} onClick={cancel} disabled={busy}><Trash2 aria-hidden="true" />{step ?? "Cancel payroll"}</button>

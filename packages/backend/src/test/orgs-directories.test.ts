@@ -305,11 +305,18 @@ describe("employees by username: add, claim, release", () => {
     expect(lockedRename.status).toBe(409);
     expect(lockedRename.body.error).toBe("conflict");
 
-    // Employee portal identity lists the employment.
+    // Employee portal identity lists the employment, including the employer's payroll vault.
+    const vaultAddr = `0x${"ab".repeat(20)}`;
+    expect((await h.patch(`/api/v1/orgs/${fx.org.id}`, fx.owner.token, { payrollVaultAddress: vaultAddr })).status).toBe(200);
     const mine = await h.get("/api/v1/me/employee", kemi.token);
     expect(mine.status).toBe(200);
     expect(mine.body.items).toEqual([
-      expect.objectContaining({ employeeId: employee.id, orgName: "Acme Nigeria Ltd", username: "kemi.ok" }),
+      expect.objectContaining({
+        employeeId: employee.id,
+        orgName: "Acme Nigeria Ltd",
+        username: "kemi.ok",
+        payrollVaultAddress: vaultAddr,
+      }),
     ]);
   });
 

@@ -1,11 +1,11 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router";
 import { useConnection } from "wagmi";
-import { VAULT } from "../lib/chain";
 import { useAccount } from "../lib/account";
 import { useAmounts, useMyPayslips } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { formatRate } from "../lib/payroll";
+import { useVaults } from "../lib/vaults";
 import { Amount, Group, Page, Statement } from "../ui";
 import { LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
@@ -16,10 +16,11 @@ export function Payslips() {
   const { address } = useConnection();
   const { jobs } = useAccount();
   const session = useSession();
+  const { vault } = useVaults();
   const mine = useMyPayslips(address);
   const { link } = useGo();
   const slips = mine.payslips;
-  const amounts = useAmounts(slips.flatMap((slip) => [slip.gross, slip.tax, slip.net]), VAULT, address, session.unlocked);
+  const amounts = useAmounts(slips.flatMap((slip) => [slip.gross, slip.tax, slip.net]), vault, address, session.unlocked);
   const job = jobs[0];
   const head = <><LockHead title="My payslips" canUnlock={slips.length > 0} />{jobs.map((one) => <p key={one.employeeId} className="mt-1 text-muted">@{one.username}, Employee at {one.orgName}</p>)}</>;
   if (mine.error) return <Page head={head}><ReadError error={mine.error} retry={mine.refetch} /></Page>;
@@ -33,7 +34,7 @@ export function Payslips() {
         <div className="cols cols-head" style={cols} aria-hidden="true"><span>Payroll</span><span className="text-right">Tax</span><span className="text-right">Net, cUSDC</span></div>
         <ul>
           {slips.map((slip) => {
-            const to = `/app/run/${slip.run.id}?view=private`;
+            const to = `/app/run/${slip.run.id}?view=private${vault ? `&vault=${vault}` : ""}`;
             return (
               <li key={slip.net} data-run={slip.run.id} className="border-t border-line first:border-0">
                 <Link to={to} onClick={link(to, "match")} className="cols group min-h-18 py-3" style={cols}>

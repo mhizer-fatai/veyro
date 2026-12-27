@@ -5,6 +5,7 @@ import { WagmiProvider } from "wagmi";
 import { SideProvider, SignInProvider } from "./lib/account";
 import { wagmiConfig, zamaConfig } from "./lib/chain";
 import { SessionProvider } from "./lib/session";
+import { VaultsProvider } from "./lib/vaults";
 import { Bill } from "./pages/Bill";
 import { Bills } from "./pages/Bills";
 import { Employees } from "./pages/Employees";
@@ -29,38 +30,40 @@ export default function App() {
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
         <ZamaProvider config={zamaConfig}>
-          <SessionProvider>
-            <SignInProvider>
-              <SideProvider>
-                <AskProvider>
-                  <Routes>
-                    <Route path="start" element={<Start />} />
-                    <Route element={<Shell />}>
-                      <Route index element={<Home />} />
-                      <Route path="run/:id" element={<Run />} />
-                      <Route path="bills/:id" element={<Bill />} />
-                      <Route path="settings" element={<Settings />} />
-                      <Route element={<Only side="business" />}>
-                        <Route path="get-paid" element={<GetPaid />} />
-                        <Route path="employees" element={<Employees />} />
-                        <Route path="suppliers" element={<Suppliers />} />
-                        <Route element={<Pays pot="payroll" />}>
-                          <Route path="payroll" element={<Payroll />} />
-                          <Route path="new" element={<NewRun />} />
+          <SignInProvider>
+            <SideProvider>
+              <VaultsProvider>
+                <SessionProvider>
+                  <AskProvider>
+                    <Routes>
+                      <Route path="start" element={<Start />} />
+                      <Route element={<Shell />}>
+                        <Route index element={<Home />} />
+                        <Route path="run/:id" element={<Run />} />
+                        <Route path="bills/:id" element={<Bill />} />
+                        <Route path="settings" element={<Settings />} />
+                        <Route element={<Only side="business" />}>
+                          <Route path="get-paid" element={<GetPaid />} />
+                          <Route path="employees" element={<Employees />} />
+                          <Route path="suppliers" element={<Suppliers />} />
+                          <Route element={<Pays pot="payroll" />}>
+                            <Route path="payroll" element={<Payroll />} />
+                            <Route path="new" element={<NewRun />} />
+                          </Route>
+                          <Route element={<Pays pot="bills" />}>
+                            <Route path="bills" element={<Bills />} />
+                            <Route path="bills/new" element={<NewBill />} />
+                          </Route>
+                          <Route element={<Pays />}><Route path="funds" element={<Funds />} /></Route>
                         </Route>
-                        <Route element={<Pays pot="bills" />}>
-                          <Route path="bills" element={<Bills />} />
-                          <Route path="bills/new" element={<NewBill />} />
-                        </Route>
-                        <Route element={<Pays />}><Route path="funds" element={<Funds />} /></Route>
+                        <Route path="*" element={<Navigate to="/app" replace />} />
                       </Route>
-                      <Route path="*" element={<Navigate to="/app" replace />} />
-                    </Route>
-                  </Routes>
-                </AskProvider>
-              </SideProvider>
-            </SignInProvider>
-          </SessionProvider>
+                    </Routes>
+                  </AskProvider>
+                </SessionProvider>
+              </VaultsProvider>
+            </SideProvider>
+          </SignInProvider>
         </ZamaProvider>
       </QueryClientProvider>
     </WagmiProvider>

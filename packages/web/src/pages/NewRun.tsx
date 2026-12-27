@@ -5,18 +5,18 @@ import { Link } from "react-router";
 import { getAddress, type Address } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
-import { CHAIN_ID, VAULT } from "../lib/chain";
+import { CHAIN_ID } from "../lib/chain";
 import { useAddRecord, usePeople, type Employee } from "../lib/account";
 import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, taxOf } from "../lib/payroll";
 import { useBudgetCapSet } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
 import { inviteMessage } from "../lib/username";
+import { useVaults } from "../lib/vaults";
 import { Amount, Back, Box, Button, buttonLook, Chip, field, Field, FieldError, Page, Problem, Statement, Title, WalletMark } from "../ui";
 import { Copy, copyLink } from "../ui/Copy";
 import { useGo } from "../ui/motion";
 import { ReadError } from "./Runs";
 
-const call = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
 const head = <><Back to="/app/payroll">Payroll</Back><Title>New payroll</Title></>;
 
 export function NewRun() {
@@ -51,6 +51,7 @@ const Waiting = ({ people }: { people: Employee[] }) => (
 );
 
 function BudgetCap({ address }: { address: Address }) {
+  const { vault } = useVaults();
   const [value, setValue] = useState("");
   const [invalid, setInvalid] = useState(false);
   const encrypt = useEncrypt();
@@ -60,12 +61,12 @@ function BudgetCap({ address }: { address: Address }) {
     e.preventDefault();
     const amount = parseAmount(value);
     setInvalid(amount === null);
-    if (amount === null) return;
+    if (amount === null || !vault) return;
     void run(async (s) => {
       s("Encrypting on this device");
-      const { encryptedValues, inputProof } = await encrypt.mutateAsync({ values: [{ type: "euint64", value: amount }], contractAddress: VAULT, userAddress: address });
+      const { encryptedValues, inputProof } = await encrypt.mutateAsync({ values: [{ type: "euint64", value: amount }], contractAddress: vault, userAddress: address });
       s("Confirm in your wallet");
-      return write({ ...call, functionName: "setBudgetCap", args: [encryptedValues[0]!, inputProof] });
+      return write({ address: vault, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "setBudgetCap", args: [encryptedValues[0]!, inputProof] });
     });
   };
   return (
@@ -85,6 +86,7 @@ function BudgetCap({ address }: { address: Address }) {
 /** Everyone who claimed their username is in the form already, with their wallet and tax rate. Leaving the pay empty leaves that person out. */
 function RunForm({ address, team, waiting }: { address: Address; team: Employee[]; waiting: Employee[] }) {
   const { go } = useGo();
+  const { vault } = useVaults();
   const addRecord = useAddRecord();
   const [label, setLabel] = useState("");
   const [pay, setPay] = useState<Record<string, string>>({});
@@ -101,15 +103,15 @@ function RunForm({ address, team, waiting }: { address: Address; team: Employee[
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!label.trim() || !paid.length || tooMany || people.length !== paid.length) return;
+    if (!label.trim() || !paid.length || tooMany || people.length !== paid.length || !vault) return;
     const id = newRunId();
     const done = await run(async (s) => {
       s("Encrypting on this device");
-      const { encryptedValues, inputProof } = await encrypt.mutateAsync({ values: people.map((p) => ({ type: "euint64" as const, value: p.gross })), contractAddress: VAULT, userAddress: address });
+      const { encryptedValues, inputProof } = await encrypt.mutateAsync({ values: people.map((p) => ({ type: "euint64" as const, value: p.gross })), contractAddress: vault, userAddress: address });
       s("Confirm in your wallet");
-      return write({ ...call, functionName: "createPayrollRun", args: [id, label.trim(), people.map((p) => p.wallet), [...encryptedValues], people.map((p) => p.taxBps), inputProof] });
+      return write({ address: vault, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "createPayrollRun", args: [id, label.trim(), people.map((p) => p.wallet), [...encryptedValues], people.map((p) => p.taxBps), inputProof] });
     }, (s, tx) => { s("Saving to your records"); return addRecord.mutateAsync({ id, tx }); });
-    if (done) go(`/app/run/${id}?view=private`, "match");
+    if (done) go(`/app/run/${id}?view=private&vault=${vault}`, "match");
   };
 
   return (

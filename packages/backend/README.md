@@ -119,14 +119,14 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 | `GET` | `/orgs/:orgId/get-paid` | Incoming bills where `vendors.supplier_org_id = :orgId`; only `APPROVED`, `PAID`, `CANCELLED` are visible (buyer drafts stay private). Returns `{ items, total, summary: { awaitingPayment, paid }, limit, offset }`; supports `status`, pagination |
 | `GET` | `/orgs/:orgId/get-paid/:invoiceId` | One incoming bill, read-only |
 
-Each incoming item is the invoice plus `buyerOrgName` and `buyerOrgUsername`.
+Each incoming item is the invoice plus `buyerOrgName`, `buyerOrgUsername` and `buyerInvoicePayAddress` (the buyer's own bills vault, where the encrypted handles live).
 
 ### Me (authenticated wallet)
 
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/me/payslips` | Executed (`EXECUTED`) payslips addressed to the wallet; `{ items }` with run summary (`orgName`, label, period, executedAt) |
-| `GET` | `/me/employee` | Employments linked to the wallet `{ items: [{ employeeId, orgId, orgName, username, fullName, status, claimedAt }] }` |
+| `GET` | `/me/employee` | Employments linked to the wallet `{ items: [{ employeeId, orgId, orgName, username, fullName, status, claimedAt, payrollVaultAddress }] }`; `payrollVaultAddress` is the employer's own payroll vault (null until the employer creates its vaults) |
 
 ### Relayer / Gas Station, health, docs
 
@@ -159,6 +159,7 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ## Notes / deferred
 
-- **Frontend migration:** `packages/web` still speaks the interim wallet-address API and must be updated to the endpoints above (2-card chooser, business username, employee claim, suppliers by username, Bills, Get paid, Review & confirm).
-- **On-chain contracts:** unchanged. The contracts still expose auditor/disclosure functions; the backend simply stops indexing/exposing them. When contracts are next revised, those functions can be removed.
+- **Frontend:** `packages/web` now follows the two-account model and works with each business's own vaults issued by `VeyroVaults` on BSC Testnet (97). Links to a run or bill carry `?vault=` / `?bills=` so anyone they are shared with opens the right contracts. `GET /me/employee` also returns the employer's `payrollVaultAddress`, and `GET /orgs/:orgId/get-paid` returns `buyerInvoicePayAddress`, so employees and suppliers can read and decrypt their own records on the right contracts.
+- **On-chain contracts:** v2 — `VeyroVaults` (factory-like issuer, no admin) plus per-business `VeyroPayrollVault` and `VeyroInvoicePay`; auditors, disclosures and operators are gone. See `packages/contracts/SPEC.md`.
+- **Indexer:** `services/indexer.ts` still reads the env-configured addresses; matching `BusinessVaultsCreated` and each org's vaults, and verifying submitted transaction hashes before state changes, is the next backend step.
 - **PDF export** (accountant pack) is a future backend addition, not implemented.

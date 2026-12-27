@@ -4,14 +4,14 @@ import { useEffect } from "react";
 import { parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
-import { CHAIN_ID, CUSDC, DEPLOY_BLOCK, FHE_ACL, INVOICES, USDC, VAULT } from "./chain";
+import { CHAIN_ID, CUSDC, FHE_ACL, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
 import { INVOICE } from "./invoices";
 import { RUN, type RunState } from "./payroll";
+import { useVaults } from "./vaults";
 
-const vault = { address: VAULT, abi: payrollVaultAbi, chainId: CHAIN_ID } as const;
-const invoicePay = { address: INVOICES, abi: invoicePayAbi, chainId: CHAIN_ID } as const;
 const SPAN = 9_999n; // public RPCs reject wider log ranges
 const PARALLEL = 6;
+const RECHECK = 40n; // a public RPC can report a block before its events, so read the newest ones again
 
 export type RunListItem = { id: Hex; label: string; people: number; createdAt: number };
 
@@ -21,79 +21,123 @@ export type Deposit = { key: string; amount: Hex };
 export type RunTxs = Partial<Record<"created" | "checked" | "certified" | "paid" | "cancelled", Hex>>;
 const stepOf = { RunCreated: "created", BudgetCheckRequested: "checked", BudgetCertified: "certified", RunExecuted: "paid", RunCancelled: "cancelled", InvoiceCreated: "created", InvoicePaid: "paid", InvoiceCancelled: "cancelled" } as const;
 
-/** Events found so far in this tab, so a refresh only reads new blocks. */
-const seen = { next: DEPLOY_BLOCK, runs: new Map<string, RunListItem>(), deposits: new Map<string, Deposit>(), invoices: new Set<Hex>(), invoiceDeposits: new Map<string, Deposit>(), txs: new Map<Hex, RunTxs>() };
-const RECHECK = 40n; // a public RPC can report a block before its events, so read the newest ones again
-
-const names = ["RunCreated", "VaultFunded", "BudgetCheckRequested", "BudgetCertified", "RunExecuted", "RunCancelled"] as const;
+const payrollNames = ["RunCreated", "VaultFunded", "BudgetCheckRequested", "BudgetCertified", "RunExecuted", "RunCancelled"] as const;
 const invoiceNames = ["InvoiceCreated", "InvoicePaid", "InvoiceCancelled"] as const;
 const transfer = parseAbi(["event ConfidentialTransfer(address indexed from, address indexed to, bytes32 indexed amount)"]);
 
-/** The steps of invoices, and the money sent to pay them. That contract does not report deposits, so the token does. */
-async function readInvoices(client: PublicClient, fromBlock: bigint, toBlock: bigint) {
-  type Known = Extract<(typeof invoicePayAbi)[number], { type: "event"; name: (typeof invoiceNames)[number] }>;
-  const events = invoicePayAbi.filter((entry): entry is Known => entry.type === "event" && (invoiceNames as readonly string[]).includes(entry.name));
-  return Promise.all([
-    client.getLogs({ address: INVOICES, events, strict: true, fromBlock, toBlock }),
-    client.getLogs({ address: CUSDC, event: transfer[0], args: { to: INVOICES }, strict: true, fromBlock, toBlock }),
-  ]);
-}
+/** Events found so far in this tab, per vault, so a refresh only reads new blocks. */
+type PayrollSeen = { next: bigint; runs: Map<string, RunListItem>; deposits: Map<string, Deposit>; txs: Map<Hex, RunTxs> };
+type InvoiceSeen = { next: bigint; invoices: Set<Hex>; deposits: Map<string, Deposit>; txs: Map<Hex, RunTxs> };
+const payrollSeen = new Map<string, PayrollSeen>();
+const invoiceSeen = new Map<string, InvoiceSeen>();
 
-/** Reads payroll runs, invoices, their steps and deposits from chain events. The chain is the one source every visitor can read, with or without an account. */
-async function readActivity(client: PublicClient) {
+/** Reads payroll runs, their steps and deposits from one business's payroll vault. The chain is the one source every visitor can read, with or without an account. */
+async function readPayroll(client: PublicClient, address: Address) {
+  let state = payrollSeen.get(address);
+  if (!state) {
+    state = { next: VEYRO_VAULTS_BLOCK, runs: new Map(), deposits: new Map(), txs: new Map() };
+    payrollSeen.set(address, state);
+  }
+  const seen = state;
   const tip = await client.getBlockNumber({ cacheTime: 0 }); // the block of a transaction that just confirmed must count
-  type Known = Extract<(typeof payrollVaultAbi)[number], { type: "event"; name: (typeof names)[number] }>;
-  const events = payrollVaultAbi.filter((entry): entry is Known => entry.type === "event" && (names as readonly string[]).includes(entry.name));
+  type Known = Extract<(typeof payrollVaultAbi)[number], { type: "event"; name: (typeof payrollNames)[number] }>;
+  const events = payrollVaultAbi.filter((entry): entry is Known => entry.type === "event" && (payrollNames as readonly string[]).includes(entry.name));
   while (seen.next <= tip) {
     const starts: bigint[] = [];
     for (let from = seen.next; from <= tip && starts.length < PARALLEL; from += SPAN) starts.push(from);
     const pages = await Promise.all(
       starts.map((from) => {
         const last = from + SPAN - 1n, to = last > tip ? tip : last;
-        return Promise.all([client.getLogs({ address: VAULT, events, strict: true, fromBlock: from, toBlock: to }), readInvoices(client, from, to)]);
+        return client.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to });
       }),
     );
-    for (const log of pages.flatMap(([payroll]) => payroll)) {
+    for (const log of pages.flat()) {
       const key = `${log.transactionHash}-${log.logIndex}`;
       if (log.eventName in stepOf && "runId" in log.args) seen.txs.set(log.args.runId, { ...seen.txs.get(log.args.runId), [stepOf[log.eventName as keyof typeof stepOf]]: log.transactionHash });
-      if (log.eventName === "RunCreated")
-        seen.runs.set(key, { id: log.args.runId, label: log.args.label, people: Number(log.args.payslipCount), createdAt: Number(log.args.timestamp) });
+      if (log.eventName === "RunCreated") seen.runs.set(key, { id: log.args.runId, label: log.args.label, people: Number(log.args.payslipCount), createdAt: Number(log.args.timestamp) });
       if (log.eventName === "VaultFunded") seen.deposits.set(key, { key, amount: log.args.amountHandle });
-    }
-    for (const log of pages.flatMap(([, [steps]]) => steps)) {
-      const { invoiceId } = log.args;
-      if (log.eventName in stepOf) seen.txs.set(invoiceId, { ...seen.txs.get(invoiceId), [stepOf[log.eventName as keyof typeof stepOf]]: log.transactionHash });
-      if (log.eventName === "InvoiceCreated") seen.invoices.add(invoiceId);
-    }
-    for (const log of pages.flatMap(([, [, deposits]]) => deposits)) {
-      const key = `${log.transactionHash}-${log.logIndex}`;
-      seen.invoiceDeposits.set(key, { key, amount: log.args.amount });
     }
     const end = starts[starts.length - 1]! + SPAN;
     seen.next = end > tip ? tip + 1n : end;
   }
-  if (seen.next > DEPLOY_BLOCK + RECHECK) seen.next -= RECHECK;
-  return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()], invoices: [...seen.invoices].reverse(), invoiceDeposits: [...seen.invoiceDeposits.values()], txs: new Map(seen.txs) };
+  if (seen.next > VEYRO_VAULTS_BLOCK + RECHECK) seen.next -= RECHECK;
+  return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs) };
 }
 
-function useActivity() {
+/** The steps of bills, and the money sent to pay them. A bills vault reports no deposits, so the token does. */
+async function readInvoiceLogs(client: PublicClient, address: Address, fromBlock: bigint, toBlock: bigint) {
+  type Known = Extract<(typeof invoicePayAbi)[number], { type: "event"; name: (typeof invoiceNames)[number] }>;
+  const events = invoicePayAbi.filter((entry): entry is Known => entry.type === "event" && (invoiceNames as readonly string[]).includes(entry.name));
+  return Promise.all([
+    client.getLogs({ address, events, strict: true, fromBlock, toBlock }),
+    client.getLogs({ address: CUSDC, event: transfer[0], args: { to: address }, strict: true, fromBlock, toBlock }),
+  ]);
+}
+
+/** Reads bills, their steps and deposits from one business's bills vault. */
+async function readInvoices(client: PublicClient, address: Address) {
+  let state = invoiceSeen.get(address);
+  if (!state) {
+    state = { next: VEYRO_VAULTS_BLOCK, invoices: new Set(), deposits: new Map(), txs: new Map() };
+    invoiceSeen.set(address, state);
+  }
+  const seen = state;
+  const tip = await client.getBlockNumber({ cacheTime: 0 });
+  while (seen.next <= tip) {
+    const starts: bigint[] = [];
+    for (let from = seen.next; from <= tip && starts.length < PARALLEL; from += SPAN) starts.push(from);
+    const pages = await Promise.all(
+      starts.map((from) => {
+        const last = from + SPAN - 1n, to = last > tip ? tip : last;
+        return readInvoiceLogs(client, address, from, to);
+      }),
+    );
+    for (const log of pages.flatMap(([steps]) => steps)) {
+      const { invoiceId } = log.args;
+      if (log.eventName in stepOf) seen.txs.set(invoiceId, { ...seen.txs.get(invoiceId), [stepOf[log.eventName as keyof typeof stepOf]]: log.transactionHash });
+      if (log.eventName === "InvoiceCreated") seen.invoices.add(invoiceId);
+    }
+    for (const log of pages.flatMap(([, deposits]) => deposits)) {
+      const key = `${log.transactionHash}-${log.logIndex}`;
+      seen.deposits.set(key, { key, amount: log.args.amount });
+    }
+    const end = starts[starts.length - 1]! + SPAN;
+    seen.next = end > tip ? tip + 1n : end;
+  }
+  if (seen.next > VEYRO_VAULTS_BLOCK + RECHECK) seen.next -= RECHECK;
+  return { invoices: [...seen.invoices].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs) };
+}
+
+function usePayrollActivity() {
   const client = usePublicClient({ chainId: CHAIN_ID });
-  return useQuery({ queryKey: ["activity"], queryFn: () => readActivity(client as PublicClient), enabled: !!client });
+  const { vault } = useVaults();
+  return useQuery({ queryKey: ["activity", "payroll", vault ?? ""], queryFn: () => readPayroll(client as PublicClient, vault!), enabled: !!client && !!vault });
+}
+
+function useInvoiceActivity() {
+  const client = usePublicClient({ chainId: CHAIN_ID });
+  const { invoices } = useVaults();
+  return useQuery({ queryKey: ["activity", "invoices", invoices ?? ""], queryFn: () => readInvoices(client as PublicClient, invoices!), enabled: !!client && !!invoices });
 }
 
 export function useRuns() {
-  const activity = useActivity();
+  const activity = usePayrollActivity();
   return { ...activity, data: activity.data?.runs };
 }
 
-/** Every invoice on the contract, newest first, as the contract holds it now. */
+/** Every bill on this business's bills vault, newest first, as the contract holds it now. */
 export function useInvoices() {
-  const activity = useActivity();
+  const { invoices: address } = useVaults();
+  const activity = useInvoiceActivity();
   const ids = activity.data?.invoices ?? [];
-  const query = useReadContracts({ allowFailure: false, contracts: ids.map((id) => ({ ...invoicePay, functionName: "getInvoice" as const, args: [id] as const })), query: { enabled: ids.length > 0 } });
+  const query = useReadContracts({
+    allowFailure: false,
+    contracts: ids.map((id) => ({ address: address!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "getInvoice" as const, args: [id] as const })),
+    query: { enabled: ids.length > 0 && !!address },
+  });
   return {
     invoices: query.data ?? [],
-    isPending: activity.isPending || (ids.length > 0 && query.isPending),
+    isPending: !!address && (activity.isPending || (ids.length > 0 && query.isPending)),
     error: activity.error ?? query.error,
     refetch: () => void (activity.error ? activity.refetch() : query.refetch()),
   };
@@ -101,15 +145,23 @@ export function useInvoices() {
 export type Invoice = ReturnType<typeof useInvoices>["invoices"][number];
 
 export function useInvoice(id: Hex) {
-  const query = useReadContract({ ...invoicePay, functionName: "getInvoice", args: [id] });
-  return { ...query, invoice: query.data && query.data.status !== INVOICE.NONE ? query.data : undefined, missing: query.data?.status === INVOICE.NONE };
+  const { invoices: address } = useVaults();
+  const query = useReadContract({ address: address!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "getInvoice", args: [id], query: { enabled: !!address } });
+  return { ...query, invoice: query.data && query.data.status !== INVOICE.NONE ? query.data : undefined, missing: !address || query.data?.status === INVOICE.NONE };
 }
 
-/** The transactions behind every run and invoice. */
-export const useTxs = () => useActivity().data?.txs;
+/** The transactions behind every run and bill on the vaults in view. */
+export function useTxs() {
+  const payroll = usePayrollActivity().data?.txs;
+  const bills = useInvoiceActivity().data?.txs;
+  if (!payroll && !bills) return undefined;
+  return new Map([...(payroll ?? []), ...(bills ?? [])]);
+}
 
 export function useRunTxs(id: Hex): RunTxs {
-  return useActivity().data?.txs.get(id) ?? {};
+  const payroll = usePayrollActivity().data?.txs.get(id);
+  const bills = useInvoiceActivity().data?.txs.get(id);
+  return payroll ?? bills ?? {};
 }
 
 /** Where each run stood when this tab last read it. */
@@ -117,41 +169,45 @@ const lastState = new Map<Hex, RunState>();
 
 /** A run's name and state, if this tab read them before. Its page can then open on the right name and picture before the run itself loads. */
 export function useKnownRun(id: Hex) {
-  const label = useQueryClient().getQueryData<Awaited<ReturnType<typeof readActivity>>>(["activity"])?.runs.find((run) => run.id === id)?.label;
+  const label = useQueryClient().getQueryData<Awaited<ReturnType<typeof readPayroll>>>(["activity", "payroll"])?.runs.find((run) => run.id === id)?.label;
   return { label, state: lastState.get(id) };
 }
 
 /** Where each run stands, straight from the contract. */
 export function useRunStates(ids: Hex[]) {
+  const { vault } = useVaults();
   const { data } = useReadContracts({
     allowFailure: false,
-    contracts: ids.map((id) => ({ ...vault, functionName: "getRun" as const, args: [id] as const })),
-    query: { enabled: ids.length > 0 },
+    contracts: ids.map((id) => ({ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun" as const, args: [id] as const })),
+    query: { enabled: ids.length > 0 && !!vault },
   });
   useEffect(() => data?.forEach((run) => lastState.set(run.id, run)), [data]);
   return data;
 }
 
 export function useRun(id: Hex) {
+  const { vault } = useVaults();
   const query = useReadContracts({
     allowFailure: false,
     contracts: [
-      { ...vault, functionName: "getRun", args: [id] },
-      { ...vault, functionName: "getPayslips", args: [id] },
+      { address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun", args: [id] },
+      { address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getPayslips", args: [id] },
     ],
+    query: { enabled: !!vault },
   });
   const [run, slips] = query.data ?? [];
-  return { ...query, run: run && run.status !== RUN.NONE ? run : undefined, slips: slips ?? [], missing: run?.status === RUN.NONE };
+  return { ...query, run: run && run.status !== RUN.NONE ? run : undefined, slips: slips ?? [], missing: !vault || run?.status === RUN.NONE };
 }
 
 /** This wallet's payslips in payrolls that were paid, newest first. */
 export function useMyPayslips(account?: Address) {
+  const { vault } = useVaults();
   const runs = useRuns();
   const list = runs.data ?? [];
   const slips = useReadContracts({
     allowFailure: false,
-    contracts: list.flatMap((run) => [{ ...vault, functionName: "getRun" as const, args: [run.id] as const }, { ...vault, functionName: "getPayslips" as const, args: [run.id] as const }]),
-    query: { enabled: !!account && list.length > 0 },
+    contracts: list.flatMap((run) => [{ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun" as const, args: [run.id] as const }, { address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getPayslips" as const, args: [run.id] as const }]),
+    query: { enabled: !!account && !!vault && list.length > 0 },
   });
   const payslips = list.flatMap((run, i) => {
     const state = slips.data?.[i * 2] as { status: number; executedAt: bigint } | undefined;
@@ -160,18 +216,22 @@ export function useMyPayslips(account?: Address) {
   });
   return {
     payslips,
-    isLoading: runs.isPending || (list.length > 0 && slips.isLoading),
+    isLoading: !!vault && (runs.isPending || (list.length > 0 && slips.isLoading)),
     error: runs.error ?? slips.error,
     refetch: () => (runs.error ? runs.refetch() : slips.refetch()),
   };
 }
 
-/** Whether this wallet owns the contracts that hold the money. This version has one payroll contract and one bill contract, each with one owner, and only the owner can create, check and pay. */
-export function useCanPay(account?: Address) {
-  const payroll = useReadContract({ ...vault, functionName: "owner" });
-  const bills = useReadContract({ ...invoicePay, functionName: "owner" });
-  const is = (owner?: string) => !!account && owner?.toLowerCase() === account.toLowerCase();
-  return { payroll: is(payroll.data), bills: is(bills.data), isLoading: !!account && (payroll.isLoading || bills.isLoading), error: payroll.error ?? bills.error, refetch: () => { void payroll.refetch(); void bills.refetch(); } };
+/** The wallet that owns the payroll vault in view. Only it can create, check and pay. */
+export function useVaultOwner() {
+  const { vault } = useVaults();
+  return useReadContract({ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "owner", query: { enabled: !!vault } });
+}
+
+/** The wallet that owns the bills vault in view. Only it can create, pay and cancel. */
+export function useInvoiceOwner() {
+  const { invoices } = useVaults();
+  return useReadContract({ address: invoices!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "owner", query: { enabled: !!invoices } });
 }
 
 const aclAbi = [
@@ -188,10 +248,17 @@ export function useReadable(handles: Hex[], account?: Address) {
   return { ...query, handles: handles.filter((_, i) => query.data?.[i]) };
 }
 
+/** A contract address, or the contract that holds each handle (a supplier's bills live on each buyer's vault). */
+export type ContractOf = Address | ((handle: Hex) => Address | undefined) | undefined;
+
 /** Opens amounts of one contract that this wallet may read, while the session is unlocked. */
-export function useAmounts(handles: Hex[], contract: Address, account: Address | undefined, unlocked: boolean) {
+export function useAmounts(handles: Hex[], contract: ContractOf, account: Address | undefined, unlocked: boolean) {
   const readable = useReadable(handles, account);
-  const clear = useDecryptValues(readable.handles.map((encryptedValue) => ({ encryptedValue, contractAddress: contract })), { enabled: unlocked && readable.handles.length > 0, gcTime: 0, retry: 3, retryDelay: 3000 });
+  const inputs = readable.handles.flatMap((encryptedValue) => {
+    const contractAddress = typeof contract === "function" ? contract(encryptedValue) : contract;
+    return contractAddress ? [{ encryptedValue, contractAddress }] : [];
+  });
+  const clear = useDecryptValues(inputs, { enabled: unlocked && inputs.length > 0, gcTime: 0, retry: 3, retryDelay: 3000 });
   const read = (handle?: Hex) => (unlocked && handle && typeof clear.data?.[handle] === "bigint" ? (clear.data[handle] as bigint) : undefined);
   /** Undefined while any part is locked. */
   const sum = (parts: readonly Hex[]) => (unlocked ? parts.reduce<bigint | undefined>((total, handle) => (total === undefined ? undefined : addOrUndefined(total, read(handle))), 0n) : undefined);
@@ -201,9 +268,10 @@ export function useAmounts(handles: Hex[], contract: Address, account: Address |
 
 /** The business's figures over all payrolls: each run's net pay, the tax withheld in paid runs, and the budget cap. */
 export function useTotals(account: Address | undefined, unlocked: boolean, runs: readonly { totalNet: Hex; totalTax: Hex; status: number }[]) {
+  const { vault } = useVaults();
   const cap = useBudgetCapSet();
   const taxes = runs.filter((run) => run.status === RUN.EXECUTED).map((run) => run.totalTax);
-  const amounts = useAmounts([...runs.map((run) => run.totalNet), ...taxes, ...(cap.isSet ? [cap.data!] : [])], VAULT, account, unlocked);
+  const amounts = useAmounts([...runs.map((run) => run.totalNet), ...taxes, ...(cap.isSet ? [cap.data!] : [])], vault, account, unlocked);
   return {
     read: amounts.read,
     tax: amounts.sum(taxes),
@@ -215,8 +283,9 @@ export function useTotals(account: Address | undefined, unlocked: boolean, runs:
 }
 
 export function useBudgetCapSet() {
-  const cap = useReadContract({ ...vault, functionName: "getBudgetCap" });
-  return { ...cap, isSet: cap.data === undefined ? undefined : BigInt(cap.data) !== 0n };
+  const { vault } = useVaults();
+  const cap = useReadContract({ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getBudgetCap", query: { enabled: !!vault } });
+  return { ...cap, isSet: !vault ? undefined : cap.data === undefined ? undefined : BigInt(cap.data) !== 0n };
 }
 
 export const erc20Abi = parseAbi([
@@ -240,14 +309,17 @@ export type Pot = "payroll" | "bills";
  */
 export function useFunds(account: Address | undefined, unlocked: boolean, pot: Pot = "payroll", need: Hex[] = []) {
   const isPayroll = pot === "payroll";
-  const activity = useActivity();
-  const runs = isPayroll ? activity.data?.runs ?? [] : [];
+  const { vault, invoices: invoicePay } = useVaults();
+  const contract = isPayroll ? vault : invoicePay;
+  const activity = usePayrollActivity();
+  const invoiceActivity = useInvoiceActivity();
   const invoices = useInvoices();
-  const deposits = (isPayroll ? activity.data?.deposits : activity.data?.invoiceDeposits) ?? [];
+  const runs = isPayroll ? activity.data?.runs ?? [] : [];
+  const deposits = (isPayroll ? activity.data?.deposits : invoiceActivity.data?.deposits) ?? [];
   const details = useReadContracts({
     allowFailure: false,
-    contracts: runs.map((run) => ({ ...vault, functionName: "getRun" as const, args: [run.id] as const })),
-    query: { enabled: runs.length > 0 },
+    contracts: runs.map((run) => ({ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun" as const, args: [run.id] as const })),
+    query: { enabled: runs.length > 0 && !!vault },
   });
   const wallet = useReadContract({ address: CUSDC, abi: cusdcAbi, chainId: CHAIN_ID, functionName: "confidentialBalanceOf", args: account && [account], query: { enabled: !!account } });
   const usdc = useReadContract({ address: USDC, abi: erc20Abi, chainId: CHAIN_ID, functionName: "balanceOf", args: account && [account], query: { enabled: !!account } });
@@ -255,13 +327,15 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
 
   const paid = isPayroll ? (details.data ?? []).filter((run) => run.status === RUN.EXECUTED).map((run) => run.totalNet) : invoices.invoices.filter((invoice) => invoice.status === INVOICE.PAID).map((invoice) => invoice.net);
   const walletHandle = wallet.data && BigInt(wallet.data) !== 0n ? wallet.data : undefined;
-  const inputs = [
-    ...readable.handles.map((encryptedValue) => ({ encryptedValue, contractAddress: CUSDC })),
-    ...(walletHandle ? [{ encryptedValue: walletHandle, contractAddress: CUSDC }] : []),
-    ...[...paid, ...need].map((encryptedValue) => ({ encryptedValue, contractAddress: isPayroll ? VAULT : INVOICES })),
-  ];
-  const sources = [activity, details, ...(isPayroll ? [] : [invoices]), wallet, usdc, readable];
-  const loaded = !!account && !activity.isPending && !wallet.isPending && (isPayroll || !invoices.isPending) && !usdc.isPending && !details.isLoading && !readable.isLoading && !sources.some((q) => q.error);
+  const inputs = contract
+    ? [
+        ...readable.handles.map((encryptedValue) => ({ encryptedValue, contractAddress: CUSDC })),
+        ...(walletHandle ? [{ encryptedValue: walletHandle, contractAddress: CUSDC }] : []),
+        ...[...paid, ...need].map((encryptedValue) => ({ encryptedValue, contractAddress: contract })),
+      ]
+    : [];
+  const sources = [activity, ...(isPayroll ? [] : [invoiceActivity, invoices]), details, wallet, usdc, readable];
+  const loaded = !!account && !!contract && !activity.isPending && !wallet.isPending && (isPayroll || (!invoiceActivity.isPending && !invoices.isPending)) && !usdc.isPending && !details.isLoading && !readable.isLoading && !sources.some((q) => q.error);
   // A new balance can take the network a few seconds to serve.
   const clear = useDecryptValues(inputs, { enabled: unlocked && loaded && inputs.length > 0, gcTime: 0, retry: 3, retryDelay: 3000 });
   const read = (handle: Hex) => (unlocked && typeof clear.data?.[handle] === "bigint" ? (clear.data[handle] as bigint) : undefined);
@@ -272,7 +346,7 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
   const failed = [...sources, clear].find((q) => q.error);
   return {
     /** How many deposits the pot had, from anyone. One while that is not known, so nobody is asked for money too early. */
-    count: activity.data ? deposits.length : 1,
+    count: (isPayroll ? activity.data : invoiceActivity.data) ? deposits.length : 1,
     added,
     spent,
     left: added === undefined || spent === undefined ? undefined : added > spent ? added - spent : 0n,

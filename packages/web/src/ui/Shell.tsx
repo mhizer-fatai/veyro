@@ -2,9 +2,9 @@ import { useEffect } from "react";
 import { Link, Navigate, Outlet, useLocation } from "react-router";
 import { useConnect, useConnection, useConnectors } from "wagmi";
 import { useAccount, type Side } from "../lib/account";
-import { useCanPay } from "../lib/runs";
 import { explain } from "../lib/tx";
-import { Button, buttonLook, Page, Problem } from "./index";
+import { useVaults } from "../lib/vaults";
+import { Button, buttonLook, Problem } from "./index";
 import { SideNav } from "./SideNav";
 
 export function useConnectWallet() {
@@ -38,11 +38,8 @@ export function Only({ side }: { side: Side }) {
   return useAccount().side === side ? <Outlet /> : <Navigate to="/app" replace />;
 }
 
-/** Pages that move the business's money. The contracts let one wallet do that. */
+/** Pages that move the business's money. They need the business's own vaults, created from the dashboard. */
 export function Pays({ pot }: { pot?: "payroll" | "bills" }) {
-  const { address } = useConnection();
-  const pays = useCanPay(address);
-  if (pays.error) return <Page head={null}><Problem>Could not read the network. {explain(pays.error)}</Problem><Button kind="quiet" className="mt-4" onClick={pays.refetch}>Try again</Button></Page>;
-  if (pays.isLoading) return <Page head={null}><p role="status" className="text-muted">Checking this wallet</p></Page>;
-  return (pot ? pays[pot] : pays.payroll || pays.bills) ? <Outlet /> : <Navigate to="/app" replace />;
+  const { payroll, bills } = useVaults();
+  return (pot ? (pot === "payroll" ? payroll : bills) : payroll || bills) ? <Outlet /> : <Navigate to="/app" replace />;
 }

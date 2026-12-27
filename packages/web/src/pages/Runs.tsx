@@ -8,6 +8,7 @@ import { reviewOf } from "../lib/records";
 import { useRuns, useRunStates, useTotals, type RunListItem } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain } from "../lib/tx";
+import { useVaults } from "../lib/vaults";
 import { Amount, Blank, Button, buttonLook, Chip, Group, Page, Problem } from "../ui";
 import { LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
@@ -66,6 +67,7 @@ const tabOf = (status?: number) => (status === RUN.EXECUTED ? "Paid" : status ==
 export function Payroll() {
   const { address } = useConnection();
   const session = useSession();
+  const { vault } = useVaults();
   const [tab, setTab] = useState<(typeof tabs)[number]>("All");
   const list = useRuns();
   const runs = list.data ?? [];
@@ -75,12 +77,13 @@ export function Payroll() {
   const kind = new Map(states.map((state) => [state.id as string, tabOf(state.status)]));
   const inTab = (name: string) => (name === "All" ? runs : runs.filter((run) => kind.get(run.id) === name));
   const shown = inTab(tab);
+  const query = `?view=private${vault ? `&vault=${vault}` : ""}`;
   return (
     <Page head={<LockHead title="Payroll" canUnlock={runs.length > 0} action={<NewPayrollLink />} />}>
       {list.isError ? <ReadError error={list.error} retry={list.refetch} />
         : list.isPending ? <p className="text-muted" role="status">Reading payroll from BNB testnet</p>
         : runs.length === 0 ? <Empty title="No payroll yet">Create the first one. Pay is encrypted in this browser before it is sent.</Empty>
-        : <RunList title="Payrolls" runs={shown} query="?view=private" net={(id) => nets.get(id)} action={
+        : <RunList title="Payrolls" runs={shown} query={query} net={(id) => nets.get(id)} action={
           <div className="tabs" role="group" aria-label="Show payrolls">{tabs.map((name) => <button key={name} type="button" aria-pressed={tab === name} onClick={() => setTab(name)}>{name}<span className="num">{inTab(name).length}</span></button>)}</div>
         } />}
     </Page>

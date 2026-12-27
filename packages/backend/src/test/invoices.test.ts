@@ -246,6 +246,10 @@ describe("Get paid — the supplier business side", () => {
     const supplierId = fx.supplierOrg.id;
     const supplierBase = `/api/v1/orgs/${supplierId}/get-paid`;
 
+    // The buyer's own bills vault, so the supplier's app knows which contract holds the encrypted bill.
+    const invoiceVault = `0x${"cd".repeat(20)}`;
+    expect((await h.patch(`/api/v1/orgs/${orgId}`, fx.owner.token, { invoicePayAddress: invoiceVault })).status).toBe(200);
+
     // A DRAFT bill is private to the buyer.
     const hiddenDraft = (await h.post(`/api/v1/orgs/${orgId}/invoices`, fx.owner.token, invoiceBody(h, fx))).body.invoice;
     expect((await h.get(supplierBase, fx.vendor.token)).body).toMatchObject({
@@ -269,6 +273,7 @@ describe("Get paid — the supplier business side", () => {
       orgId,
       buyerOrgName: "Acme Nigeria Ltd",
       buyerOrgUsername: "acme.ng",
+      buyerInvoicePayAddress: invoiceVault,
       status: "APPROVED",
       amountHandle: body.amountHandle,
       whtHandle: body.whtHandle,

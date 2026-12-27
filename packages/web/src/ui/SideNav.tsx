@@ -4,7 +4,8 @@ import { Link, useLocation } from "react-router";
 import { useConnection } from "wagmi";
 import { useAccount, type Side } from "../lib/account";
 import { RUN, shorten } from "../lib/payroll";
-import { useCanPay, useRuns, useRunStates } from "../lib/runs";
+import { useRuns, useRunStates } from "../lib/runs";
+import { useVaults } from "../lib/vaults";
 import { Step, WalletMark } from "./index";
 import { useGo } from "./motion";
 
@@ -42,6 +43,7 @@ function Item({ to, icon: Icon, children }: { to: string; icon: LucideIcon; chil
 function Recent() {
   const pathname = usePath();
   const open = useOpen();
+  const { vault } = useVaults();
   const { data } = useRuns();
   const runs = (data ?? []).slice(0, 3);
   const states = useRunStates(runs.map((run) => run.id));
@@ -49,8 +51,8 @@ function Recent() {
   return (
     <ul className="side-tree">
       {runs.map((run, i) => {
-        const to = `/app/run/${run.id}`, paid = states?.[i]?.status === RUN.EXECUTED;
-        return <li key={run.id}><Link to={to} onClick={open(to)} aria-current={pathname === to ? "page" : undefined} className="side-item"><span className="min-w-0 flex-1 truncate">{run.label}</span>{paid && <><Step done /><span className="sr-only">, paid</span></>}</Link></li>;
+        const path = `/app/run/${run.id}`, to = `${path}${vault ? `?vault=${vault}` : ""}`, paid = states?.[i]?.status === RUN.EXECUTED;
+        return <li key={run.id}><Link to={to} onClick={open(to)} aria-current={pathname === path ? "page" : undefined} className="side-item"><span className="min-w-0 flex-1 truncate">{run.label}</span>{paid && <><Step done /><span className="sr-only">, paid</span></>}</Link></li>;
       })}
     </ul>
   );
@@ -58,9 +60,8 @@ function Recent() {
 
 /** The list itself: the same on every screen size. `close` puts a cross beside the logo. */
 function Panel({ side, close }: { side: Side; close?: ReactNode }) {
-  const { address } = useConnection();
   const { company, jobs } = useAccount();
-  const pays = useCanPay(address);
+  const pays = useVaults();
   const business = side === "business";
   return (
     <>
@@ -74,18 +75,14 @@ function Panel({ side, close }: { side: Side; close?: ReactNode }) {
           </ul>
         ) : (
           <>
-            {pays.payroll || pays.bills ? (
-              <>
-                <ul><li><Item to="/app" icon={LayoutDashboard}>Dashboard</Item></li></ul>
-                <h2 className="side-head">Money</h2>
-                <ul>
-                  {pays.payroll && <li><Item to="/app/payroll" icon={Banknote}>Payroll</Item><Recent /></li>}
-                  {pays.bills && <li><Item to="/app/bills" icon={FileText}>Bills</Item></li>}
-                  <li><Item to="/app/get-paid" icon={HandCoins}>Get paid</Item></li>
-                  <li><Item to="/app/funds" icon={Vault}>Funds</Item></li>
-                </ul>
-              </>
-            ) : <ul><li><Item to="/app" icon={HandCoins}>Get paid</Item></li></ul>}
+            <ul><li><Item to="/app" icon={LayoutDashboard}>Dashboard</Item></li></ul>
+            <h2 className="side-head">Money</h2>
+            <ul>
+              {pays.payroll && <li><Item to="/app/payroll" icon={Banknote}>Payroll</Item><Recent /></li>}
+              {pays.bills && <li><Item to="/app/bills" icon={FileText}>Bills</Item></li>}
+              <li><Item to="/app/get-paid" icon={HandCoins}>Get paid</Item></li>
+              {(pays.payroll || pays.bills) && <li><Item to="/app/funds" icon={Vault}>Funds</Item></li>}
+            </ul>
             <h2 className="side-head">Business</h2>
             <ul>
               <li><Item to="/app/employees" icon={Users}>Employees</Item></li>
@@ -124,9 +121,7 @@ function Switch({ side }: { side: Side }) {
 function TopBar({ side }: { side: Side }) {
   const path = usePath();
   const { company, jobs } = useAccount();
-  const { address } = useConnection();
-  const pays = useCanPay(address);
-  const home = side === "employee" ? "My payslips" : pays.payroll || pays.bills ? "Dashboard" : "Get paid";
+  const home = side === "employee" ? "My payslips" : "Dashboard";
   const page = homeOf(path) === "/app" || side === "employee" && path !== "/app/settings" ? home : pages[placeOf(path)]?.[1];
   return (
     <div className="top">
