@@ -6,6 +6,7 @@ import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID } from "../lib/chain";
+import { inks } from "../lib/dashboard";
 import { useAddRecord, useConfirmRun, useNames, useRecord } from "../lib/account";
 import { checkMath, formatAmount, formatRate, RUN, runSteps, type RunState } from "../lib/payroll";
 import { reviewOf } from "../lib/records";
@@ -13,7 +14,7 @@ import { useAmounts, useFunds, useKnownRun, useRun, useRunTxs, useVaultOwner } f
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
-import { Amount, Back, dangerLook, Group, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
+import { Amount, Back, dangerLook, Group, Page, Problem, Title, Total, Wallet, WalletMark } from "../ui";
 import { AccessNote, linkLook, ViewSwitch, type View } from "../ui/Access";
 import { addFunds, NextStep, Proof, Steps, useReview, useJustPaid, type Step } from "../ui/NextStep";
 import { useAsk } from "../ui/Ask";
@@ -83,9 +84,9 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
       <ViewSwitch view={view} setView={setView} name={viewName} />
       <div className="mt-3">
         {onlyMine ? rows.map((s, i) => (
-          <div key={i} className="not-first:mt-5"><Statement facts={[{ name: "Gross pay", value: <Amount value={s.gross} /> }, { name: run ? `Tax withheld, ${formatRate(s.taxBps)}` : "Tax withheld", value: <Less value={s.tax} /> }]} total="Net pay" value={s.net} /></div>
+          <div key={i} className="not-first:mt-5"><Total name="Net pay" value={s.net} ink={inks.payroll} parts={[{ name: `Tax withheld${run ? `, ${formatRate(s.taxBps)}` : ""}`, amount: s.tax, less: true, ink: "var(--color-gold)" }, { name: "Gross pay", amount: s.gross }]} /></div>
         )) : (
-          <Statement facts={[{ name: "Gross pay", value: <Amount value={read(run?.totalGross)} /> }, { name: "Tax withheld", value: <Less value={read(run?.totalTax)} /> }]} total="Net pay" value={read(run?.totalNet)} news={justPaid ? "Payment sent" : undefined} />
+          <Total name="Net pay" value={read(run?.totalNet)} ink={inks.payroll} news={justPaid ? "Payment sent" : undefined} parts={[{ name: "Tax withheld", amount: read(run?.totalTax), less: true, ink: "var(--color-gold)" }, { name: "Gross pay", amount: read(run?.totalGross) }]} />
         )}
       </div>
       {/* Under the card, so the card holds still and stays in view. Locked or open, this takes two lines. */}
@@ -97,18 +98,16 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
           denied="Only the business can read all of them, and each paid person their own." />
       </div>
       {run && isOwner && <Next id={id} run={run} name={name} record={record} showAmounts={view === "private"} onUnlock={() => { setView("private"); session.unlock(); }} />}
+      {onlyMine && <div className="mt-2 px-1"><Proof txs={txs} /></div>}
     </>
   );
 
   return (
     <Page head={head} aside={summary}>
-      {run && !onlyMine && <People rows={rows} />}
-      <div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 px-1"><Proof txs={txs} />{paying && <CancelRun id={id} />}</div>
+      {!onlyMine && <>{run && <People rows={rows} />}<div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 px-1"><Proof txs={txs} />{paying && <CancelRun id={id} />}</div></>}
     </Page>
   );
 }
-
-const Less = ({ value }: { value?: bigint }) => <>{!!value && "− "}<Amount value={value} /></>;
 
 type PersonRow = { employee: string; taxBps: number; gross?: bigint; tax?: bigint; net?: bigint };
 

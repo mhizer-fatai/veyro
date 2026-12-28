@@ -1,6 +1,6 @@
 import type { Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { byMonth, runTask } from "../src/lib/dashboard";
+import { against, byMonth, runTask } from "../src/lib/dashboard";
 import { RUN, type RunState } from "../src/lib/payroll";
 
 const run = { id: `0x${"ab".repeat(32)}` as Hex, label: "December payroll", people: 4 };
@@ -41,4 +41,10 @@ describe("byMonth", () => {
   it("keeps a month locked when one of its amounts is", () => {
     expect(byMonth([{ at: at(12, 1), to: "people", net: 90n, tax: 10n }, { at: at(12, 2), to: "people" }])).toEqual([{ key: "2026-12", people: undefined, suppliers: 0n, tax: undefined }]);
   });
+});
+
+describe("against", () => {
+  it("splits what is there into owed and left", () => expect(against(100n, 30n)).toEqual({ covered: 30n, free: 70n, short: 0n }));
+  it("says what is missing", () => expect(against(100n, 130n)).toEqual({ covered: 100n, free: 0n, short: 30n }));
+  it("stays locked while one side is", () => expect(against(undefined, 1n).short).toBeUndefined());
 });

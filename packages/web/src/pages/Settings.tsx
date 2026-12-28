@@ -25,7 +25,7 @@ export function Settings() {
   if (!address) return null;
   return (
     <Page head={<Title>Settings</Title>} aside={side === "business" && company ? <Profile key={company.id} company={company} /> : (
-      <Box data-part="block" className="py-2"><dl>{jobs.map((job) => <Line key={job.employeeId} icon={UserRound} name={`@${job.username}`}>{job.orgName}</Line>)}</dl></Box>
+      <Group data-part="block" title="Usernames"><dl>{jobs.map((job) => <Line key={job.employeeId} icon={UserRound} name={`@${job.username}`}>{job.orgName}</Line>)}</dl></Group>
     )}>
       <Group title="Wallet and network">
         <dl>
@@ -55,9 +55,8 @@ function Profile({ company }: { company: Company }) {
     if (!wrong && !same && draft.name.trim()) save.mutate({ name: draft.name.trim(), username, countryCode: draft.countryCode }, { onError: (error) => codeOf(error) === "username_taken" && setTaken(username) });
   };
   return (
-    <Box data-part="block" className="pt-5 pb-5">
-      <div className="flex items-center justify-between gap-4"><h2 className="text-lg">Business profile</h2><Copy text={`@${company.username}`} look={copyLink}>Copy username</Copy></div>
-      <form onSubmit={submit} noValidate className="mt-3 grid gap-4">
+    <Box data-part="block" title="Business profile" action={<Copy text={`@${company.username}`} look={copyLink}>Copy username</Copy>}>
+      <form onSubmit={submit} noValidate className="grid gap-4">
         <Field id="name" label="Business name" problem={draft.name.trim() ? null : "Enter your business name"}>{(props) => <input {...props} value={draft.name} maxLength={120} autoComplete="organization" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />}</Field>
         <Field id="username" label="Business username" problem={wrong} hint="Other businesses use this to pay you.">{(props) => <Handle {...props} value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} />}</Field>
         <Field id="country" label="Country">{(props) => <Country {...props} value={draft.countryCode} onChange={(countryCode) => setDraft({ ...draft, countryCode })} />}</Field>

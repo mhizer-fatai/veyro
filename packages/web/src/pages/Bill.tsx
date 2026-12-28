@@ -5,6 +5,7 @@ import { isHex, type Hex } from "viem";
 import { useConnection } from "wagmi";
 import { invoicePayAbi } from "../generated/abi";
 import { CHAIN_ID } from "../lib/chain";
+import { inks } from "../lib/dashboard";
 import { useCompany, useConfirmInvoice, useGetPaid, useInvoiceBook, useNames, useSignIn } from "../lib/account";
 import { dueNote, formatDay, INVOICE, invoiceReview, invoiceSteps } from "../lib/invoices";
 import { checkMath, formatAmount, formatRate, shorten } from "../lib/payroll";
@@ -12,7 +13,7 @@ import { useAmounts, useFunds, useInvoice, useInvoiceOwner, useRunTxs, type Invo
 import { useSession } from "../lib/session";
 import { explain, useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
-import { Amount, Back, dangerLook, Group, Line, Page, Problem, Statement, Title, Wallet, WalletMark } from "../ui";
+import { Back, dangerLook, Group, Line, Page, Problem, Title, Total, Wallet, WalletMark } from "../ui";
 import { AccessNote, linkLook, ViewSwitch, type View } from "../ui/Access";
 import { addFunds, NextStep, Proof, Steps, useReview, useJustPaid, type Step } from "../ui/NextStep";
 import { useAsk } from "../ui/Ask";
@@ -69,7 +70,7 @@ function Loaded({ id }: { id: Hex }) {
     <Page head={<>{back}<Title part="title">{title}</Title>{invoice ? <Steps steps={invoiceSteps(status, review)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this bill from BNB testnet</p>}</>} aside={
       <>
         <ViewSwitch view={view} setView={setView} name={isOwner ? "Business view" : isSupplier ? "Supplier view" : "Private view"} />
-        <div className="mt-3"><Statement total={isSupplier ? "You receive" : "Supplier receives"} value={net} news={justPaid ? "Payment sent" : undefined} facts={[{ name: "Bill total", value: <Amount value={amount} /> }, { name: "Tax withheld", value: <>{!!tax && "− "}<Amount value={tax} /></> }]} /></div>
+        <div className="mt-3"><Total name={isSupplier ? "You receive" : "Supplier receives"} value={net} ink={inks.bills} news={justPaid ? "Payment sent" : undefined} parts={[{ name: "Tax withheld", amount: tax, less: true, ink: "var(--color-gold)" }, { name: "Bill total", amount }]} /></div>
         <div className="mt-4 grid min-h-12 content-start gap-2 text-sm text-muted">
           {adds !== undefined && (adds ? <p className="flex items-start gap-2 font-medium text-ink"><Check className="size-5 shrink-0 text-green" aria-hidden="true" />The total equals the payment plus tax.</p> : <Problem>The figures do not add up.</Problem>)}
           <AccessNote view={view} checking={!invoice || owner.isLoading || amounts.readable.isLoading} amounts={amounts} connect="Connect the wallet this bill pays, or the one that pays it." stepUnlocks={isOwner && isOpen && review === "confirmed"} quiet={isOwner && isOpen}

@@ -82,7 +82,7 @@ function Opening({ children }: { children: ReactNode }) {
         <p className="tab">The app, with test data</p>
         <div className="window">
           <div className="window-bar" aria-hidden="true"><span className="dots"><i /><i /><i /></span><span className="address"><Lock />Veyro</span></div>
-          <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/dashboard.webp" alt="The Veyro dashboard, unlocked by the business: what is available, what is open to pay, the active payroll and the next payment." /></picture>
+          <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/dashboard.webp" alt="The Veyro dashboard, unlocked by the business: what is available, what is open to pay, the two accounts and the months paid." /></picture>
         </div>
       </div>
       <div className="parts"><p>Built with</p><ul>{parts.map(([name, mark]) => <li key={name}><img src={mark} alt={name === "Zama" ? name : ""} />{name !== "Zama" && name}</li>)}</ul></div>

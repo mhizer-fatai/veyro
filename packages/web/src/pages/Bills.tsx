@@ -6,13 +6,14 @@ import { useConnection } from "wagmi";
 import { invoicePayAbi } from "../generated/abi";
 import { CHAIN_ID } from "../lib/chain";
 import { useInvoiceBook, useNames } from "../lib/account";
+import { against, inks } from "../lib/dashboard";
 import { dueNote, INVOICE, invoiceReview, invoiceStatus, MAX_BATCH, type IncomingRecord, type InvoiceRecord } from "../lib/invoices";
 import { formatAmount, shorten, toneOf, type Review } from "../lib/payroll";
 import { useAmounts, useFunds, useInvoices, type Invoice } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
-import { Amount, Button, buttonLook, Chip, Group, Page, Problem, Statement, Title, WalletMark } from "../ui";
+import { Amount, Button, buttonLook, Chip, Group, Page, Problem, Title, Total, WalletMark } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
 import { useAsk } from "../ui/Ask";
@@ -96,8 +97,9 @@ export function Bills() {
   const ready = open.filter((one) => reviewOf(one.id) === "confirmed"), waiting = open.filter((one) => reviewOf(one.id) !== "confirmed"), closed = invoices.filter((one) => one.status !== INVOICE.CREATED);
   const problem = book.error ?? amounts.error ?? funds.error;
   return (
-    <Page head={<LockHead title="Bills" action={<NewBillLink />} />} aside={<Money funds={funds} />}>
-      <div className="grid gap-4">
+    <Page head={<LockHead title="Bills" action={<NewBillLink />} />}>
+      <div className="dash">
+        <Money funds={funds} owed={amounts.sum(open.map((invoice) => invoice.net))} />
         {problem && <ReadError error={problem} retry={() => { book.refetch(); amounts.refetch(); funds.refetch(); }} />}
         {invoices.length === 0 && <Group title="No bills yet"><p className="py-5 text-muted">Add a supplier, then create the bill they sent you. The amount is encrypted on your device.</p></Group>}
         {ready.length > 0 && <Payable invoices={ready} list={list} left={funds.left} hidden={funds.hiddenDeposits} />}
@@ -108,12 +110,13 @@ export function Bills() {
   );
 }
 
-function Money({ funds }: { funds: ReturnType<typeof useFunds> }) {
+function Money({ funds, owed }: { funds: ReturnType<typeof useFunds>; owed?: bigint }) {
   const { link } = useGo();
-  const to = "/app/funds?for=bills";
+  const to = "/app/funds?for=bills", { covered, free, short } = against(funds.left, owed);
   return (
     <div data-card="/app/funds">
-      <Statement total="Left for bills" value={funds.left} facts={[{ name: "Paid to suppliers", value: <Amount value={funds.spent} /> }]} action={<Link to={to} onClick={link(to, "match")} className={`${buttonLook("quiet")} mt-3`}><Plus aria-hidden="true" />Add funds</Link>} />
+      <Total name="Left for bills" value={funds.left} parts={[{ name: "Bills to pay", ink: inks.bills, amount: owed, size: covered }, { name: "Left after", ink: "var(--color-green)", amount: free }, ...(short ? [{ name: "Short by", amount: short, alert: true }] : [])]}
+        action={<Link to={to} onClick={link(to, "match")} className={buttonLook("quiet")}><Plus aria-hidden="true" />Add funds</Link>} />
       {funds.hiddenDeposits > 0 && <p className="mt-3 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
     </div>
   );

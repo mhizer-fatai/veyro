@@ -1,23 +1,20 @@
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, FileText, Plus, Users, type LucideIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router";
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
 import { useConnection } from "wagmi";
-import { useAccount, useGetPaid, usePeople, useRecords, useSuppliers } from "../lib/account";
-import { byMonth, type Month, type Payment, type Task } from "../lib/dashboard";
+import { useAccount, useGetPaid, useNames, usePeople, useRecords, useSuppliers } from "../lib/account";
+import { against, byMonth, inks, type Payment, type Task } from "../lib/dashboard";
 import { INVOICE } from "../lib/invoices";
-import { RUN, runSteps } from "../lib/payroll";
-import { addOrUndefined, useAmounts, useBudgetCapSet, useFunds, useInvoices, useRuns, useRunStates, useTotals, type RunListItem } from "../lib/runs";
+import { RUN, runSteps, shorten } from "../lib/payroll";
+import { addOrUndefined, useAmounts, useBudgetCapSet, useFunds, useInvoices, useRuns, useRunStates, useTotals, type Invoice, type RunListItem } from "../lib/runs";
 import { reviewOf } from "../lib/records";
 import { useSession } from "../lib/session";
 import { explain } from "../lib/tx";
-import { inviteMessage } from "../lib/username";
 import { useVaults } from "../lib/vaults";
-import { Amount, buttonLook, Group, Page, Problem, Step, Title } from "../ui";
+import { AccountCard, Amount, buttonLook, Chip, Group, Page, Problem, Step, Title, Total } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
-import { Copy, copyLink } from "../ui/Copy";
 import { useGo } from "../ui/motion";
-import { Unfold } from "../ui/Unfold";
 import { GetPaid } from "./GetPaid";
 import { Payables } from "./Payables";
 import { Payslips } from "./Payslips";
@@ -48,6 +45,8 @@ function NewBillLink() {
 
 function OwnerView({ address, runs, pays }: { address: Address; runs: RunListItem[]; pays: { payroll: boolean; bills: boolean } }) {
   const session = useSession();
+  const { link } = useGo();
+  const [picked, setPicked] = useState<Account["key"]>("payroll");
   const { vault, invoices: invoicePay } = useVaults();
   // Every shareable link names the vaults it needs, so anyone can open it.
   const query = `?view=private${vault ? `&vault=${vault}` : ""}${invoicePay ? `&bills=${invoicePay}` : ""}`;
@@ -72,21 +71,29 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
     ...paid.map((invoice) => ({ at: Number(invoice.paidAt) * 1000, to: "suppliers" as const, net: bills.read(invoice.net), tax: bills.read(invoice.wht) })),
   ];
 
-  const taxOf = (to: Payment["to"]) => session.unlocked ? payments.filter((one) => one.to === to).reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, one.tax), 0n) : undefined;
+  const accounts: Account[] = [
+    ...(pays.payroll ? [{ key: "payroll", pays: "people", name: "Payroll", icon: Users, to: "/app/funds", left: funds.left, owed: owedRuns, open: openRuns.length } as const] : []),
+    ...(pays.bills ? [{ key: "bills", pays: "suppliers", name: "Bills", icon: FileText, to: "/app/funds?for=bills", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), open: openBills.length } as const] : []),
+  ];
+  const account = accounts.find((one) => one.key === picked) ?? accounts[0]!;
 
   return (
     <Page head={<LockHead title="Dashboard" action={<div className="flex gap-2">{pays.bills && <NewBillLink />}{pays.payroll && <NewPayrollLink />}</div>} />}>
       {failed && <div className="mb-5"><ReadError error={failed.error} retry={failed.refetch} /></div>}
       <div className="dash">
         <SetUp pays={pays} funded={funds.count > 0} />
-        <Figures accounts={[
-          ...(pays.payroll ? [{ name: "Payroll", to: "/app/funds", left: funds.left, owed: owedRuns, tax: taxOf("people") }] : []),
-          ...(pays.bills ? [{ name: "Bills", to: "/app/funds?for=bills", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), tax: taxOf("suppliers") }] : []),
-        ]} />
-        <Months payments={payments} />
-        <ActivePayroll runs={runs} query={query} net={(id) => nets.get(id)} />
-        <Waiting />
-        <Incoming />
+        <Available accounts={accounts} />
+        <Group bare title="Accounts" action={<Incoming />}>
+          <div className="accounts" role="group" aria-label="Pick an account">
+            {accounts.map((one) => <Card key={one.key} account={one} picked={one.key === account.key} pick={() => setPicked(one.key)} />)}
+          </div>
+        </Group>
+        <Group bare title={account.name} action={<Link to={account.to} onClick={link(account.to, "next")} className={`inline-flex h-11 items-center text-[0.9375rem] ${linkLook}`}>Add funds</Link>}>
+          <div key={account.key} className="detail" style={{ "--account": inks[account.key] } as CSSProperties}>
+            <Months payments={payments.filter((one) => one.to === account.pays)} />
+            {account.key === "payroll" ? <NextPayroll runs={runs} query={query} /> : <Owed bills={openBills} read={bills.read} />}
+          </div>
+        </Group>
         <Payables runs={runs} invoices={invoices} query={query} net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
       </div>
       {hidden > 0 && <p className="mt-4 text-sm text-muted">{hidden} {hidden === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
@@ -94,129 +101,117 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
   );
 }
 
-type Account = { name: string; to: string; left?: bigint; owed?: bigint; tax?: bigint };
+type Account = { key: "payroll" | "bills"; pays: Payment["to"]; name: string; icon: LucideIcon; to: string; left?: bigint; owed?: bigint; open: number };
 
-/** What a finance team checks first. Payroll and bills are two accounts that cannot cover for each other, so every total shows both. */
-function Figures({ accounts }: { accounts: Account[] }) {
-  const { link } = useGo();
-  const minus = (a?: bigint, b?: bigint) => (a === undefined || b === undefined ? undefined : a - b);
-  const all = accounts.map((one) => ({ ...one, after: minus(one.left, one.owed) }));
-  const isShort = all.some((one) => one.after !== undefined && one.after < 0n);
-  const cards = [
-    { name: "Available", key: "left", ink: "var(--color-ink)" },
-    { name: "Open to pay", key: "owed", ink: "var(--color-brand)" },
-    { name: "After payment", key: "after", ink: isShort ? "var(--color-red)" : all.every((one) => one.after !== undefined) ? "var(--color-green)" : "var(--color-field)" },
-    { name: "Tax withheld", key: "tax", ink: "var(--color-gold)" },
-  ] as const;
+/** All the money in one figure, and under it what that money is already meant for. Payroll and bills cannot cover for each other. */
+function Available({ accounts }: { accounts: Account[] }) {
+  const all = (pick: (one: Account) => bigint | undefined) => accounts.reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, pick(one)), 0n);
+  const free = all((one) => against(one.left, one.owed).free), short = all((one) => against(one.left, one.owed).short);
+  return <Total name="Available" value={all((one) => one.left)} parts={[
+    ...accounts.map((one) => ({ name: `${one.name} to pay`, ink: inks[one.key], amount: one.owed, size: against(one.left, one.owed).covered })),
+    { name: "Left after", ink: "var(--color-green)", amount: free },
+    ...(short ? [{ name: "Short by", amount: short, alert: true }] : []),
+  ]} />;
+}
+
+function Card({ account, picked, pick }: { account: Account; picked: boolean; pick: () => void }) {
+  const { icon, name, left, owed, open, key } = account, { short } = against(left, owed);
+  const thing = key === "payroll" ? "payroll" : "bill";
+  return <AccountCard icon={icon} name={name} picked={picked} onClick={pick} chip={open > 0 && short !== undefined && <Chip tone={short ? "red" : "green"}>{short ? "Short" : "Covered"}</Chip>}
+    note={open ? `${open} open ${open === 1 ? thing : `${thing}s`}` : `No open ${thing}s`}><Amount value={left} /></AccountCard>;
+}
+
+const monthShort = new Intl.DateTimeFormat("en-GB", { month: "short" });
+const monthLong = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+const BLOCKS = 10;
+
+/** The last six months of an account in blocks: what people or suppliers received, with the tax kept back on top. Picking a month shows its figures. */
+function Months({ payments }: { payments: Payment[] }) {
+  const paid = new Map(byMonth(payments).map((month) => [month.key, month]));
+  const now = new Date();
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const day = new Date(now.getFullYear(), now.getMonth() - 5 + i, 15), key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}`;
+    const month = paid.get(key) ?? { key, people: 0n, suppliers: 0n, tax: 0n };
+    return { key, day, net: addOrUndefined(month.people, month.suppliers), tax: month.tax, count: paid.has(key) };
+  });
+  const latest = months.map((month) => month.count).lastIndexOf(true);
+  const [picked, setPicked] = useState<number | null>(null);
+  const at = picked ?? (latest < 0 ? 5 : latest), month = months[at]!;
+  const sum = (one: (typeof months)[number]) => Number(addOrUndefined(one.net, one.tax) ?? 0n);
+  const most = Math.max(...months.map(sum), 1);
+  const facts = [{ name: "Paid out", ink: "var(--account)", value: month.net }, { name: "Tax withheld", ink: "var(--color-gold)", value: month.tax }];
   return (
-    <section className="figures" aria-label="Figures in cUSDC">
-      {cards.map(({ name, key, ink }) => (
-        <div key={key} className="figure glass">
-          <h2><i className="swatch" style={{ "--ink": ink } as CSSProperties} aria-hidden="true" />{name} <span>cUSDC</span></h2>
-          <p className="figure-total"><Balance value={all.reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, one[key]), 0n)} /></p>
-          <dl>{all.map((one) => <div key={one.name}><dt>{key === "left" ? <Link to={one.to} onClick={link(one.to, "next")} className="underline underline-offset-4">{one.name}</Link> : one.name}</dt><dd><Balance value={one[key]} /></dd></div>)}</dl>
-        </div>
-      ))}
-    </section>
+    <div className="months">
+      <h3>{monthLong.format(month.day)}</h3>
+      <dl className="months-facts">{facts.map((one) => <div key={one.name}><dt><i className="swatch" style={{ "--ink": one.ink } as CSSProperties} aria-hidden="true" />{one.name}</dt><dd><Amount value={one.value} /></dd></div>)}</dl>
+      <div className="months-bars" role="group" aria-label="Pick a month">
+        {months.map((one, i) => {
+          const high = sum(one) ? Math.max(1, Math.round((sum(one) / most) * BLOCKS)) : 0;
+          const tax = high > 1 && one.tax ? Math.max(1, Math.round((Number(one.tax) / sum(one)) * high)) : 0;
+          return (
+            <button key={one.key} type="button" aria-pressed={i === at} aria-label={monthLong.format(one.day)} onClick={() => setPicked(i)}>
+              <span className="blocks" aria-hidden="true">{Array.from({ length: BLOCKS }, (_, b) => <i key={b} data-ink={b < high - tax ? "net" : b < high ? "tax" : undefined} />)}</span>
+              {monthShort.format(one.day)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
-/** The oldest payroll that is still open, and how far it has come. */
-function ActivePayroll({ runs, query, net }: { runs: RunListItem[]; query: string; net: (id: string) => bigint | undefined }) {
+/** The oldest payroll that is still open, how far it has come, and who cannot be in one yet. */
+function NextPayroll({ runs, query }: { runs: RunListItem[]; query: string }) {
   const states = useRunStates(runs.map((run) => run.id));
   const { data: records } = useRecords();
+  const waiting = usePeople().data?.filter((one) => one.claimStatus !== "CLAIMED").length ?? 0;
   const { link } = useGo();
   const open = runs.filter((_, i) => { const status = states?.[i]?.status; return status === RUN.CREATED || status === RUN.CERTIFIED; });
   const run = [...open].sort((a, b) => a.createdAt - b.createdAt)[0], state = states?.find((one) => one.id === run?.id);
-  if (!run || !state) return null;
-  const steps = runSteps(state, reviewOf(records?.get(run.id))), now = steps.findIndex((step) => !step.done), to = `/app/run/${run.id}${query}`;
+  const steps = run && state ? runSteps(state, reviewOf(records?.get(run.id))) : [], now = steps.findIndex((step) => !step.done), to = `/app/run/${run?.id}${query}`;
   return (
-    <Group title="Active payroll" action={<Link to={to} onClick={link(to, "next")} className={`inline-flex h-11 items-center text-[0.9375rem] ${linkLook}`}>Open payroll</Link>}>
-      <div className="active-run">
-        <div className="min-w-0"><p className="truncate text-lg font-medium">{run.label}</p><p className="text-sm text-muted">Created {fullDate(run.createdAt)}, {run.people} {run.people === 1 ? "person" : "people"}</p></div>
-        <ol className="track">{steps.map((step, i) => <li key={step.name} data-done={step.done ? "" : undefined} aria-current={i === now ? "step" : undefined}><Step done={step.done} />{step.name}</li>)}</ol>
-        <div className="active-net"><p className="text-sm text-muted">Net pay, cUSDC</p><p className="text-lg font-medium"><Amount value={net(run.id)} /></p></div>
-      </div>
-    </Group>
+    <div className="next">
+      <h3>Next payroll</h3>
+      {run && state ? (
+        <>
+          <p className="mt-1 truncate text-lg font-medium"><Link to={to} onClick={link(to, "match")} className="underline-offset-4 hover:underline">{run.label}</Link></p>
+          <p className="text-sm text-muted">Created {fullDate(run.createdAt)}, {run.people} {run.people === 1 ? "person" : "people"}</p>
+          <ol className="track">{steps.map((step, i) => <li key={step.name} data-done={step.done ? "" : undefined} aria-current={i === now ? "step" : undefined}><Step done={step.done} />{step.name}</li>)}</ol>
+        </>
+      ) : <p className="mt-1 text-muted">{runs.length > 0 && !states ? "Reading the network" : "No open payroll."}</p>}
+      {waiting > 0 && <p className="next-foot"><Link to="/app/employees" onClick={link("/app/employees", "next")} className={linkLook}>{waiting} pending {waiting === 1 ? "claim" : "claims"}</Link>, cannot be paid yet</p>}
+    </div>
   );
 }
 
-/** What stays after everything open is paid. Below zero it is red, with a minus. */
-function Balance({ value }: { value?: bigint }) {
-  if (value === undefined || value >= 0n) return <Amount value={value} />;
-  return <span className="text-red"><span aria-hidden="true">−</span><span className="sr-only">Short by </span><Amount value={-value} /></span>;
-}
-
-const monthName = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric" });
-const parts = [{ key: "people", name: "People", ink: "var(--color-brand)" }, { key: "suppliers", name: "Suppliers", ink: "var(--color-blue)" }, { key: "tax", name: "Tax withheld", ink: "var(--color-gold)" }] as const;
-
-/** What went out each month, and the tax kept back. Folded, it shows the latest month. While amounts are locked every bar is the same, so its shape tells nothing. */
-function Months({ payments }: { payments: Payment[] }) {
-  const [open, setOpen] = useState(false);
-  const months = byMonth(payments).slice(0, 6), latest = months[0];
-  const sum = (month: Month) => addOrUndefined(addOrUndefined(month.people, month.suppliers), month.tax);
-  const most = Math.max(...months.map((month) => Number(sum(month) ?? 0n)), 1);
-  if (!latest) return null;
+/** What each supplier is still owed, over all its open bills. */
+function Owed({ bills, read }: { bills: Invoice[]; read: (handle: Hex) => bigint | undefined }) {
+  const nameOf = useNames();
+  const { link } = useGo();
+  const owed = new Map<Address, { count: number; net?: bigint }>();
+  for (const bill of bills) {
+    const one = owed.get(bill.vendor) ?? { count: 0, net: 0n };
+    owed.set(bill.vendor, { count: one.count + 1, net: addOrUndefined(one.net, read(bill.net)) });
+  }
+  const list = [...owed], shown = list.slice(0, 4);
   return (
-    <section className="group-box">
-      <h2 className="text-lg">
-        <button type="button" aria-expanded={open} aria-controls="months" onClick={() => setOpen(!open)} className="fold-head">
-          Paid by month<span className="fold-now">{monthName.format(new Date(`${latest.key}-15`))}<Amount value={sum(latest)} /></span><ChevronDown className="l-more" strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </h2>
-      <Unfold id="months" open={open}>{() => (
-        <div className="group-panel border-t border-line">
-          <div className="m-row m-head" aria-hidden="true"><span>Month</span>{parts.map((part) => <span key={part.key}><i className="swatch" style={{ "--ink": part.ink } as CSSProperties} />{part.name}</span>)}<span>Total, cUSDC</span></div>
-          {months.map((month) => {
-            const total = sum(month);
-            return (
-              <div key={month.key} className="m-row">
-                <span className="m-name font-medium">{monthName.format(new Date(`${month.key}-15`))}</span>
-                {parts.map((part) => <span key={part.key} className="m-cell"><span className="m-label"><i className="swatch" style={{ "--ink": part.ink } as CSSProperties} aria-hidden="true" />{part.name}</span><Amount value={month[part.key]} /></span>)}
-                <span className="m-cell font-medium"><span className="m-label">Total</span><Amount value={total} /></span>
-                <div className="m-bar" aria-hidden="true"><div className="split" style={{ width: total ? `${Math.max(4, (Number(total) / most) * 100)}%` : "100%" }}>{total ? parts.map((part) => month[part.key] ? <i key={part.key} style={{ "--part": Number(month[part.key]), "--ink": part.ink } as CSSProperties} /> : null) : <i style={{ "--part": 1, "--ink": "var(--color-line)" } as CSSProperties} />}</div></div>
-              </div>
-            );
-          })}
-        </div>
-      )}</Unfold>
-    </section>
+    <div className="next">
+      <h3>Owed to suppliers</h3>
+      {list.length === 0 ? <p className="mt-1 text-muted">No open bills.</p> : (
+        <dl className="owed">{shown.map(([vendor, one]) => <div key={vendor}><dt><span className="block truncate font-medium">{nameOf(vendor) ?? shorten(vendor)}</span><span className="block text-sm text-muted">{one.count} {one.count === 1 ? "bill" : "bills"}</span></dt><dd><Amount value={one.net} /></dd></div>)}</dl>
+      )}
+      <p className="next-foot"><Link to="/app/bills" onClick={link("/app/bills", "next")} className={linkLook}>Open bills</Link>{list.length > shown.length && `, ${list.length - shown.length} more ${list.length - shown.length === 1 ? "supplier" : "suppliers"}`}</p>
+    </div>
   );
 }
 
-/** Employees the business added who have not linked their wallet yet. Nobody can pay them until they do. */
-function Waiting() {
-  const [open, setOpen] = useState(false);
-  const waiting = usePeople().data?.filter((one) => one.claimStatus !== "CLAIMED") ?? [];
-  if (waiting.length === 0) return null;
-  return (
-    <section className="group-box">
-      <h2 className="text-lg">
-        <button type="button" aria-expanded={open} aria-controls="waiting" onClick={() => setOpen(!open)} className="fold-head">
-          Pending claims<span className="fold-now"><span className="max-sm:hidden">Cannot be paid yet</span><span className="num">{waiting.length}</span></span><ChevronDown className="l-more" strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </h2>
-      <Unfold id="waiting" open={open}>{() => (
-        <ul className="group-panel border-t border-line">{waiting.map((one) => <li key={one.id} className="flex min-h-15 items-center justify-between gap-4 border-t border-line py-2 first:border-0"><span className="min-w-0"><span className="block truncate font-medium">{one.fullName}</span><span className="block truncate text-sm text-muted">@{one.username}</span></span><Copy text={inviteMessage(one.username)} look={copyLink}>Copy invite message</Copy></li>)}</ul>
-      )}</Unfold>
-    </section>
-  );
-}
-
-/** The username other businesses pay to, and how many of their bills are still open. */
+/** Shows only while another business still has to pay this one. */
 function Incoming() {
-  const { company } = useAccount();
   const { data } = useGetPaid();
   const { link } = useGo();
-  if (!company) return null;
   const open = data?.filter((one) => one.status === "APPROVED").length;
-  return (
-    <section className="group-box incoming">
-      <h2 className="text-lg"><Link to="/app/get-paid" onClick={link("/app/get-paid", "next")} className="underline-offset-4 hover:underline">Get paid</Link></h2>
-      <p className="min-w-0 truncate text-muted">{open ? `${open} ${open === 1 ? "bill" : "bills"} awaiting payment to you` : "Businesses pay you with this username"}</p>
-      <Copy text={`@${company.username}`} look={copyLink}>{`@${company.username}`}</Copy>
-    </section>
-  );
+  if (!open) return null;
+  return <Link to="/app/get-paid" onClick={link("/app/get-paid", "next")} className={`inline-flex h-11 items-center text-[0.9375rem] ${linkLook}`}>{open} incoming {open === 1 ? "bill" : "bills"}</Link>;
 }
 
 /** The steps before a business can pay anyone. Gone once they are done. */

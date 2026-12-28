@@ -2,11 +2,12 @@ import type { CSSProperties } from "react";
 import { Link } from "react-router";
 import { useConnection } from "wagmi";
 import { useAccount } from "../lib/account";
+import { inks } from "../lib/dashboard";
 import { useAmounts, useMyPayslips } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { formatRate } from "../lib/payroll";
 import { useVaults } from "../lib/vaults";
-import { Amount, Group, Page, Statement } from "../ui";
+import { Amount, Group, Page, Total } from "../ui";
 import { LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
 import { DateCard, Empty, fullDate, ReadError } from "./Runs";
@@ -28,8 +29,10 @@ export function Payslips() {
   if (slips.length === 0) return <Page head={head}><Empty title={`You're all set, @${job?.username}.`}>Payslips from {job?.orgName} appear here after a payroll is paid.</Empty></Page>;
   const cols = { "--cols": "7rem 7.5rem" } as CSSProperties;
   return (
-    <Page head={head} aside={<Statement total="Paid to you" value={amounts.sum(slips.map((slip) => slip.net))} facts={[{ name: "Payslips", value: slips.length }, { name: "Tax withheld", value: <Amount value={amounts.sum(slips.map((slip) => slip.tax))} /> }]} />}>
-      {amounts.error && <div className="mb-4"><ReadError error={amounts.error} retry={amounts.refetch} /></div>}
+    <Page head={head}>
+      <div className="dash">
+      <Total name="Paid to you" value={amounts.sum(slips.map((slip) => slip.net))} ink={inks.payroll} parts={[{ name: "Tax withheld", amount: amounts.sum(slips.map((slip) => slip.tax)), ink: "var(--color-gold)" }]} />
+      {amounts.error && <ReadError error={amounts.error} retry={amounts.refetch} />}
       <Group title={`${slips.length} ${slips.length === 1 ? "payslip" : "payslips"}`}>
         <div className="cols cols-head" style={cols} aria-hidden="true"><span>Payroll</span><span className="text-right">Tax</span><span className="text-right">Net, cUSDC</span></div>
         <ul>
@@ -48,6 +51,7 @@ export function Payslips() {
           })}
         </ul>
       </Group>
+      </div>
     </Page>
   );
 }

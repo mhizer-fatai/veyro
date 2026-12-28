@@ -32,43 +32,51 @@ export function Page({ head, aside, children }: { head: ReactNode; aside?: React
   );
 }
 
-/** A filled block that holds one group of related things. */
-export function Box({ className = "", ...props }: ComponentProps<"section">) {
-  return <section {...props} className={`box px-5 sm:px-6 ${className}`} />;
-}
+/** One line under a total. With an `ink` it is also a part of the bar, as long as its amount or its `size`. */
+export type Part = { name: string; amount?: bigint; text?: ReactNode; less?: boolean; ink?: string; size?: bigint; alert?: boolean };
 
-type Fact = { name: string; value: ReactNode };
+const plain = "var(--color-field)";
+const inked = (ink: string) => ({ "--ink": ink }) as CSSProperties;
 
 /** The camera pulls back from the rock the first time a card shows. After that the picture is just there. */
 let arrived = false;
 
-/** The card with a screen's main figure, on a photo in Veyro's orange. News, like a sent payment, takes the card over for a moment. */
-export function Hero({ name, facts = [], action, news, children }: { name: ReactNode; facts?: Fact[]; action?: ReactNode; news?: string; children: ReactNode }) {
+/**
+ * The one card on a screen with its main figure, on a photo in Veyro's orange. Under the figure, a bar in the strokes of
+ * the logo shows what it is made of. While amounts are locked the bar is one plain color, so its shape tells nothing.
+ * `ink` makes the figure itself the first part of the bar. News, like a sent payment, takes the card over for a moment.
+ */
+export function Total({ name, value, ink, parts = [], action, news, children }: { name: string; value?: bigint; ink?: string; parts?: Part[]; action?: ReactNode; news?: string; children?: ReactNode }) {
   const [arrive] = useState(() => !arrived && !calm() && !document.documentElement.dataset.move);
   useEffect(() => { arrived = true; }, []);
+  const bar = [...(ink ? [{ name, ink, size: value }] : []), ...parts.flatMap((part) => (part.ink ? [{ name: part.name, ink: part.ink, size: "size" in part ? part.size : part.amount }] : []))];
+  const known = bar.every((one) => one.size !== undefined) && bar.some((one) => one.size);
+  const mark = (color?: string) => color && <i className="swatch" style={inked(known ? color : plain)} aria-hidden="true" />;
   return (
-    <div className="hero" data-part="block" data-news={news ? "" : undefined}>
+    <section className="hero" data-part="block" data-news={news ? "" : undefined}>
       <img src="/photo/sand.webp" alt="" className="hero-photo" data-arrive={arrive ? "" : undefined} />
       {news && <p className="hero-news" role="status">{news}</p>}
       <div className="hero-body glass">
-        <p className="font-semibold">{name}</p>
-        <div className="mt-2 mb-4">{children}</div>
+        <h2>{mark(ink)}{children ? name : `${name}, cUSDC`}</h2>
+        {children ?? <p data-part="net" className="hero-figure w-fit" style={{ "--length": value === undefined ? 0 : formatAmount(value).length } as CSSProperties}><Amount value={value} /></p>}
+        {bar.length > 0 && <div className="ticks" aria-hidden="true">{known ? bar.map((one) => (one.size ? <i key={one.name} style={{ "--part": Number(one.size), ...inked(one.ink) } as CSSProperties} /> : null)) : <i style={{ "--part": 1, ...inked(plain) } as CSSProperties} />}</div>}
         <div className="hero-foot">
-          <dl>{facts.map((fact) => <div key={fact.name}><dt className="text-sm">{fact.name}</dt><dd className="num text-lg leading-6 font-semibold">{fact.value}</dd></div>)}</dl>
+          <dl className="hero-parts">{parts.map((part) => <div key={part.name} className={part.alert ? "text-red" : undefined}><dt>{part.alert ? <i className="swatch" style={inked("currentColor")} aria-hidden="true" /> : mark(part.ink)}{part.name}</dt><dd className="num">{part.text ?? <>{part.less && !!part.amount && "− "}<Amount value={part.amount} /></>}</dd></div>)}</dl>
           {action}
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
-/** The total first, then the two parts it comes from. Strokes stand for a total that is locked. Long totals shrink. */
-export function Statement({ facts, total, value, news, action }: { facts?: Fact[]; total: string; value?: bigint; news?: string; action?: ReactNode }) {
-  const open = value !== undefined;
+/** One of the accounts a screen turns on. The picked one has the gold line, and what follows belongs to it. */
+export function AccountCard({ icon: Icon, name, chip, note, picked, children, ...props }: { icon: LucideIcon; name: string; chip?: ReactNode; note: string; picked: boolean } & ComponentProps<"button">) {
   return (
-    <Hero name={`${total}, cUSDC`} facts={facts} news={news} action={action}>
-      <p data-part="net" className="hero-figure w-fit" style={{ "--length": open ? formatAmount(value).length : 0 } as CSSProperties}><Amount value={value} /></p>
-    </Hero>
+    <button {...props} type="button" className="account" aria-pressed={picked}>
+      <span className="account-top"><Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />{name}{chip}</span>
+      {children && <span className="account-left">{children}</span>}
+      <span className="text-sm text-muted">{note}</span>
+    </button>
   );
 }
 
@@ -87,9 +95,14 @@ export const Step = ({ done }: { done: boolean }) => (
 /** Where something stands. The color says the same as the word: see the tones in index.css. */
 export const Chip = ({ tone, children }: { tone: Tone; children: ReactNode }) => <span className="chip" data-tone={tone}>{children}</span>;
 
-/** A list with its name on a pale frame and its rows on white. */
-export function Group({ title, action, children, className = "", ...props }: { title?: ReactNode; action?: ReactNode } & Omit<ComponentProps<"section">, "title">) {
-  return <section {...props} className={`group-box ${className}`}>{title && <div className="group-head"><h2 className="text-lg">{title}</h2>{action}</div>}<div className="group-panel">{children}</div></section>;
+/** A tray: it names what lies in it, and holds it on white. A `bare` tray holds cards of its own. */
+export function Group({ title, action, bare, children, className = "", ...props }: { title?: ReactNode; action?: ReactNode; bare?: boolean } & Omit<ComponentProps<"section">, "title">) {
+  return <section {...props} className={`group-box ${className}`}>{title && <div className="group-head"><h2>{title}</h2>{action}</div>}{bare ? children : <div className="group-panel">{children}</div>}</section>;
+}
+
+/** A tray for words and forms, with room around them. */
+export function Box({ children, ...props }: ComponentProps<typeof Group>) {
+  return <Group {...props}><div className="py-5">{children}</div></Group>;
 }
 
 /** For what cannot be undone. */

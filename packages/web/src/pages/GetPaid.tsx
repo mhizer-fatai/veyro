@@ -6,7 +6,7 @@ import { useAmounts, type Invoice } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { payMeMessage } from "../lib/username";
 import { asAddress, useVaults } from "../lib/vaults";
-import { buttonLook, Group, Hero, Page } from "../ui";
+import { buttonLook, Group, Page, Total } from "../ui";
 import { LockHead } from "../ui/Access";
 import { Copy } from "../ui/Copy";
 import { InvoiceList } from "./Bills";
@@ -62,14 +62,14 @@ export function GetPaid() {
   return (
     <Page head={<LockHead title="Get paid" canUnlock={invoices.length > 0} />} aside={
       <>
-        <Hero name={company.name} facts={[{ name: "Awaiting payment", value: count("APPROVED") }, { name: "Payment sent", value: count("PAID") }]}>
-          <p className="text-[1.75rem] leading-tight font-semibold tracking-[-0.03em] wrap-anywhere">@{company.username}</p>
-        </Hero>
+        <Total name={company.name} parts={[{ name: "Awaiting payment", text: count("APPROVED") }, { name: "Payment sent", text: count("PAID") }]}>
+          <p className="mt-2 mb-4 text-[1.75rem] leading-tight font-semibold tracking-[-0.03em] wrap-anywhere">@{company.username}</p>
+        </Total>
         <div className="mt-3 grid gap-2 min-[22.5rem]:grid-cols-2"><Copy text={`@${company.username}`} look={`${buttonLook()} h-12 px-3!`}>Copy username</Copy><Copy text={payMeMessage(company.name, company.username)} look={`${buttonLook("quiet")} h-12 px-3!`}>Copy message</Copy></div>
         <p className="mt-3 px-1 text-sm text-muted">A business adds you as a supplier with this username. Then its bills to you show up here.</p>
       </>
     }>
-      <div className="grid gap-4">
+      <div className="dash">
         {problem && <ReadError error={problem} retry={() => { void refetch(); amounts.refetch(); }} />}
         {records?.length === 0 ? <Group title="No incoming bills yet"><p className="py-5 text-muted">Share @{company.username} with businesses that need to pay you.</p></Group>
           : invoices.length > 0 ? <InvoiceList title="Incoming bills" invoices={invoices} incoming={incoming} href={href} net={amounts.read} />

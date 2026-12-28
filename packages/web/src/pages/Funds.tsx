@@ -1,16 +1,18 @@
-import { ArrowDownUp, FileText, LockKeyhole, LockOpen, Users, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, FileText, LockKeyhole, Users, type LucideIcon } from "lucide-react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import type { Address } from "viem";
 import { useConnection, usePublicClient } from "wagmi";
 import { CHAIN_ID, CUSDC, USDC } from "../lib/chain";
+import { inks } from "../lib/dashboard";
 import { formatAmount, parseAmount } from "../lib/payroll";
 import { cusdcAbi, erc20Abi, useFunds, type Pot } from "../lib/runs";
 import { useSession } from "../lib/session";
-import { explain, useAction, useSend } from "../lib/tx";
+import { useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
-import { Amount, Box, Button, Countdown, field, FieldError, Page, Problem, Statement, Title } from "../ui";
+import { AccountCard, Box, Button, field, FieldError, Group, Page, Problem, Total } from "../ui";
+import { LockHead } from "../ui/Access";
 import { ReadError } from "./Runs";
 
 const TEST_USDC = 10_000_000_000n; // 10,000
@@ -19,8 +21,6 @@ export function Funds() {
   const { address } = useConnection();
   return address ? <OwnerFunds address={address} /> : null;
 }
-
-const head = <Title>Funds</Title>;
 
 function OwnerFunds({ address }: { address: Address }) {
   const session = useSession();
@@ -66,25 +66,16 @@ function OwnerFunds({ address }: { address: Address }) {
   };
 
   return (
-    <Page head={head} aside={
-      <>
-      <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-well p-1" role="group" aria-label="Which money">
-        {(["payroll", "bills"] as const).map((one) => <button key={one} type="button" aria-pressed={pot === one} disabled={busy} onClick={() => setParams(one === "bills" ? { for: one } : {}, { replace: true })} className={`flex h-11 items-center justify-center gap-2 rounded-lg text-sm font-medium transition-colors ${pot === one ? "bg-white text-ink shadow-[0_1px_3px_rgb(23_19_15/0.14)]" : "text-muted hover:text-ink"}`}>{one === "payroll" ? <Users className="size-4.5" aria-hidden="true" /> : <FileText className="size-4.5" aria-hidden="true" />}{one === "payroll" ? "Payroll" : "Bills"}</button>)}
-      </div>
-      <Statement facts={[{ name: "Added", value: <Amount value={funds.added} /> }, { name: pot === "payroll" ? "Paid to people" : "Paid to suppliers", value: <>{!!funds.spent && "− "}<Amount value={funds.spent} /></> }]} total={`Left for ${pot}`} value={funds.left} />
-      <div className="mt-4 min-h-11 text-sm text-muted">
-        {funds.error ? <ReadError error={funds.error} retry={funds.refetch} />
-          : !session.unlocked ? (
-            <Button className="max-sm:w-full" onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>
-          ) : funds.left === undefined || funds.inWallet === undefined ? <p role="status">Decrypting on this device</p>
-          : <p>Amounts lock again in <Countdown endsAt={session.endsAt} />. <button type="button" className="relative font-semibold text-brand underline-offset-4 after:absolute after:-inset-3 hover:underline" onClick={session.lock}>Lock now</button></p>}
-        {session.error && <div className="mt-3"><Problem>{explain(session.error)}</Problem></div>}
-      </div>
-      {funds.hiddenDeposits > 0 && <p className="mt-4 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
-      </>
-    }>
-      {error && <div className="mb-6"><Problem>{error}</Problem></div>}
-
+    <Page head={<LockHead title="Funds" />}>
+      <div className="dash">
+      <Total name={`Left for ${pot}`} value={funds.left} ink={inks[pot]} parts={[{ name: pot === "payroll" ? "Paid to people" : "Paid to suppliers", amount: funds.spent, ink: "var(--color-muted)" }, { name: "Added", amount: funds.added }]} />
+      <Group bare title="Accounts"><div className="accounts" role="group" aria-label="Which money">
+        {(["payroll", "bills"] as const).map((one) => <AccountCard key={one} icon={one === "payroll" ? Users : FileText} name={one === "payroll" ? "Payroll" : "Bills"} note={one === "payroll" ? "Pays your people" : "Pays your suppliers"} picked={pot === one} disabled={busy} onClick={() => setParams(one === "bills" ? { for: one } : {}, { replace: true })} />)}
+      </div></Group>
+      {funds.error && <ReadError error={funds.error} retry={funds.refetch} />}
+      {funds.hiddenDeposits > 0 && <p className="px-1 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
+      {error && <Problem>{error}</Problem>}
+      <div className="grid gap-[inherit] lg:grid-cols-2">
       <Step icon={ArrowDownUp} title="1. Convert USDC to cUSDC" note="Anyone can see how much you convert. Convert more than you plan to send, so the two amounts do not match.">
         <AmountForm id="convert" label="Amount to convert" max={funds.usdc} unit="USDC" busy={busy} button={label("convert", "Convert")} quiet onSubmit={convert} />
         <button type="button" className="mt-2 h-11 text-sm font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55" disabled={busy} onClick={getTestUsdc}>{label("test", "Get 10,000 test USDC")}</button>
@@ -93,12 +84,14 @@ function OwnerFunds({ address }: { address: Address }) {
         {session.unlocked ? <AmountForm id="send" label="Amount to send" max={funds.inWallet} unit="cUSDC" busy={busy} button={label("send", `Send to ${pot}`)} onSubmit={send} />
           : <p className="font-medium">Unlock amounts first, so Veyro can check your balance.</p>}
       </Step>
+      </div>
+      </div>
     </Page>
   );
 }
 
 function Step({ icon: Icon, title, note, children }: { icon: LucideIcon; title: string; note: string; children: ReactNode }) {
-  return <Box className="py-6 not-first:mt-5"><h2 className="flex items-center gap-2.5 text-xl"><Icon className="size-5.5 shrink-0 text-brand" aria-hidden="true" />{title}</h2><p className="mt-1.5 max-w-md text-muted">{note}</p><div className="mt-5">{children}</div></Box>;
+  return <Box title={<span className="flex items-center gap-2"><Icon className="size-5 shrink-0 text-brand" aria-hidden="true" />{title}</span>}><p className="text-muted">{note}</p><div className="mt-5">{children}</div></Box>;
 }
 
 function AmountForm({ id, label, max, unit, busy, button, quiet, onSubmit }: { id: string; label: string; max?: bigint; unit: string; busy: boolean; button: string; quiet?: boolean; onSubmit: (amount: bigint) => Promise<unknown> }) {
