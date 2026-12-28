@@ -64,9 +64,8 @@ function Add({ list }: { list: Supplier[] }) {
     });
   };
   return (
-    <Box data-part="block" className="py-6">
-      <h2 className="text-xl">Add a supplier</h2>
-      <p className="mt-1.5 text-muted">Use their business username. Veyro fills in their name and wallet.</p>
+    <Box data-part="block" title="Add a supplier">
+      <p className="text-muted">Use their business username. Veyro fills in their name and wallet.</p>
       <form onSubmit={submit} noValidate className="mt-5 grid grid-cols-2 items-start gap-3">
         <Field id="username" label="Business username" problem={show("username")} className="col-span-2">{(props) => <Handle {...props} value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} />}</Field>
         <Field id="rate" label="Withholding tax, %" problem={show("rate")}>{(props) => <input {...props} value={draft.rate} inputMode="decimal" autoComplete="off" onChange={(e) => setDraft({ ...draft, rate: e.target.value })} />}</Field>

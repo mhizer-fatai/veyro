@@ -4,15 +4,15 @@ import { Link } from "react-router";
 import type { Address, Hex } from "viem";
 import { useConnection } from "wagmi";
 import { useAccount, useGetPaid, useNames, usePeople, useRecords, useSuppliers } from "../lib/account";
-import { byMonth, type Payment, type Task } from "../lib/dashboard";
+import { against, byMonth, inks, type Payment, type Task } from "../lib/dashboard";
 import { INVOICE } from "../lib/invoices";
-import { formatAmount, RUN, runSteps, shorten } from "../lib/payroll";
+import { RUN, runSteps, shorten } from "../lib/payroll";
 import { addOrUndefined, useAmounts, useBudgetCapSet, useFunds, useInvoices, useRuns, useRunStates, useTotals, type Invoice, type RunListItem } from "../lib/runs";
 import { reviewOf } from "../lib/records";
 import { useSession } from "../lib/session";
 import { explain } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
-import { Amount, buttonLook, Chip, Group, Page, Problem, Step, Title } from "../ui";
+import { AccountCard, Amount, buttonLook, Chip, Group, Page, Problem, Step, Title, Total } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
 import { useGo } from "../ui/motion";
 import { GetPaid } from "./GetPaid";
@@ -82,20 +82,18 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
       {failed && <div className="mb-5"><ReadError error={failed.error} retry={failed.refetch} /></div>}
       <div className="dash">
         <SetUp pays={pays} funded={funds.count > 0} />
-        <Total accounts={accounts} />
-        <section className="tray">
-          <div className="tray-head"><h2>Accounts</h2><Incoming /></div>
+        <Available accounts={accounts} />
+        <Group bare title="Accounts" action={<Incoming />}>
           <div className="accounts" role="group" aria-label="Pick an account">
-            {accounts.map((one) => <AccountCard key={one.key} account={one} picked={one.key === account.key} pick={() => setPicked(one.key)} />)}
+            {accounts.map((one) => <Card key={one.key} account={one} picked={one.key === account.key} pick={() => setPicked(one.key)} />)}
           </div>
-        </section>
-        <section className="tray" aria-label={`${account.name} account`}>
-          <div className="tray-head"><h2>{account.name}</h2><Link to={account.to} onClick={link(account.to, "next")} className={`inline-flex h-11 items-center text-[0.9375rem] ${linkLook}`}>Add funds</Link></div>
+        </Group>
+        <Group bare title={account.name} action={<Link to={account.to} onClick={link(account.to, "next")} className={`inline-flex h-11 items-center text-[0.9375rem] ${linkLook}`}>Add funds</Link>}>
           <div key={account.key} className="detail" style={{ "--account": inks[account.key] } as CSSProperties}>
             <Months payments={payments.filter((one) => one.to === account.pays)} />
             {account.key === "payroll" ? <NextPayroll runs={runs} query={query} /> : <Owed bills={openBills} read={bills.read} />}
           </div>
-        </section>
+        </Group>
         <Payables runs={runs} invoices={invoices} query={query} net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
       </div>
       {hidden > 0 && <p className="mt-4 text-sm text-muted">{hidden} {hidden === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
@@ -105,46 +103,22 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
 
 type Account = { key: "payroll" | "bills"; pays: Payment["to"]; name: string; icon: LucideIcon; to: string; left?: bigint; owed?: bigint; open: number };
 
-/** Each account keeps its color, in the bar and in its months. */
-const inks = { payroll: "var(--color-brand)", bills: "var(--color-blue)" };
-
-/** What is missing in an account for everything open. Payroll and bills cannot cover for each other. */
-const shortOf = ({ left, owed }: Account) => (left === undefined || owed === undefined ? undefined : owed > left ? owed - left : 0n);
-
-/** All the money in one figure, and under it what that money is already meant for. While amounts are locked the bar is one plain color, so its shape tells nothing. */
-function Total({ accounts }: { accounts: Account[] }) {
+/** All the money in one figure, and under it what that money is already meant for. Payroll and bills cannot cover for each other. */
+function Available({ accounts }: { accounts: Account[] }) {
   const all = (pick: (one: Account) => bigint | undefined) => accounts.reduce<bigint | undefined>((sum, one) => addOrUndefined(sum, pick(one)), 0n);
-  const left = all((one) => one.left), short = all(shortOf);
-  const covered = (one: Account) => (one.left === undefined || one.owed === undefined ? undefined : one.owed < one.left ? one.owed : one.left);
-  const free = all((one) => { const used = covered(one); return used === undefined || one.left === undefined ? undefined : one.left - used; });
-  const pieces = [...accounts.map((one) => ({ name: `${one.name} to pay`, ink: inks[one.key], value: one.owed, size: covered(one) })), { name: "Left after", ink: "var(--color-green)", value: free, size: free }];
-  const known = left !== undefined && left > 0n && pieces.every((one) => one.size !== undefined);
-  return (
-    <section className="total" data-part="block">
-      <div className="total-card glass">
-        <h2>Available, cUSDC</h2>
-        <p className="total-figure" style={{ "--length": left === undefined ? 0 : formatAmount(left).length } as CSSProperties}><Amount value={left} /></p>
-        <div className="ticks" aria-hidden="true">{known ? pieces.map((one) => one.size ? <i key={one.name} style={{ "--part": Number(one.size), "--ink": one.ink } as CSSProperties} /> : null) : <i style={{ "--part": 1, "--ink": "var(--color-field)" } as CSSProperties} />}</div>
-        <dl className="total-parts">
-          {pieces.map((one) => <div key={one.name}><dt><i className="swatch" style={{ "--ink": known ? one.ink : "var(--color-field)" } as CSSProperties} aria-hidden="true" />{one.name}</dt><dd><Amount value={one.value} /></dd></div>)}
-          {!!short && <div className="text-red"><dt><i className="swatch" style={{ "--ink": "currentColor" } as CSSProperties} aria-hidden="true" />Short by</dt><dd><Amount value={short} /></dd></div>}
-        </dl>
-      </div>
-    </section>
-  );
+  const free = all((one) => against(one.left, one.owed).free), short = all((one) => against(one.left, one.owed).short);
+  return <Total name="Available" value={all((one) => one.left)} parts={[
+    ...accounts.map((one) => ({ name: `${one.name} to pay`, ink: inks[one.key], amount: one.owed, size: against(one.left, one.owed).covered })),
+    { name: "Left after", ink: "var(--color-green)", amount: free },
+    ...(short ? [{ name: "Short by", amount: short, alert: true }] : []),
+  ]} />;
 }
 
-/** One account. Picking it turns the part below to it. */
-function AccountCard({ account, picked, pick }: { account: Account; picked: boolean; pick: () => void }) {
-  const { icon: Icon, name, left, open, key } = account, short = shortOf(account);
+function Card({ account, picked, pick }: { account: Account; picked: boolean; pick: () => void }) {
+  const { icon, name, left, owed, open, key } = account, { short } = against(left, owed);
   const thing = key === "payroll" ? "payroll" : "bill";
-  return (
-    <button type="button" className="account" aria-pressed={picked} onClick={pick}>
-      <span className="account-top"><Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />{name}{open > 0 && short !== undefined && <Chip tone={short ? "red" : "green"}>{short ? "Short" : "Covered"}</Chip>}</span>
-      <span className="account-left"><Amount value={left} /></span>
-      <span className="text-sm text-muted">{open ? `${open} open ${open === 1 ? thing : `${thing}s`}` : `No open ${thing}s`}</span>
-    </button>
-  );
+  return <AccountCard icon={icon} name={name} picked={picked} onClick={pick} chip={open > 0 && short !== undefined && <Chip tone={short ? "red" : "green"}>{short ? "Short" : "Covered"}</Chip>}
+    note={open ? `${open} open ${open === 1 ? thing : `${thing}s`}` : `No open ${thing}s`}><Amount value={left} /></AccountCard>;
 }
 
 const monthShort = new Intl.DateTimeFormat("en-GB", { month: "short" });

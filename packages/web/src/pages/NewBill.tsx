@@ -6,12 +6,13 @@ import { getAddress, type Address } from "viem";
 import { useConnection } from "wagmi";
 import { invoicePayAbi } from "../generated/abi";
 import { CHAIN_ID } from "../lib/chain";
+import { inks } from "../lib/dashboard";
 import { useAddInvoiceRecord, useInvoiceRecords, useSuppliers, type Supplier } from "../lib/account";
 import { inDays } from "../lib/invoices";
 import { newRunId, parseAmount, parseRate, taxOf } from "../lib/payroll";
 import { useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
-import { Amount, Back, Box, Button, buttonLook, Field, Page, Problem, Statement, Title } from "../ui";
+import { Back, Box, Button, buttonLook, Field, Page, Problem, Title, Total } from "../ui";
 import { useGo } from "../ui/motion";
 import { ReadError } from "./Runs";
 
@@ -27,9 +28,8 @@ export function NewBill() {
       {suppliers.error ? <ReadError error={suppliers.error} retry={suppliers.refetch} />
         : !known || !address ? <p className="text-muted" role="status">Reading your suppliers</p>
         : known.length > 0 ? <Form address={address} suppliers={known} />
-        : <Box className="max-w-xl py-6">
-          <h2 className="text-xl">Add the supplier first</h2>
-          <p className="mt-1.5 text-muted">Ask them for their business username on Veyro. It gives you the wallet to pay.</p>
+        : <Box title="Add the supplier first" className="max-w-xl">
+          <p className="text-muted">Ask them for their business username on Veyro. It gives you the wallet to pay.</p>
           <Link to="/app/suppliers" onClick={link("/app/suppliers", "match")} className={`${buttonLook()} mt-5`}><UserPlus aria-hidden="true" />Add a supplier</Link>
         </Box>}
     </Page>
@@ -80,7 +80,7 @@ function Form({ address, suppliers }: { address: Address; suppliers: Supplier[] 
   return (
     <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20.5rem] lg:gap-6">
       <fieldset disabled={busy} className="min-w-0">
-        <Box className="grid gap-4 py-6 sm:grid-cols-2">
+        <Box title="Details"><div className="grid gap-4 sm:grid-cols-2">
           <Field id="supplier" label="Supplier" problem={show("supplier")} className="sm:col-span-2">
             {(props) => (
               <select {...props} value={draft.vendorId} onChange={(e) => { const next = suppliers.find((one) => one.id === e.target.value); set({ vendorId: e.target.value, ...(next && { rate: String(next.whtBps / 100), due: inDays(next.paymentTermsDays) }) }); }}>
@@ -93,11 +93,11 @@ function Form({ address, suppliers }: { address: Address; suppliers: Supplier[] 
           <Field id="due" label="Pay by" problem={show("due")}>{(props) => <input {...props} type="date" value={draft.due} onChange={(e) => set({ due: e.target.value })} />}</Field>
           <Field id="amount" label="Bill total, cUSDC" problem={show("amount")}>{(props) => <input {...props} value={draft.amount} inputMode="decimal" autoComplete="off" onChange={(e) => set({ amount: e.target.value })} />}</Field>
           <Field id="rate" label="Withholding tax, %" problem={show("rate")}>{(props) => <input {...props} value={draft.rate} inputMode="decimal" autoComplete="off" onChange={(e) => set({ rate: e.target.value })} />}</Field>
-        </Box>
+        </div></Box>
       </fieldset>
       {/* On a phone the card opens the page and the button ends it, like on New payroll. */}
       <div className="contents lg:sticky lg:top-6 lg:grid lg:gap-4">
-        <div className="order-first lg:order-none"><Statement total="Supplier receives" value={(amount ?? 0n) - tax} facts={[{ name: "Bill total", value: <Amount value={amount ?? 0n} /> }, { name: "Tax withheld", value: <Amount value={tax} /> }]} /></div>
+        <div className="order-first lg:order-none"><Total name="Supplier receives" value={(amount ?? 0n) - tax} ink={inks.bills} parts={[{ name: "Tax withheld", amount: tax, less: true, ink: "var(--color-gold)" }, { name: "Bill total", amount: amount ?? 0n }]} /></div>
         <div>
           <Button type="submit" className="h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create bill"}</Button>
           <p className="mt-3 text-sm text-muted">The total is encrypted on this device before it is sent. The supplier's wallet and the tax rate are public. The name, number and date are not.</p>

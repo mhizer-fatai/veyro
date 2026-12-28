@@ -31,3 +31,12 @@ export function byMonth(payments: Payment[]): Month[] {
   }
   return [...months.values()];
 }
+
+/** Each account keeps its color on every screen. */
+export const inks = { payroll: "var(--color-brand)", bills: "var(--color-blue)" };
+
+/** What the money in an account is already meant for: the part of it that is owed, what stays, and what is missing. Undefined while either is locked. */
+export function against(left?: bigint, owed?: bigint) {
+  if (left === undefined || owed === undefined) return { covered: undefined, free: undefined, short: undefined };
+  return owed > left ? { covered: left, free: 0n, short: owed - left } : { covered: owed, free: left - owed, short: 0n };
+}

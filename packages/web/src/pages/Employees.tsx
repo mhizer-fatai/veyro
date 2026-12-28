@@ -67,9 +67,8 @@ function Add({ list }: { list: Employee[] }) {
   };
   const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
   return (
-    <Box data-part="block" className="py-6">
-      <h2 className="text-xl">Add an employee</h2>
-      <p className="mt-1.5 text-muted">You choose a username. They link their own wallet to it, so you never type an address.</p>
+    <Box data-part="block" title="Add an employee">
+      <p className="text-muted">You choose a username. They link their own wallet to it, so you never type an address.</p>
       <form onSubmit={submit} noValidate className="mt-5 grid grid-cols-[1fr_6.5rem] items-start gap-3">
         <Field id="full-name" label="Full name" problem={show("fullName")} className="col-span-2">{(props) => <input {...props} value={draft.fullName} maxLength={120} autoComplete="off" onChange={(e) => set({ fullName: e.target.value })} />}</Field>
         <Field id="username" label="Username" problem={show("username")} className="col-span-2">{(props) => <Handle {...props} value={draft.username} onChange={(e) => set({ username: e.target.value })} />}</Field>

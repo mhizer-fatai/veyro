@@ -6,13 +6,14 @@ import { getAddress, type Address } from "viem";
 import { useConnection } from "wagmi";
 import { payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID } from "../lib/chain";
+import { inks } from "../lib/dashboard";
 import { useAddRecord, usePeople, type Employee } from "../lib/account";
 import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, taxOf } from "../lib/payroll";
 import { useBudgetCapSet } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
 import { inviteMessage } from "../lib/username";
 import { useVaults } from "../lib/vaults";
-import { Amount, Back, Box, Button, buttonLook, Chip, field, Field, FieldError, Page, Problem, Statement, Title, WalletMark } from "../ui";
+import { Back, Box, Button, buttonLook, Chip, field, Field, FieldError, Group, Page, Problem, Title, Total, WalletMark } from "../ui";
 import { Copy, copyLink } from "../ui/Copy";
 import { useGo } from "../ui/motion";
 import { ReadError } from "./Runs";
@@ -32,9 +33,8 @@ export function NewRun() {
         : !address || !ready || cap.isPending ? <p role="status" className="text-muted">Reading your employees</p>
         : !cap.isSet ? <BudgetCap address={address} />
         : ready.length > 0 ? <RunForm address={address} team={ready} waiting={waiting} />
-        : <Box className="max-w-xl py-6">
-          <h2 className="text-xl">{waiting.length ? "Nobody has claimed yet" : "Add an employee first"}</h2>
-          <p className="mt-1.5 text-muted">{waiting.length ? "You can pay people once they link their own wallet to the username you gave them. Send them the message." : "Give them a username. They link their own wallet to it, and then you can pay them."}</p>
+        : <Box title={waiting.length ? "Nobody has claimed yet" : "Add an employee first"} className="max-w-xl">
+          <p className="text-muted">{waiting.length ? "You can pay people once they link their own wallet to the username you gave them. Send them the message." : "Give them a username. They link their own wallet to it, and then you can pay them."}</p>
           {waiting.length ? <div className="mt-4"><Waiting people={waiting} /></div> : <Link to="/app/employees" onClick={link("/app/employees", "match")} className={`${buttonLook()} mt-5`}><UserPlus aria-hidden="true" />Add an employee</Link>}
         </Box>}
     </Page>
@@ -45,7 +45,7 @@ const Waiting = ({ people }: { people: Employee[] }) => (
   <ul>{people.map((one) => (
     <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line py-2.5">
       <span className="flex min-w-0 flex-1 items-center gap-3"><span className="no-wallet" aria-hidden="true" /><span className="min-w-0"><span className="block truncate font-medium">{one.fullName}</span><span className="block truncate text-sm text-muted">Awaiting @{one.username}</span></span></span>
-      <span className="flex items-center gap-4"><Chip tone="orange">Pending claim</Chip><Copy text={inviteMessage(one.username)} look={copyLink}>Copy message</Copy></span>
+      <span className="flex items-center gap-4"><span className="max-sm:hidden"><Chip tone="orange">Pending claim</Chip></span><Copy text={inviteMessage(one.username)} look={copyLink}>Copy message</Copy></span>
     </li>
   ))}</ul>
 );
@@ -71,7 +71,7 @@ function BudgetCap({ address }: { address: Address }) {
   };
   return (
     <form onSubmit={submit} noValidate>
-      <Box className="max-w-xl py-6">
+      <Box title="Budget cap" className="max-w-xl">
       <p className="text-muted">Set a budget cap first. It is encrypted, and each payroll is checked against it.</p>
       <label className="mt-6 block text-sm font-medium" htmlFor="cap">Budget cap for each payroll, cUSDC</label>
       <input id="cap" className={`${field} mt-1.5`} inputMode="decimal" autoComplete="off" value={value} aria-invalid={invalid} aria-describedby={invalid ? "cap-error" : undefined} onChange={(e) => setValue(e.target.value)} />
@@ -117,8 +117,8 @@ function RunForm({ address, team, waiting }: { address: Address; team: Employee[
   return (
     <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20.5rem] lg:gap-6">
       <fieldset disabled={busy} className="min-w-0">
-        <Box className="py-5"><Field id="label" label="Payroll name" className="max-w-sm" problem={tried && !label.trim() ? "Enter a name, like the month you are paying for" : null}>{(props) => <input {...props} value={label} maxLength={80} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />}</Field></Box>
-        <Box className="mt-5">
+        <Box title="Details"><Field id="label" label="Payroll name" className="max-w-sm" problem={tried && !label.trim() ? "Enter a name, like the month you are paying for" : null}>{(props) => <input {...props} value={label} maxLength={80} autoComplete="off" onChange={(e) => setLabel(e.target.value)} />}</Field></Box>
+        <Group title="People" className="mt-3.5 sm:mt-5">
           {team.map((one) => {
             const problem = tried ? errors[paid.indexOf(one)] : undefined, message = problem?.gross ?? problem?.wallet;
             return (
@@ -129,12 +129,12 @@ function RunForm({ address, team, waiting }: { address: Address; team: Employee[
             );
           })}
           {waiting.length > 0 && <Waiting people={waiting} />}
-        </Box>
+        </Group>
         {(nobody || tooMany) && <div className="mt-4"><Problem>{nobody ? "Enter the pay for at least one person." : `One payroll holds ${MAX_PEOPLE} people. Leave some empty and pay them in another.`}</Problem></div>}
       </fieldset>
       {/* On a phone the card opens the page, like on every other screen, and the button ends it. On desktop they stand together. */}
       <div className="contents lg:sticky lg:top-6 lg:grid lg:gap-4">
-        <div className="order-first lg:order-none"><Statement total="Total gross" value={total} facts={[{ name: "People", value: paid.length }, { name: "Tax", value: <Amount value={tax} /> }]} /></div>
+        <div className="order-first lg:order-none"><Total name="Total gross" value={total} parts={[{ name: "Net pay", amount: total - tax, ink: inks.payroll }, { name: "Tax withheld", amount: tax, ink: "var(--color-gold)" }, { name: "People", text: paid.length }]} /></div>
         <div>
           <Button type="submit" className="h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create payroll"}</Button>
           <p className="mt-3 text-sm text-muted">Pay is encrypted on this device before it is sent. The payroll name, wallets and tax rates are public. People's names are not.</p>
