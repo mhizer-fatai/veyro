@@ -64,7 +64,13 @@ export function createOrganizationsService(db: Db) {
           return org;
         });
       } catch (err) {
-        if (isUniqueViolation(err)) throw new UsernameTakenError(input.username);
+        if (isUniqueViolation(err)) {
+          // Retrying the same signup (for example after a lost reply on a slow connection) returns
+          // the business this wallet already created instead of "username taken".
+          const existing = await orgs.findOrganizationByUsername(db, input.username);
+          if (existing && existing.createdBy === actor.userId) return existing;
+          throw new UsernameTakenError(input.username);
+        }
         throw err;
       }
     },

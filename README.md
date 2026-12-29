@@ -40,21 +40,23 @@ A business pays suppliers by **business `@username`** — a supplier is another 
 | Underlying `USDCMock` (test USDC) | `0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC` |
 | Zama Wrappers Registry (source of truth for the token) | `0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43` |
 
-**Demo business `@acme7ln02`** (created by the deployer wallet `0xb3ff7b12…8413` during the live test) has its own vaults:
+**Showcase business `@acmelagos`** — *Acme Lagos Ltd*, created by business wallet `0xb43012e0…a75B` through the app's signup in the live test — has its own vaults (created in block `151355006`, tx `0x3f7acdd38dc1ffb2389dd30b15fd3f4b1f584cc314dad13bc435d588d6e6f81f`):
 
 | Vault | Address |
 |---|---|
-| Payroll vault | [`0xb07e88dbff3f553f744ee8a4a823e475d6183418`](https://testnet.bscscan.com/address/0xb07e88dbff3f553f744ee8a4a823e475d6183418) |
-| Bills vault | [`0xa190b2e3cd9a96dae84af3e3fdced400b13ed0a5`](https://testnet.bscscan.com/address/0xa190b2e3cd9a96dae84af3e3fdced400b13ed0a5) |
+| Payroll vault | [`0x992fe400609b985f10599f4b1843a464d3c07406`](https://testnet.bscscan.com/address/0x992fe400609b985f10599f4b1843a464d3c07406) |
+| Bills vault | [`0x5672f7be85df5ce529674a2d56f92b823cd531c3`](https://testnet.bscscan.com/address/0x5672f7be85df5ce529674a2d56f92b823cd531c3) |
 
-A complete flow has already run on this deployment through the real web app (headless browser + injected wallet, real signatures and transactions):
+Its directory holds two employees — `@ada` (Ada Obi) and `@bob` (Bob Eze) — and one supplier business, `@lagoscloud` (Lagos Cloud Hosting Ltd, 5% withholding).
 
-- created vaults → minted test USDC → wrapped to cUSDCMock → unlocked amounts (Zama permit) → sent encrypted deposits to both vaults;
-- set an encrypted budget cap → created a **2-person payroll with encrypted gross salaries** → review & confirm → `requestBudgetCheck` → public decryption of the 1-bit proof → `certifyBudget` → `executePayrollRun` → both employees paid, tax held in the encrypted escrow;
-- created a **supplier bill with an encrypted total** → confirmed → paid from the bills vault → the supplier business saw it as **PAID** under Get paid;
-- the employee signed in with her own wallet and **unlocked her payslip on the employer's vault** (net 465.00, tax 35.00); the supplier's net was 142.50 with 7.50 withheld.
+A complete flow has run on this business through the real web app (headless browser + injected wallet, real signatures and transactions, no failed requests in the run log):
 
-The backend's indexer discovered the business's vaults from `BusinessVaultsCreated`, registered them, synced the business record and projected every vault event; the backend's verifier checks submitted transaction hashes against the chain before any state advances.
+- new wallet → SIWE → **Create business** → one wallet confirmation deployed both vaults → minted test USDC → wrapped to cUSDCMock → unlocked amounts (Zama permit) → sent encrypted deposits to both vaults (900.00 payroll, 150.00 bills);
+- set an encrypted budget cap → created a **2-person payroll with encrypted gross salaries** (`Payroll 3523w`: Ada 500.00, Bob 300.00) → review & confirm → `requestBudgetCheck` → public decryption of the 1-bit proof → `certifyBudget` → `executePayrollRun` ([tx `0xe369…b2d8`](https://testnet.bscscan.com/tx/0xe36916459425f40242078dca669ac60ad56fb66d1f67ae74a468e6898497b2d8)) → both employees paid, tax held in the encrypted escrow;
+- created a **supplier bill with an encrypted total** (`INV-3523w`, 150.00) → confirmed → paid from the bills vault ([tx `0x2d37…d5d8`](https://testnet.bscscan.com/tx/0x2d375b7ea15d7bf5d1423fb040f28058dbcb1ba2b339123251fb096dee14d5d8)) → `@lagoscloud` saw it as **PAID** under Get paid and decrypted its own net amount;
+- `@ada` signed in with her own wallet and **unlocked her payslip on the employer's vault** (gross 500.00 − tax 35.00 = net 465.00); Bob's net 279.00 (tax 21.00); the supplier's net was 142.50 with 7.50 withheld.
+
+The backend's indexer discovered the business's vaults from `BusinessVaultsCreated` on its next poll, registered them, synced the business record and projected all 8 vault events (6 payroll, 2 bills); the backend's verifier checks submitted transaction hashes against the chain before any state advances.
 
 > The website and backend currently run locally (see [Quick start](#quick-start)); public hosting, BscScan source verification and the demo video/X post are the remaining submission steps.
 
@@ -216,10 +218,10 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 | Suite | Result |
 |---|---|
 | Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
-| Backend (`vitest run`) | **52 / 52** across 8 suites — incl. chain verification (8) and indexer vault discovery/isolation (6) |
+| Backend (`vitest run`) | **54 / 54** across 8 suites — incl. chain verification (8) and indexer vault discovery/isolation/pruned-gap handling (7) |
 | Web (`vitest run`) | **105 / 105** across 9 files |
-| Live testnet E2E | Passed through the real UI on BSC Testnet 97: vault creation, encrypted funding, encrypted budget cap, 2-person payroll through execution, bill through payment, supplier Get paid, employee payslip unlock |
-| Live backend checks | Indexer registered `@acme7ln02`'s vaults and projected 13 indexed events (1 from `VeyroVaults`, 10 from the payroll vault, 2 from the bills vault); verifier accepted the real execute tx and rejected a fake hash and a wrong run id |
+| Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → supplier Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
+| Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
 Not done yet: third-party security audit, BscScan source verification for `VeyroVaults`, public hosting, demo video and X post.
 
@@ -233,7 +235,7 @@ Not done yet: third-party security audit, BscScan source verification for `Veyro
 - **Bounded batches.** Up to 12 payslips per run and up to 10 bills per batch payment (sized to FHEVM HCU/gas limits on testnet).
 - **One pair per wallet.** `VeyroVaults` issues one payroll vault + one bills vault per business wallet; the app treats a wallet as owning one business.
 - **No upgradeability.** Vaults are immutable contracts; a logic change means redeploying `VeyroVaults`.
-- **Known operational notes.** The indexer starts at the `VeyroVaults` deployment block, so it only sees vaults created through it. Public testnet RPCs can reject `eth_getLogs` over old ranges or when their mempool is busy; the app reads from recent blocks and the dev tooling retries across RPCs.
+- **Known operational notes.** The indexer starts at the `VeyroVaults` deployment block, so it only sees vaults created through it; it indexes in 10,000-block chunks and skips blocks whose history a public RPC has pruned (`getLogsSplittingGaps`), so gaps neither stop it nor make it re-read. The web app starts each vault scan at the vault's creation block (from the backend registry), reads logs in batches of six with a small pause between log reads, waits out `429`/`5xx` answers and retries, and keeps each vault's scan in the browser so a reload only reads new blocks. Very dense bursts from one IP can still get throttled by free public RPCs; `VITE_BSC_RPC_URL` / `BSC_TESTNET_RPC_URL` accept any BSC Testnet RPC with `eth_getLogs`.
 
 ---
 

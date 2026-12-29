@@ -55,12 +55,17 @@ export function GetPaid() {
   const count = (status: string) => (records ? records.filter((record) => record.status === status).length : "–");
   if (!company) return null;
   const problem = error ?? amounts.error;
+  // Incoming bills live on their buyer's bills vault, so one permit must also cover those vaults.
+  const buyerContracts = [...new Set((records ?? []).map((record) => asAddress(record.buyerInvoicePayAddress)).filter((one): one is Address => !!one))];
   const href = (invoice: Invoice) => {
-    const buyer = asAddress(incoming.get(invoice.id)?.buyerInvoicePayAddress);
-    return `/app/bills/${invoice.id}?view=private${buyer ? `&bills=${buyer}` : ""}`;
+    const record = incoming.get(invoice.id);
+    const buyer = asAddress(record?.buyerInvoicePayAddress);
+    // The buyer's bills vault was created at a known block: the bill page scans from there.
+    const from = record?.buyerInvoicePayCreatedBlock != null ? `&billsFrom=${BigInt(record.buyerInvoicePayCreatedBlock) + 1n}` : "";
+    return `/app/bills/${invoice.id}?view=private${buyer ? `&bills=${buyer}` : ""}${from}`;
   };
   return (
-    <Page head={<LockHead title="Get paid" canUnlock={invoices.length > 0} />} aside={
+    <Page head={<LockHead title="Get paid" canUnlock={invoices.length > 0} onUnlock={() => void session.unlock(buyerContracts)} />} aside={
       <>
         <Total name={company.name} parts={[{ name: "Awaiting payment", text: count("APPROVED") }, { name: "Payment sent", text: count("PAID") }]}>
           <p className="mt-2 mb-4 text-[1.75rem] leading-tight font-semibold tracking-[-0.03em] wrap-anywhere">@{company.username}</p>

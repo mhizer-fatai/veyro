@@ -34,6 +34,41 @@ export interface IndexerLog {
   address: string;
 }
 
+/** True when the RPC says the requested log range is older than the history it still keeps. */
+export function isPrunedHistoryError(error: unknown): boolean {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; current && depth < 5; depth += 1) {
+    const one = current as { shortMessage?: string; message?: string; details?: string; cause?: unknown };
+    parts.push(String(one.shortMessage ?? ""), String(one.message ?? ""), String(one.details ?? ""));
+    current = one.cause;
+  }
+  return /pruned history|missing trie node|historical state .*not available/i.test(parts.join(" "));
+}
+
+/**
+ * Reads logs for a block range. Public BSC Testnet RPCs have gaps: some single blocks' history
+ * is pruned while their neighbours are readable. When a range hits such a gap it is split in
+ * half until the pruned block(s) are isolated and skipped, so indexing continues past them.
+ */
+export async function getLogsSplittingGaps(
+  client: Pick<IndexerClient, "getLogs">,
+  address: string,
+  fromBlock: number,
+  toBlock: number,
+): Promise<IndexerLog[]> {
+  try {
+    return await client.getLogs({ address, fromBlock, toBlock });
+  } catch (error) {
+    if (!isPrunedHistoryError(error)) throw error;
+    if (fromBlock >= toBlock) return [];
+    const mid = Math.floor((fromBlock + toBlock) / 2);
+    const left = await getLogsSplittingGaps(client, address, fromBlock, mid);
+    const right = await getLogsSplittingGaps(client, address, mid + 1, toBlock);
+    return [...left, ...right];
+  }
+}
+
 export interface IndexerClient {
   getBlockNumber(): Promise<number>;
   getLogs(params: { address: string; fromBlock: number; toBlock: number }): Promise<IndexerLog[]>;
@@ -386,7 +421,9 @@ function vaultContract(row: vaultsRepo.VaultRegistration): IndexerContractConfig
 export function createIndexer(deps: CreateIndexerDeps) {
   const { db, client, contracts } = deps;
   const chainId = deps.chainId ?? env.CHAIN_ID;
-  const maxBlockRange = deps.maxBlockRange ?? 2000;
+  // Public BSC Testnet RPCs accept at most 10,000 blocks per eth_getLogs call; larger steps let the
+  // indexer catch up quickly after downtime.
+  const maxBlockRange = deps.maxBlockRange ?? 9_999;
 
   async function tick(): Promise<TickResult[]> {
     const results: TickResult[] = [];
@@ -412,7 +449,7 @@ export function createIndexer(deps: CreateIndexerDeps) {
       const fromBlock = lastBlock === 0 ? contract.startBlock : lastBlock + 1;
       if (latest < fromBlock) continue;
       const toBlock = Math.min(latest, fromBlock + maxBlockRange - 1);
-      const logs = await client.getLogs({ address: contract.address, fromBlock, toBlock });
+      const logs = await getLogsSplittingGaps(client, contract.address, fromBlock, toBlock);
 
       let inserted = 0;
       for (const log of logs) {

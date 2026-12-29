@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
-import { CHAIN_ID, CUSDC, FHE_ACL, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
+import { CHAIN_ID, CUSDC, FHE_ACL, isPrunedHistory, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
 import { INVOICE } from "./invoices";
 import { RUN, type RunState } from "./payroll";
 import { useVaults } from "./vaults";
@@ -12,6 +12,28 @@ import { useVaults } from "./vaults";
 const SPAN = 9_999n; // public RPCs reject wider log ranges
 const PARALLEL = 6;
 const RECHECK = 40n; // a public RPC can report a block before its events, so read the newest ones again
+
+/**
+ * Reads logs in [from, to]. Public BSC Testnet RPCs have gaps: some single blocks' history is
+ * pruned while their neighbours are fine. When a range hits such a gap the range is split in
+ * half until the pruned block(s) are isolated and skipped, so the rest of the scan still works.
+ */
+async function readRange<T>(
+  from: bigint,
+  to: bigint,
+  load: (from: bigint, to: bigint) => Promise<T>,
+): Promise<T[]> {
+  try {
+    return [await load(from, to)];
+  } catch (error) {
+    if (!isPrunedHistory(error)) throw error;
+    if (from >= to) return [];
+    const mid = (from + to) / 2n;
+    // Both halves at once: they share one batched HTTP request, and the readable half finishes in one call.
+    const [left, right] = await Promise.all([readRange(from, mid, load), readRange(mid + 1n, to, load)]);
+    return [...left, ...right];
+  }
+}
 
 export type RunListItem = { id: Hex; label: string; people: number; createdAt: number };
 
@@ -31,93 +53,140 @@ type InvoiceSeen = { next: bigint; invoices: Set<Hex>; deposits: Map<string, Dep
 const payrollSeen = new Map<string, PayrollSeen>();
 const invoiceSeen = new Map<string, InvoiceSeen>();
 
+// A scan is public chain data, so it is kept in this browser too: opening the app again
+// (or reloading it) only reads the blocks added since, instead of scanning all history again.
+const storeKey = (kind: "payroll" | "bills", address: Address) => `veyro.activity.v1:${CHAIN_ID}:${kind}:${address.toLowerCase()}`;
+
+function loadScan<T>(kind: "payroll" | "bills", address: Address): T | undefined {
+  try {
+    const raw = localStorage.getItem(storeKey(kind, address));
+    return raw ? (JSON.parse(raw) as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveScan(kind: "payroll" | "bills", address: Address, value: unknown): void {
+  try {
+    localStorage.setItem(storeKey(kind, address), JSON.stringify(value));
+  } catch {
+    // Private browsing or full storage: the scan still lives in memory for this tab.
+  }
+}
+
 /** Reads payroll runs, their steps and deposits from one business's payroll vault. The chain is the one source every visitor can read, with or without an account. */
-async function readPayroll(client: PublicClient, address: Address) {
+async function readPayroll(client: PublicClient, address: Address, fromBlock: bigint = VEYRO_VAULTS_BLOCK) {
+  const tip = await client.getBlockNumber({ cacheTime: 0 }); // the block of a transaction that just confirmed must count
   let state = payrollSeen.get(address);
   if (!state) {
-    state = { next: VEYRO_VAULTS_BLOCK, runs: new Map(), deposits: new Map(), txs: new Map() };
+    state = { next: fromBlock, runs: new Map(), deposits: new Map(), txs: new Map() };
+    try {
+      const saved = loadScan<{ next: string; runs: [string, RunListItem][]; deposits: [string, Deposit][]; txs: [Hex, RunTxs][] }>("payroll", address);
+      const savedNext = saved ? BigInt(saved.next) : 0n;
+      if (saved && savedNext > 0n && savedNext <= tip + 1n) {
+        state = { next: savedNext, runs: new Map(saved.runs), deposits: new Map(saved.deposits), txs: new Map(saved.txs) };
+      }
+    } catch {
+      // A corrupt saved scan is ignored and read again from the chain.
+    }
     payrollSeen.set(address, state);
   }
   const seen = state;
-  const tip = await client.getBlockNumber({ cacheTime: 0 }); // the block of a transaction that just confirmed must count
   type Known = Extract<(typeof payrollVaultAbi)[number], { type: "event"; name: (typeof payrollNames)[number] }>;
   const events = payrollVaultAbi.filter((entry): entry is Known => entry.type === "event" && (payrollNames as readonly string[]).includes(entry.name));
+  const load = (from: bigint, to: bigint) => client.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to });
+  const readLogged = async (from: bigint, to: bigint) => (await readRange(from, to, load)).flat();
   while (seen.next <= tip) {
-    const starts: bigint[] = [];
-    for (let from = seen.next; from <= tip && starts.length < PARALLEL; from += SPAN) starts.push(from);
-    const pages = await Promise.all(
-      starts.map((from) => {
-        const last = from + SPAN - 1n, to = last > tip ? tip : last;
-        return client.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to });
-      }),
-    );
+    const chunks: [bigint, bigint][] = [];
+    for (let from = seen.next; from <= tip && chunks.length < PARALLEL; from += SPAN) {
+      const last = from + SPAN - 1n;
+      chunks.push([from, last > tip ? tip : last]);
+    }
+    const pages = await Promise.all(chunks.map(([from, to]) => readLogged(from, to)));
     for (const log of pages.flat()) {
       const key = `${log.transactionHash}-${log.logIndex}`;
       if (log.eventName in stepOf && "runId" in log.args) seen.txs.set(log.args.runId, { ...seen.txs.get(log.args.runId), [stepOf[log.eventName as keyof typeof stepOf]]: log.transactionHash });
       if (log.eventName === "RunCreated") seen.runs.set(key, { id: log.args.runId, label: log.args.label, people: Number(log.args.payslipCount), createdAt: Number(log.args.timestamp) });
       if (log.eventName === "VaultFunded") seen.deposits.set(key, { key, amount: log.args.amountHandle });
     }
-    const end = starts[starts.length - 1]! + SPAN;
+    const end = chunks[chunks.length - 1]![0] + SPAN;
     seen.next = end > tip ? tip + 1n : end;
   }
-  if (seen.next > VEYRO_VAULTS_BLOCK + RECHECK) seen.next -= RECHECK;
+  if (seen.next > fromBlock + RECHECK) seen.next -= RECHECK;
+  saveScan("payroll", address, { next: seen.next.toString(), runs: [...seen.runs], deposits: [...seen.deposits], txs: [...seen.txs] });
   return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs) };
 }
 
-/** The steps of bills, and the money sent to pay them. A bills vault reports no deposits, so the token does. */
-async function readInvoiceLogs(client: PublicClient, address: Address, fromBlock: bigint, toBlock: bigint) {
+/** The steps of bills in one block range. */
+async function readInvoiceSteps(client: PublicClient, address: Address, fromBlock: bigint, toBlock: bigint) {
   type Known = Extract<(typeof invoicePayAbi)[number], { type: "event"; name: (typeof invoiceNames)[number] }>;
   const events = invoicePayAbi.filter((entry): entry is Known => entry.type === "event" && (invoiceNames as readonly string[]).includes(entry.name));
-  return Promise.all([
-    client.getLogs({ address, events, strict: true, fromBlock, toBlock }),
-    client.getLogs({ address: CUSDC, event: transfer[0], args: { to: address }, strict: true, fromBlock, toBlock }),
-  ]);
+  return client.getLogs({ address, events, strict: true, fromBlock, toBlock });
+}
+
+/** The money sent to a bills vault in one block range. A bills vault reports no deposits of its own, so the token does. */
+async function readInvoiceDeposits(client: PublicClient, address: Address, fromBlock: bigint, toBlock: bigint) {
+  return client.getLogs({ address: CUSDC, event: transfer[0], args: { to: address }, strict: true, fromBlock, toBlock });
 }
 
 /** Reads bills, their steps and deposits from one business's bills vault. */
-async function readInvoices(client: PublicClient, address: Address) {
+async function readInvoices(client: PublicClient, address: Address, fromBlock: bigint = VEYRO_VAULTS_BLOCK) {
+  const tip = await client.getBlockNumber({ cacheTime: 0 });
   let state = invoiceSeen.get(address);
   if (!state) {
-    state = { next: VEYRO_VAULTS_BLOCK, invoices: new Set(), deposits: new Map(), txs: new Map() };
+    state = { next: fromBlock, invoices: new Set(), deposits: new Map(), txs: new Map() };
+    try {
+      const saved = loadScan<{ next: string; invoices: Hex[]; deposits: [string, Deposit][]; txs: [Hex, RunTxs][] }>("bills", address);
+      const savedNext = saved ? BigInt(saved.next) : 0n;
+      if (saved && savedNext > 0n && savedNext <= tip + 1n) {
+        state = { next: savedNext, invoices: new Set(saved.invoices), deposits: new Map(saved.deposits), txs: new Map(saved.txs) };
+      }
+    } catch {
+      // A corrupt saved scan is ignored and read again from the chain.
+    }
     invoiceSeen.set(address, state);
   }
   const seen = state;
-  const tip = await client.getBlockNumber({ cacheTime: 0 });
+  type Loaded = Awaited<ReturnType<typeof loadChunk>>;
+  // A bills vault may be funded before any bill exists, so token deposits are read for every chunk.
+  const loadChunk = (from: bigint, to: bigint) =>
+    Promise.all([readInvoiceSteps(client, address, from, to), readInvoiceDeposits(client, address, from, to)]);
   while (seen.next <= tip) {
-    const starts: bigint[] = [];
-    for (let from = seen.next; from <= tip && starts.length < PARALLEL; from += SPAN) starts.push(from);
-    const pages = await Promise.all(
-      starts.map((from) => {
-        const last = from + SPAN - 1n, to = last > tip ? tip : last;
-        return readInvoiceLogs(client, address, from, to);
-      }),
-    );
-    for (const log of pages.flatMap(([steps]) => steps)) {
-      const { invoiceId } = log.args;
-      if (log.eventName in stepOf) seen.txs.set(invoiceId, { ...seen.txs.get(invoiceId), [stepOf[log.eventName as keyof typeof stepOf]]: log.transactionHash });
-      if (log.eventName === "InvoiceCreated") seen.invoices.add(invoiceId);
+    const chunks: [bigint, bigint][] = [];
+    for (let from = seen.next; from <= tip && chunks.length < PARALLEL; from += SPAN) {
+      const last = from + SPAN - 1n;
+      chunks.push([from, last > tip ? tip : last]);
     }
-    for (const log of pages.flatMap(([, deposits]) => deposits)) {
-      const key = `${log.transactionHash}-${log.logIndex}`;
-      seen.deposits.set(key, { key, amount: log.args.amount });
+    const parts = await Promise.all(chunks.map(([from, to]) => readRange(from, to, loadChunk)));
+    for (const [steps, deposits] of parts.flat() as Loaded[]) {
+      for (const log of steps) {
+        const { invoiceId } = log.args;
+        if (log.eventName in stepOf) seen.txs.set(invoiceId, { ...seen.txs.get(invoiceId), [stepOf[log.eventName as keyof typeof stepOf]]: log.transactionHash });
+        if (log.eventName === "InvoiceCreated") seen.invoices.add(invoiceId);
+      }
+      for (const log of deposits) {
+        const key = `${log.transactionHash}-${log.logIndex}`;
+        seen.deposits.set(key, { key, amount: log.args.amount });
+      }
     }
-    const end = starts[starts.length - 1]! + SPAN;
+    const end = chunks[chunks.length - 1]![0] + SPAN;
     seen.next = end > tip ? tip + 1n : end;
   }
-  if (seen.next > VEYRO_VAULTS_BLOCK + RECHECK) seen.next -= RECHECK;
+  if (seen.next > fromBlock + RECHECK) seen.next -= RECHECK;
+  saveScan("bills", address, { next: seen.next.toString(), invoices: [...seen.invoices], deposits: [...seen.deposits], txs: [...seen.txs] });
   return { invoices: [...seen.invoices].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs) };
 }
 
 function usePayrollActivity() {
   const client = usePublicClient({ chainId: CHAIN_ID });
-  const { vault } = useVaults();
-  return useQuery({ queryKey: ["activity", "payroll", vault ?? ""], queryFn: () => readPayroll(client as PublicClient, vault!), enabled: !!client && !!vault });
+  const { vault, vaultFrom } = useVaults();
+  return useQuery({ queryKey: ["activity", "payroll", vault ?? ""], queryFn: () => readPayroll(client as PublicClient, vault!, vaultFrom), enabled: !!client && !!vault });
 }
 
 function useInvoiceActivity() {
   const client = usePublicClient({ chainId: CHAIN_ID });
-  const { invoices } = useVaults();
-  return useQuery({ queryKey: ["activity", "invoices", invoices ?? ""], queryFn: () => readInvoices(client as PublicClient, invoices!), enabled: !!client && !!invoices });
+  const { invoices, invoicesFrom } = useVaults();
+  return useQuery({ queryKey: ["activity", "invoices", invoices ?? ""], queryFn: () => readInvoices(client as PublicClient, invoices!, invoicesFrom), enabled: !!client && !!invoices });
 }
 
 export function useRuns() {
@@ -351,7 +420,9 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
     spent,
     left: added === undefined || spent === undefined ? undefined : added > spent ? added - spent : 0n,
     needed: need.length ? sum(need) : undefined,
-    inWallet: walletHandle ? read(walletHandle) : unlocked && loaded ? 0n : undefined,
+    // While the encrypted balance is being re-read (a deposit just confirmed), its handle may
+    // still be the old one: report "unknown" instead of a stale 0.00 the form would compare against.
+    inWallet: walletHandle ? read(walletHandle) : unlocked && loaded && !wallet.isFetching ? 0n : undefined,
     usdc: usdc.data,
     hiddenDeposits: loaded ? deposits.length - readable.handles.length : 0,
     error: failed?.error ?? null,

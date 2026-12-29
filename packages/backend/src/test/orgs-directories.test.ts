@@ -93,6 +93,24 @@ describe("business workspaces and usernames", () => {
     expect((await h.patch(`/api/v1/orgs/${org.id}`, other.token, { name: "Hijacked" })).status).toBe(403);
   });
 
+  it("returns the same business when its owner retries the signup, while another wallet still gets username_taken", async () => {
+    const h = await newHarness();
+    const [owner, other] = await Promise.all([h.signIn("owner"), h.signIn("stranger")]);
+
+    const first = await h.post("/api/v1/orgs", owner.token, { name: "Acme Lagos Ltd", username: "acmelagos" });
+    expect(first.status).toBe(201);
+
+    // A retry from the same wallet (e.g. the first reply was lost) is not an error and makes no second business.
+    const retry = await h.post("/api/v1/orgs", owner.token, { name: "Acme Lagos Ltd", username: "acmelagos" });
+    expect(retry.status).toBe(201);
+    expect(retry.body.organization.id).toBe(first.body.organization.id);
+    expect((await h.get("/api/v1/orgs", owner.token)).body.organizations).toHaveLength(1);
+
+    const stranger = await h.post("/api/v1/orgs", other.token, { name: "Copycat Ltd", username: "acmelagos" });
+    expect(stranger.status).toBe(409);
+    expect(stranger.body.error).toBe("username_taken");
+  });
+
   it("lets only the owner update the workspace, renames the business username, and keeps supplier display names in sync", async () => {
     const h = await newHarness();
     const fx = await setupOrg(h);

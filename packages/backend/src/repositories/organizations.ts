@@ -14,6 +14,9 @@ export interface OrganizationRecord {
   baseCurrency: string;
   payrollVaultAddress: string | null;
   invoicePayAddress: string | null;
+  /** Creation block of each vault (from the VeyroVaults registry): no events can exist before it. */
+  payrollVaultCreatedBlock: number | null;
+  invoicePayCreatedBlock: number | null;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -28,6 +31,8 @@ interface OrgRow {
   base_currency: string;
   payroll_vault_address: string | null;
   invoice_pay_address: string | null;
+  payroll_vault_created_block?: string | number | null;
+  invoice_pay_created_block?: string | number | null;
   created_by: string | null;
   created_at: unknown;
   updated_at: unknown;
@@ -43,6 +48,8 @@ export function mapOrganization(row: OrgRow): OrganizationRecord {
     baseCurrency: row.base_currency,
     payrollVaultAddress: row.payroll_vault_address,
     invoicePayAddress: row.invoice_pay_address,
+    payrollVaultCreatedBlock: row.payroll_vault_created_block == null ? null : Number(row.payroll_vault_created_block),
+    invoicePayCreatedBlock: row.invoice_pay_created_block == null ? null : Number(row.invoice_pay_created_block),
     createdBy: row.created_by,
     createdAt: iso(row.created_at) ?? "",
     updatedAt: iso(row.updated_at) ?? "",
@@ -52,27 +59,39 @@ export function mapOrganization(row: OrgRow): OrganizationRecord {
 const ORG_COLUMNS = `id, name, username, country_code, kyb_status, base_currency, payroll_vault_address,
   invoice_pay_address, created_by, created_at, updated_at`;
 
+/** Organization columns plus the creation block of its two vaults from the on-chain registry. */
+const ORG_SELECT = `o.id, o.name, o.username, o.country_code, o.kyb_status, o.base_currency, o.payroll_vault_address,
+  o.invoice_pay_address, pv.created_block AS payroll_vault_created_block, iv.created_block AS invoice_pay_created_block,
+  o.created_by, o.created_at, o.updated_at`;
+const ORG_VAULT_JOINS = `LEFT JOIN vault_registry pv ON pv.address = lower(o.payroll_vault_address) AND pv.kind = 'payroll'
+  LEFT JOIN vault_registry iv ON iv.address = lower(o.invoice_pay_address) AND iv.kind = 'invoice'`;
+
 export async function createOrganization(
   db: DbExecutor,
   input: { name: string; username: string; countryCode: string; baseCurrency?: string; createdBy: string },
 ): Promise<OrganizationRecord> {
-  const result = await db.query<OrgRow>(
+  const result = await db.query<{ id: string }>(
     `INSERT INTO organizations (name, username, country_code, base_currency, created_by)
      VALUES ($1, $2, $3, $4, $5)
-     RETURNING ${ORG_COLUMNS}`,
+     RETURNING id`,
     [input.name, input.username, input.countryCode, input.baseCurrency ?? "USDC", input.createdBy],
   );
-  return mapOrganization(result.rows[0]!);
+  return (await getOrganizationById(db, result.rows[0]!.id))!;
 }
 
 export async function getOrganizationById(db: DbExecutor, orgId: string): Promise<OrganizationRecord | null> {
-  const result = await db.query<OrgRow>(`SELECT ${ORG_COLUMNS} FROM organizations WHERE id = $1`, [orgId]);
+  const result = await db.query<OrgRow>(`SELECT ${ORG_SELECT} FROM organizations o ${ORG_VAULT_JOINS} WHERE o.id = $1`, [
+    orgId,
+  ]);
   const row = result.rows[0];
   return row ? mapOrganization(row) : null;
 }
 
 export async function findOrganizationByUsername(db: DbExecutor, username: string): Promise<OrganizationRecord | null> {
-  const result = await db.query<OrgRow>(`SELECT ${ORG_COLUMNS} FROM organizations WHERE username = $1`, [username]);
+  const result = await db.query<OrgRow>(
+    `SELECT ${ORG_SELECT} FROM organizations o ${ORG_VAULT_JOINS} WHERE o.username = $1`,
+    [username],
+  );
   const row = result.rows[0];
   return row ? mapOrganization(row) : null;
 }
@@ -83,8 +102,9 @@ export async function findOrganizationByCreatorWallet(
   walletAddress: string,
 ): Promise<OrganizationRecord | null> {
   const result = await db.query<OrgRow>(
-    `SELECT ${ORG_COLUMNS.split(",").map((column) => `o.${column.trim()}`).join(", ")}
+    `SELECT ${ORG_SELECT}
        FROM organizations o
+       ${ORG_VAULT_JOINS}
        JOIN users u ON u.id = o.created_by
       WHERE u.wallet_address = $1
       ORDER BY o.created_at ASC
@@ -131,8 +151,8 @@ export async function updateOrganization(
   sets.push(`updated_at = now()`);
   values.push(orgId);
 
-  const result = await db.query<OrgRow>(
-    `UPDATE organizations SET ${sets.join(", ")} WHERE id = $${index} RETURNING ${ORG_COLUMNS}`,
+  const result = await db.query<{ id: string }>(
+    `UPDATE organizations SET ${sets.join(", ")} WHERE id = $${index} RETURNING id`,
     values,
   );
   const row = result.rows[0];
@@ -145,13 +165,13 @@ export async function updateOrganization(
       orgId,
     ]);
   }
-  return mapOrganization(row);
+  return getOrganizationById(db, row.id);
 }
 
 /** Every business workspace owned by this wallet (created_by). */
 export async function listOrganizationsByOwner(db: DbExecutor, userId: string): Promise<OrganizationRecord[]> {
   const result = await db.query<OrgRow>(
-    `SELECT ${ORG_COLUMNS} FROM organizations WHERE created_by = $1 ORDER BY created_at ASC`,
+    `SELECT ${ORG_SELECT} FROM organizations o ${ORG_VAULT_JOINS} WHERE o.created_by = $1 ORDER BY o.created_at ASC`,
     [userId],
   );
   return result.rows.map(mapOrganization);

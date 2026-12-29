@@ -13,11 +13,11 @@ import { useSend } from "./tx";
 
 export type Side = "business" | "employee";
 /** A business and its public name on Veyro. Other businesses use the username to pay it. Its own two vaults are created through VeyroVaults. */
-export type Company = { id: string; name: string; username: string; countryCode: string; payrollVaultAddress: string | null; invoicePayAddress: string | null };
+export type Company = { id: string; name: string; username: string; countryCode: string; payrollVaultAddress: string | null; invoicePayAddress: string | null; payrollVaultCreatedBlock?: number | null; invoicePayCreatedBlock?: number | null };
 export type Employee = { id: string; username: string; walletAddress: string | null; claimStatus: "CLAIMED" | "PENDING_CLAIM"; fullName: string; email: string | null; department: string | null; taxTemplateCode: string; taxBps: number; status: string };
 export type Supplier = { id: string; businessUsername: string; legalName: string; walletAddress: string | null; whtBps: number; paymentTermsDays: number; contactEmail: string | null; status: string };
 /** Where the person who signed in gets paid, and the employer's payroll vault that holds their payslips. */
-export type Job = { employeeId: string; orgId?: string; orgName: string; username: string; fullName: string; payrollVaultAddress?: string | null };
+export type Job = { employeeId: string; orgId?: string; orgName: string; username: string; fullName: string; payrollVaultAddress?: string | null; payrollVaultCreatedBlock?: number | null };
 
 type Login = { token: string; userId: string; address: string; endsAt: number };
 type SignIn = { login: Login | null; send: Send; signIn: () => void; signOut: () => void; isPending: boolean; error: Error | null };
@@ -194,8 +194,13 @@ export function useAddRecord() {
   });
 }
 
-/** Sends the server the steps it has not heard of. `posts` is null while the network does not show a transaction yet. */
-function useCatchUp(what: "runs" | "invoices", posts: { path: string; body: object }[] | null) {
+/**
+ * Sends the server the steps it has not heard of. `posts` is null while the network does not
+ * show a transaction yet. `stamp` is the record state the posts were worked out from: when the
+ * records change (for example because the chain indexer recorded the step first), the query
+ * runs again for the new state instead of keeping the old answer.
+ */
+function useCatchUp(what: "runs" | "invoices", posts: { path: string; body: object }[] | null, stamp = "") {
   const { send } = useSignIn();
   const { company } = useCompany();
   const queries = useQueryClient();
@@ -206,12 +211,20 @@ function useCatchUp(what: "runs" | "invoices", posts: { path: string; body: obje
     return () => clearInterval(timer);
   }, [lost, queries]);
   return useQuery({
-    queryKey: ["company", company?.id, "catch-up", posts?.map((post) => post.path)],
+    queryKey: ["company", company?.id, "catch-up", what, stamp, posts?.map((post) => post.path)],
     enabled: !!company && !!posts?.length,
     retry: 2,
     staleTime: Infinity,
     queryFn: async () => {
-      for (const { path, body } of posts!) await send("POST", `/orgs/${company!.id}/${what === "runs" ? "payroll-runs" : what}/${path}`, body);
+      for (const { path, body } of posts!) {
+        try {
+          await send("POST", `/orgs/${company!.id}/${what === "runs" ? "payroll-runs" : what}/${path}`, body);
+        } catch (error) {
+          // 409 means the step is already recorded (the chain indexer or another tab got there
+          // first). That is the outcome this call wanted, not a failure to retry.
+          if (!(error instanceof ServerError && error.status === 409)) throw error;
+        }
+      }
       await queries.invalidateQueries({ queryKey: ["company", company!.id, what] });
       return true;
     },
@@ -225,7 +238,8 @@ export function useRecord(id: Hex, run?: RunState) {
   const record = records.data?.get(low(id));
   const txs = useRunTxs(id);
   const posts = run && record ? missingPosts(run, record, txs) : [];
-  const catchUp = useCatchUp("runs", posts && posts.map((post) => ({ ...post, path: `${record!.id}/${post.path}` })));
+  const stamp = record ? `${record.status}:${record.budgetPassed}:${record.txHashBudgetRequested ?? ""}` : "";
+  const catchUp = useCatchUp("runs", posts && posts.map((post) => ({ ...post, path: `${record!.id}/${post.path}` })), stamp);
   return {
     record,
     isLoading: !!company && records.isPending,
@@ -241,7 +255,8 @@ export function useInvoiceBook(invoices: readonly Pick<Invoice, "id" | "status">
   const txs = useTxs();
   const recordOf = (id: Hex) => records.data?.get(low(id));
   const posts = invoices.map(({ id, status }) => { const record = recordOf(id); return record ? missingInvoicePosts(status, record, txs?.get(id) ?? {}) : []; });
-  const catchUp = useCatchUp("invoices", posts.some((post) => post === null) ? null : posts.flatMap((post) => post!));
+  const stamp = invoices.map(({ id }) => recordOf(id)?.status ?? "").join(",");
+  const catchUp = useCatchUp("invoices", posts.some((post) => post === null) ? null : posts.flatMap((post) => post!), stamp);
   return {
     recordOf,
     isLoading: !!company && records.isPending,

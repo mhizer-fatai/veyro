@@ -86,6 +86,8 @@ class FakeIndexerClient implements IndexerClient {
   latest = 0;
   readonly calls: Array<{ address: string; fromBlock: number; toBlock: number }> = [];
   readonly failBlockNumber = { active: false };
+  /** Blocks whose history the RPC has pruned: any range covering one of them fails like publicnode does. */
+  readonly prunedBlocks = new Set<number>();
   private readonly logs = new Map<string, IndexerLog[]>();
 
   pushLog(address: string, log: IndexerLog): void {
@@ -103,6 +105,11 @@ class FakeIndexerClient implements IndexerClient {
 
   async getLogs(params: { address: string; fromBlock: number; toBlock: number }): Promise<IndexerLog[]> {
     this.calls.push(params);
+    for (const block of this.prunedBlocks) {
+      if (block >= params.fromBlock && block <= params.toBlock) {
+        throw new Error("RPC Request failed.\n\nDetails: pruned history unavailable\nVersion: viem@2.0.0");
+      }
+    }
     return (this.logs.get(params.address.toLowerCase()) ?? []).filter(
       (log) => log.blockNumber >= params.fromBlock && log.blockNumber <= params.toBlock,
     );
@@ -722,5 +729,59 @@ describe("per-business vault discovery via VeyroVaults", () => {
     // The event was indexed (public chain data) but must not change another business's run.
     const unchanged = (await h.get(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}`, fx.owner.token)).body.run;
     expect(unchanged).toMatchObject({ txHashCreated: null, totalGrossHandle: null });
+  });
+
+  it("indexes events on both sides of a pruned block gap without stalling the cursor", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const orgId = fx.org.id;
+    await h.db.query(
+      `INSERT INTO vault_registry (address, chain_id, kind, owner_address, org_id, created_block, created_tx)
+       VALUES ($1, 97, 'payroll', $2, $3, 100, $4)`,
+      [VAULT, fx.owner.address.toLowerCase(), orgId, h.nextHex()],
+    );
+
+    const makeRun = async (label: string) => {
+      const res = await h.post(`/api/v1/orgs/${orgId}/payroll-runs`, fx.owner.token, payrollRunBody(h, fx, { label }));
+      expect(res.status).toBe(201);
+      return res.body.run as { id: string; onchainRunId: string };
+    };
+    const before = await makeRun("Before the gap");
+    const after = await makeRun("After the gap");
+
+    const client = new FakeIndexerClient();
+    client.latest = 300;
+    client.prunedBlocks.add(200); // one unreadable block in the middle of the range
+    const txBefore = h.nextHex();
+    const txAfter = h.nextHex();
+    for (const [run, block, tx, label] of [
+      [before, 150, txBefore, "Before the gap"],
+      [after, 250, txAfter, "After the gap"],
+    ] as const) {
+      client.pushLog(
+        VAULT,
+        encodeLog(
+          PAYROLL_EVENTS,
+          "RunCreated",
+          { runId: run.onchainRunId, creator: fx.owner.address, payslipCount: 1n, label, totalGrossHandle: h.nextHex(), totalTaxHandle: h.nextHex(), totalNetHandle: h.nextHex(), withinBudgetHandle: h.nextHex(), timestamp: 1_760_000_100 },
+          { address: VAULT, blockNumber: block, txHash: tx, logIndex: 0 },
+        ),
+      );
+    }
+
+    const indexer = createIndexer({ db: h.db, client, contracts: [] });
+    const results = await indexer.tick();
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ contractKey: `payrollVault:${VAULT}`, fromBlock: 100, toBlock: 300, logs: 2, inserted: 2 });
+
+    for (const [run, tx] of [[before, txBefore], [after, txAfter]] as const) {
+      const fresh = (await h.get(`/api/v1/orgs/${orgId}/payroll-runs/${run.id}`, fx.owner.token)).body.run;
+      expect(fresh.txHashCreated).toBe(tx);
+    }
+
+    // The cursor moved past the whole range, so the pruned block is not requested again.
+    const beforeSecondTick = client.calls.length;
+    await indexer.tick();
+    expect(client.calls.length).toBe(beforeSecondTick);
   });
 });

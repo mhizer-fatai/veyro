@@ -32,7 +32,7 @@ export type InvoiceRecord = {
 };
 
 /** A bill another business has to pay to this one. Its encrypted handles live on the buyer's bills vault. */
-export type IncomingRecord = InvoiceRecord & { buyerOrgName: string; buyerOrgUsername: string; buyerInvoicePayAddress: string | null };
+export type IncomingRecord = InvoiceRecord & { buyerOrgName: string; buyerOrgUsername: string; buyerInvoicePayAddress: string | null; buyerInvoicePayCreatedBlock?: number | null };
 
 export const invoiceReview = (record?: Pick<InvoiceRecord, "status">): Review => (!record ? "none" : record.status === "DRAFT" ? "draft" : "confirmed");
 

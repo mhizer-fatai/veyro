@@ -119,14 +119,14 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 | `GET` | `/orgs/:orgId/get-paid` | Incoming bills where `vendors.supplier_org_id = :orgId`; only `APPROVED`, `PAID`, `CANCELLED` are visible (buyer drafts stay private). Returns `{ items, total, summary: { awaitingPayment, paid }, limit, offset }`; supports `status`, pagination |
 | `GET` | `/orgs/:orgId/get-paid/:invoiceId` | One incoming bill, read-only |
 
-Each incoming item is the invoice plus `buyerOrgName`, `buyerOrgUsername` and `buyerInvoicePayAddress` (the buyer's own bills vault, where the encrypted handles live).
+Each incoming item is the invoice plus `buyerOrgName`, `buyerOrgUsername`, `buyerInvoicePayAddress` (the buyer's own bills vault, where the encrypted handles live) and `buyerInvoicePayCreatedBlock` (the block that vault was created in, from `vault_registry`; lets the app scan the buyer's vault from there).
 
 ### Me (authenticated wallet)
 
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/me/payslips` | Executed (`EXECUTED`) payslips addressed to the wallet; `{ items }` with run summary (`orgName`, label, period, executedAt) |
-| `GET` | `/me/employee` | Employments linked to the wallet `{ items: [{ employeeId, orgId, orgName, username, fullName, status, claimedAt, payrollVaultAddress }] }`; `payrollVaultAddress` is the employer's own payroll vault (null until the employer creates its vaults) |
+| `GET` | `/me/employee` | Employments linked to the wallet `{ items: [{ employeeId, orgId, orgName, username, fullName, status, claimedAt, payrollVaultAddress, payrollVaultCreatedBlock }] }`; `payrollVaultAddress` is the employer's own payroll vault (null until the employer creates its vaults) and `payrollVaultCreatedBlock` its creation block from `vault_registry` |
 
 ### Relayer / Gas Station, health, docs
 
@@ -161,7 +161,9 @@ Implementation: `services/chain-verifier.ts` (viem receipt + decoded vault logs)
 2. updates `organizations.payroll_vault_address` / `invoice_pay_address` from the chain (source of truth);
 3. adds both vaults to the watch list, each with its own cursor (`payrollVault:<address>`, `invoicePay:<address>`).
 
-Vault events are applied only to records of the business that owns the vault: a registered vault not yet linked to a business (or linked to a different business) can never change someone else's run or bill. Events are idempotent in `indexed_events`; each contract is walked in bounded chunks (`maxBlockRange`, default 2000).
+Vault events are applied only to records of the business that owns the vault: a registered vault not yet linked to a business (or linked to a different business) can never change someone else's run or bill. Events are idempotent in `indexed_events`; each contract is walked in bounded chunks (`maxBlockRange`, default 9,999 — the widest `eth_getLogs` range public BSC Testnet RPCs accept). Public RPCs have gaps where a single block's history is pruned: a range covering one is split in half until the pruned block is isolated and skipped (`getLogsSplittingGaps`), so the cursor moves past it instead of the indexer stalling on the same range every tick.
+
+`GET /orgs`, `GET /orgs/:orgId`, `POST /orgs` and `PATCH /orgs/:orgId` also return `payrollVaultCreatedBlock` and `invoicePayCreatedBlock` (from `vault_registry`), so the web app can start reading a vault's logs at its creation block instead of scanning the whole chain history.
 
 ## Local development
 
@@ -169,7 +171,7 @@ Vault events are applied only to records of the business that owns the vault: a 
 cp .env.example .env    # DATABASE_URL, JWT_SECRET, chain + indexer + relayer config
 npm run migrate         # applies 001 → 005
 npm run dev             # http://localhost:4000 · Swagger /docs  (indexer starts when INDEXER_ENABLED=true)
-npm test                # 8 Vitest suites, 52 tests (PGlite in-memory, no DB needed)
+npm test                # 8 Vitest suites, 54 tests (PGlite in-memory, no DB needed)
 npm run typecheck
 npm run build
 ```
@@ -178,11 +180,11 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ### Test coverage after v2
 
-- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, owner-only guards, retired routes 404, employee add/claim/release, supplier lookup by business username, supplier rename sync, audit metadata assertions, employer `payrollVaultAddress` on `/me/employee`.
+- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, **idempotent signup retry by the same owner** (returns the same business; another wallet still gets `username_taken`), owner-only guards, retired routes 404, employee add/claim/release, supplier lookup by business username, supplier rename sync, audit metadata assertions, employer `payrollVaultAddress` and vault creation blocks on `/me/employee`.
 - `payroll.test.ts` — draft creation from handles + claimed employees, unclaimed/inactive/foreign employee rejection, single-owner lifecycle, failed 1-bit proof handling, cancellation, listing/pagination, executed-payslip portal visibility.
-- `invoices.test.ts` — bill drafts & WHT defaults, E2EE attachment validation, confirm/pay, atomic batch settlement, cancellation rules, Get paid visibility/summary/isolation (incl. `buyerInvoicePayAddress`), bidirectional B2B.
+- `invoices.test.ts` — bill drafts & WHT defaults, E2EE attachment validation, confirm/pay, atomic batch settlement, cancellation rules, Get paid visibility/summary/isolation (incl. `buyerInvoicePayAddress` and its creation block), bidirectional B2B.
 - `chain-verification.test.ts` — scripted on-chain verifier: unverifiable hashes rejected without state change, verified events accepted, handles/timestamps taken from chain events, certify answer mismatch rejected, missing vault refused, batch atomicity, verified create/cancel.
-- `indexer.test.ts` — payroll + invoice log projection, idempotent replay, bounded chunks, polling/RPC-failure survival, **vault discovery** from `BusinessVaultsCreated` (registry rows + org sync + dynamic per-vault indexing + per-vault cursors) and cross-business event isolation.
+- `indexer.test.ts` — payroll + invoice log projection, idempotent replay, bounded chunks, polling/RPC-failure survival, **vault discovery** from `BusinessVaultsCreated` (registry rows + org sync + dynamic per-vault indexing + per-vault cursors), cross-business event isolation, and indexing events on both sides of a pruned block gap without stalling the cursor.
 - `relayer.test.ts`, `auth/auth.test.ts`, `app.test.ts` — unchanged and passing.
 
 ## Notes / deferred

@@ -264,6 +264,8 @@ export interface IncomingInvoiceRecord extends InvoiceRecord {
   buyerOrgUsername: string;
   /** The buyer's own bills vault; the encrypted invoice handles live on this contract. */
   buyerInvoicePayAddress: string | null;
+  /** Creation block of the buyer's bills vault (from the VeyroVaults registry); no bill events can exist before it. */
+  buyerInvoicePayCreatedBlock: number | null;
 }
 
 export interface IncomingInvoiceSummary {
@@ -275,6 +277,7 @@ type IncomingRow = InvoiceRow & {
   buyer_org_name: string;
   buyer_org_username: string;
   buyer_invoice_pay_address: string | null;
+  buyer_invoice_pay_created_block: string | number | null;
 };
 
 const INCOMING_COLUMNS = `i.id, i.org_id, i.vendor_id, i.onchain_invoice_id, i.reference_hash, i.invoice_number,
@@ -282,11 +285,13 @@ const INCOMING_COLUMNS = `i.id, i.org_id, i.vendor_id, i.onchain_invoice_id, i.r
   i.wht_handle, i.net_handle, i.attachment_sha256, i.created_by, i.confirmed_by, i.tx_hash_created,
   i.tx_hash_paid, i.tx_hash_cancelled, i.created_at, i.paid_at,
   b.name AS buyer_org_name, b.username AS buyer_org_username,
-  b.invoice_pay_address AS buyer_invoice_pay_address`;
+  b.invoice_pay_address AS buyer_invoice_pay_address,
+  biv.created_block AS buyer_invoice_pay_created_block`;
 
 const INCOMING_FROM = `FROM invoices i
   JOIN vendors v ON v.id = i.vendor_id
-  JOIN organizations b ON b.id = i.org_id`;
+  JOIN organizations b ON b.id = i.org_id
+  LEFT JOIN vault_registry biv ON biv.address = lower(b.invoice_pay_address) AND biv.kind = 'invoice'`;
 
 // Draft and newly confirmed bills belong to the payer's private workspace until
 // they are confirmed (APPROVED); PAID and CANCELLED stay visible for history.
@@ -298,6 +303,8 @@ function mapIncoming(row: IncomingRow): IncomingInvoiceRecord {
     buyerOrgName: row.buyer_org_name,
     buyerOrgUsername: row.buyer_org_username,
     buyerInvoicePayAddress: row.buyer_invoice_pay_address,
+    buyerInvoicePayCreatedBlock:
+      row.buyer_invoice_pay_created_block == null ? null : Number(row.buyer_invoice_pay_created_block),
   };
 }
 

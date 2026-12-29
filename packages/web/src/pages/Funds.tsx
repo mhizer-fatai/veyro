@@ -97,23 +97,30 @@ function Step({ icon: Icon, title, note, children }: { icon: LucideIcon; title: 
 function AmountForm({ id, label, max, unit, busy, button, quiet, onSubmit }: { id: string; label: string; max?: bigint; unit: string; busy: boolean; button: string; quiet?: boolean; onSubmit: (amount: bigint) => Promise<unknown> }) {
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  // Worked out on every render, so a balance that arrives a moment later (or a cap that changed)
+  // updates the message instead of leaving an old "more than your 0.00" behind.
+  const amount = parseAmount(value);
+  const over = max !== undefined && amount !== null && amount > max ? `That is more than your ${formatAmount(max)} ${unit}` : null;
+  const shown = over ?? problem;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (max === undefined) return;
-    const amount = parseAmount(value);
-    const wrong = amount === null ? "Enter an amount" : amount > max ? `That is more than your ${formatAmount(max)} ${unit}` : null;
-    setProblem(wrong);
-    if (wrong || amount === null) return;
+    if (amount === null) {
+      setProblem("Enter an amount");
+      return;
+    }
+    if (amount > max) return;
+    setProblem(null);
     if (await onSubmit(amount)) setValue("");
   };
   return (
     <form onSubmit={submit} noValidate>
       <div className="flex items-baseline justify-between gap-4 text-sm"><label htmlFor={id} className="font-medium">{label}, {unit}</label><span className="text-muted">{max !== undefined && <>You have <span>{formatAmount(max)}</span></>}</span></div>
       <div className="mt-1.5 flex gap-3">
-        <input id={id} className={field} inputMode="decimal" autoComplete="off" value={value} disabled={busy} aria-invalid={!!problem} aria-describedby={problem ? `${id}-error` : undefined} onChange={(e) => { setValue(e.target.value); setProblem(null); }} />
+        <input id={id} className={field} inputMode="decimal" autoComplete="off" value={value} disabled={busy} aria-invalid={!!shown} aria-describedby={shown ? `${id}-error` : undefined} onChange={(e) => { setValue(e.target.value); setProblem(null); }} />
         <Button type="submit" kind={quiet ? "quiet" : "primary"} className="h-12" disabled={busy || max === undefined}>{button}</Button>
       </div>
-      {problem && <FieldError id={`${id}-error`}>{problem}</FieldError>}
+      {shown && <FieldError id={`${id}-error`}>{shown}</FieldError>}
     </form>
   );
 }

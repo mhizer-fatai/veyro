@@ -13,6 +13,14 @@ import { useAccount } from "./account";
 export type Vaults = {
   vault?: Address;
   invoices?: Address;
+  /**
+   * First block in which the payroll vault / bills vault in view can have events: its creation
+   * block plus one (a vault emits nothing in the block that creates it). Public RPCs prune old
+   * logs, so a scan that starts here reads only what the vault can actually have written.
+   * Undefined when only an address is known (shared link without the block).
+   */
+  vaultFrom?: bigint;
+  invoicesFrom?: bigint;
   /** The signed-in business has its own payroll vault / bills vault. */
   payroll: boolean;
   bills: boolean;
@@ -30,23 +38,54 @@ export function asAddress(value: string | null | undefined): Address | undefined
   return /^0x0{40}$/.test(address) ? undefined : address;
 }
 
+/** The first block a vault can have events in, from its registry creation block. */
+const after = (createdBlock?: number | null): bigint | undefined =>
+  createdBlock == null ? undefined : BigInt(createdBlock) + 1n;
+
+/** A `vaultFrom` / `billsFrom` value from a shared link, when it is a plain block number. */
+function blockParam(value: string | null): bigint | undefined {
+  return value && /^\d{1,12}$/.test(value) ? BigInt(value) : undefined;
+}
+
 export function VaultsProvider({ children }: { children: ReactNode }) {
   const { company, jobs, side, isLoading } = useAccount();
   const { search } = useLocation();
   const ownPayroll = asAddress(company?.payrollVaultAddress);
   const ownBills = asAddress(company?.invoicePayAddress);
-  const jobPayroll = jobs.map((job) => asAddress(job.payrollVaultAddress)).find(Boolean);
+  const job = jobs.find((one) => asAddress(one.payrollVaultAddress));
+  const jobPayroll = asAddress(job?.payrollVaultAddress);
   const value = useMemo<Vaults>(() => {
     const params = new URLSearchParams(search);
+    const linkedVault = asAddress(params.get("vault"));
+    const linkedBills = asAddress(params.get("bills"));
     const shared = side === "employee" ? jobPayroll ?? ownPayroll : ownPayroll ?? jobPayroll;
+    const vault = linkedVault ?? shared;
+    const invoices = linkedBills ?? ownBills;
+    // The creation block is known for the business's own vaults and for the employer's vault;
+    // a shared link may carry it (`vaultFrom` / `billsFrom`), e.g. an incoming bill names the
+    // buyer's bills vault and its first block.
+    const vaultFrom = !vault
+      ? undefined
+      : sameAddress(vault, ownPayroll)
+        ? after(company?.payrollVaultCreatedBlock)
+        : sameAddress(vault, jobPayroll)
+          ? after(job?.payrollVaultCreatedBlock)
+          : blockParam(params.get("vaultFrom"));
+    const invoicesFrom = !invoices
+      ? undefined
+      : sameAddress(invoices, ownBills)
+        ? after(company?.invoicePayCreatedBlock)
+        : blockParam(params.get("billsFrom"));
     return {
-      vault: asAddress(params.get("vault")) ?? shared,
-      invoices: asAddress(params.get("bills")) ?? ownBills,
+      vault,
+      invoices,
+      vaultFrom,
+      invoicesFrom,
       payroll: !!ownPayroll,
       bills: !!ownBills,
       loading: !!isLoading,
     };
-  }, [search, ownPayroll, ownBills, jobPayroll, side, isLoading]);
+  }, [search, ownPayroll, ownBills, job, jobPayroll, company?.payrollVaultCreatedBlock, company?.invoicePayCreatedBlock, side, isLoading]);
   return <VaultsContext.Provider value={value}>{children}</VaultsContext.Provider>;
 }
 

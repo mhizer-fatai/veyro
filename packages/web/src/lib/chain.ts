@@ -4,10 +4,24 @@ import { web } from "@zama-fhe/sdk/web";
 import { createConfig as createZamaConfig } from "@zama-fhe/react-sdk/wagmi";
 import type { Address } from "viem";
 import { bscTestnet } from "viem/chains";
+import { fallback } from "viem";
 import { createConfig, http, injected } from "wagmi";
 import deployment from "../../../contracts/deployments/97.json";
 
 const rpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
+// Public BSC Testnet RPCs tried only when the primary one fails (e.g. a transient "RPC Request failed").
+const EXTRA_RPCS = ["https://data-seed-prebsc-1-s1.bnbchain.org:8545", "https://data-seed-prebsc-2-s1.bnbchain.org:8545"];
+
+/** True when an RPC says the requested log range is older than the history it still keeps. */
+export function isPrunedHistory(error: unknown): boolean {
+  const parts: string[] = [String(error)];
+  let current = error as { shortMessage?: string; message?: string; details?: string; cause?: unknown } | undefined;
+  for (let depth = 0; current && depth < 5; depth += 1) {
+    parts.push(String(current.shortMessage ?? ""), String(current.message ?? ""), String(current.details ?? ""));
+    current = current.cause as typeof current;
+  }
+  return /pruned history|missing trie node|historical state .*not available/i.test(parts.join(" "));
+}
 
 export const CHAIN_ID = bscTestnet.id;
 export { CUSDC, USDC, VEYRO_VAULTS } from "./links";
@@ -15,10 +29,70 @@ export { CUSDC, USDC, VEYRO_VAULTS } from "./links";
 export const VEYRO_VAULTS_BLOCK = BigInt(deployment.blocks.veyroVaults);
 export const FHE_ACL = fheChain.aclContractAddress as Address;
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const CALL_SPACING_MS = 25; // any two RPC calls of this tab are at least this far apart
+const SCAN_SPACING_MS = 180; // log-range reads (a history scan) are spaced further apart
+let nextCallAt = 0;
+let nextScanAt = 0;
+
+/** True for a JSON-RPC body that only reads logs (the requests a history scan fires). */
+function isLogScan(body: BodyInit | null | undefined): boolean {
+  if (typeof body !== "string") return false;
+  try {
+    const parsed = JSON.parse(body) as { method?: string } | { method?: string }[];
+    const calls = Array.isArray(parsed) ? parsed : [parsed];
+    return calls.length > 0 && calls.every((call) => call.method === "eth_getLogs");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Every RPC call of this tab goes through one queue. Public BSC Testnet RPCs throttle dense
+ * bursts (a first visit scans a vault's history and fires many log reads at once), so log reads
+ * are spaced out, and a throttled or failed call is waited out and retried instead of failing
+ * the screen. The wait is invisible next to an error the user would have to retry by hand.
+ */
+const pacedFetch: typeof fetch = async (input, init) => {
+  for (let attempt = 0; ; attempt += 1) {
+    const now = Date.now();
+    const scan = isLogScan(init?.body);
+    const at = Math.max(now, nextCallAt, scan ? nextScanAt : 0);
+    nextCallAt = at + CALL_SPACING_MS;
+    if (scan) nextScanAt = at + SCAN_SPACING_MS;
+    if (at > now) await sleep(at - now);
+    let response: Response;
+    try {
+      response = await fetch(input, init);
+    } catch (error) {
+      if (attempt >= 4 || init?.signal?.aborted) throw error;
+      await sleep(400 * 2 ** attempt);
+      continue;
+    }
+    if (response.status !== 429 && response.status < 500) return response;
+    if (attempt >= 5) return response;
+    const retryAfter = Number(response.headers.get("retry-after"));
+    await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 700 * 2 ** attempt);
+  }
+};
+
+// Requests that arrive together share one HTTP call (JSON-RPC batch): the public RPC counts HTTP
+// requests towards its rate limit, and a log scan fires many small reads at once. Public RPCs
+// also reject a JSON-RPC batch that carries too many heavy eth_getLogs calls at once (publicnode
+// answers 429), so keep batches small.
+const httpOptions = { timeout: 20_000, fetchFn: pacedFetch, batch: { wait: 16, batchSize: 6 } } as const;
+
 export const wagmiConfig = createConfig({
   chains: [bscTestnet],
   connectors: [injected()],
-  transports: { [bscTestnet.id]: http(rpcUrl) },
+  transports: {
+    // A pruned range is a fact about the chain, not a broken node: keep its error instead of asking
+    // the next RPC (which would only hide it behind its own rate-limit message).
+    [bscTestnet.id]: fallback(
+      [http(rpcUrl, { ...httpOptions, retryCount: 2, retryDelay: 400 }), ...EXTRA_RPCS.map((url) => http(url, { ...httpOptions, retryCount: 1 }))],
+      { shouldThrow: isPrunedHistory },
+    ),
+  },
 });
 
 export const zamaConfig = createZamaConfig({

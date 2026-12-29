@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { useConnection, useDisconnect } from "wagmi";
-import { useAccount, useClaim, useCreateCompany, useCreateVaults, useSignIn, type Side } from "../lib/account";
+import { useAccount, useClaim, useCreateCompany, useCreateVaults, useSignIn, type Company, type Side } from "../lib/account";
 import { codeOf } from "../lib/api";
 import { countries } from "../lib/countries";
 import { shorten } from "../lib/payroll";
@@ -114,6 +114,7 @@ function Change({ as }: { as: Side }) {
 function NewBusiness() {
   const create = useCreateCompany();
   const vaults = useCreateVaults();
+  const { send } = useSignIn();
   const queries = useQueryClient();
   const { want } = useAccount();
   const [draft, setDraft] = useState({ name: "", username: "", countryCode: "" });
@@ -128,7 +129,19 @@ function NewBusiness() {
     setTried(true);
     if (Object.values(problems).some(Boolean)) return;
     try {
-      const organization = await create.mutateAsync({ name: draft.name.trim(), username, countryCode: draft.countryCode });
+      let organization: Company;
+      try {
+        organization = await create.mutateAsync({ name: draft.name.trim(), username, countryCode: draft.countryCode });
+      } catch (error) {
+        if (codeOf(error) === "username_taken") { setTaken(username); return; }
+        // The server may have created the business even though its reply did not arrive (a slow
+        // network, or a database waking up). Look for it before asking the person to try again.
+        const mine = await send<{ organizations: Company[] }>("GET", "/orgs").catch(() => null);
+        const found = mine?.organizations.find((one) => one.username === username);
+        if (!found) throw error;
+        create.reset();
+        organization = found;
+      }
       // The business exists on the server; one wallet confirmation then creates its own vaults.
       // If the wallet declines, the business still opens and its dashboard offers to create them.
       await vaults.mutateAsync(organization.id).catch(() => null);

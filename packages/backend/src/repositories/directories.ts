@@ -248,6 +248,8 @@ export interface EmployeeProfileRecord {
   claimedAt: string | null;
   /** The employer's own payroll vault, so the employee's app knows which contract holds their payslips. */
   payrollVaultAddress: string | null;
+  /** Creation block of that vault (from the VeyroVaults registry); no payslip events can exist before it. */
+  payrollVaultCreatedBlock: number | null;
 }
 
 /** Linked employments for the authenticated wallet (Employee portal identity). */
@@ -264,11 +266,13 @@ export async function listEmployeeProfilesByUser(
     status: string;
     claimed_at: unknown;
     payroll_vault_address: string | null;
+    payroll_vault_created_block: string | number | null;
   }>(
     `SELECT e.id AS employee_id, e.org_id, o.name AS org_name, e.username, e.full_name, e.status, e.claimed_at,
-            o.payroll_vault_address AS payroll_vault_address
+            o.payroll_vault_address AS payroll_vault_address, pv.created_block AS payroll_vault_created_block
        FROM employees e
        JOIN organizations o ON o.id = e.org_id
+       LEFT JOIN vault_registry pv ON pv.address = lower(o.payroll_vault_address) AND pv.kind = 'payroll'
       WHERE e.user_id = $1
       ORDER BY e.claimed_at DESC NULLS LAST, e.created_at DESC`,
     [userId],
@@ -282,6 +286,7 @@ export async function listEmployeeProfilesByUser(
     status: row.status,
     claimedAt: iso(row.claimed_at),
     payrollVaultAddress: row.payroll_vault_address,
+    payrollVaultCreatedBlock: row.payroll_vault_created_block == null ? null : Number(row.payroll_vault_created_block),
   }));
 }
 

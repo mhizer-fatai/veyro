@@ -10,7 +10,7 @@ import { useConnectWallet } from "./Shell";
 export const linkLook = "font-medium text-brand underline-offset-4 hover:underline";
 
 /** The heading of a page that shows amounts, with the button that opens them. `action` is the page's main button. */
-export function LockHead({ title, action, canUnlock = true }: { title: string; action?: ReactNode; canUnlock?: boolean }) {
+export function LockHead({ title, action, canUnlock = true, onUnlock }: { title: string; action?: ReactNode; canUnlock?: boolean; onUnlock?: () => void }) {
   const session = useSession();
   return (
     <>
@@ -18,7 +18,7 @@ export function LockHead({ title, action, canUnlock = true }: { title: string; a
         <Title>{title}</Title>
         <div className="head-actions">
           {canUnlock && (session.unlocked ? <p className="flex h-11 items-center gap-3 text-sm text-muted"><span>Locks in <Countdown endsAt={session.endsAt} /></span><button type="button" className={`h-11 ${linkLook}`} onClick={session.lock}>Lock now</button></p>
-            : <Button kind="quiet" onClick={session.unlock} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>)}
+            : <Button kind="quiet" onClick={() => (onUnlock ? onUnlock() : void session.unlock())} disabled={session.isUnlocking}>{session.isUnlocking ? "Sign in your wallet" : <><LockOpen aria-hidden="true" />Unlock amounts</>}</Button>)}
           {action}
         </div>
       </div>

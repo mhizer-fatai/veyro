@@ -60,7 +60,9 @@ export function useAction() {
       const hash = await send(setStep, confirm);
       await confirm(hash);
       await after?.(setStep, hash).catch(() => {});
-      await queries.invalidateQueries();
+      // Reload everything in the background: the action is done once the network confirmed, and
+      // no button should stay disabled while the lists refresh (a slow scan can take a while).
+      void queries.invalidateQueries();
       return hash;
     } catch (e) {
       setError(explain(e));

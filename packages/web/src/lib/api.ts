@@ -19,7 +19,9 @@ export const server = (token?: string): Send => async <T>(method: string, path: 
       method,
       headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && { "content-type": "application/json" }) },
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
+      // Generous on purpose: the server may be waking a sleeping database, and giving up early
+      // would make the person retry something that actually succeeded.
+      signal: AbortSignal.timeout(45_000),
     });
   } catch {
     throw new ServerError("Could not reach the Veyro server. Check your connection and try again.", 0);

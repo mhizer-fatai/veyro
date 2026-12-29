@@ -7,7 +7,15 @@ import { useVaults } from "./vaults";
 
 const MINUTES = 15;
 
-type Session = { unlocked: boolean; endsAt: number; unlock: () => Promise<void>; lock: () => void; isUnlocking: boolean; error: Error | null };
+type Session = {
+  unlocked: boolean;
+  endsAt: number;
+  /** One permit signature for the contracts on screen, plus any extra contracts this page reads (e.g. a buyer's bills vault). */
+  unlock: (extra?: Address[] | unknown) => Promise<void>;
+  lock: () => void;
+  isUnlocking: boolean;
+  error: Error | null;
+};
 const SessionContext = createContext<Session | null>(null);
 
 /** One signature opens every amount this wallet may read. It closes by itself after 15 minutes. */
@@ -35,10 +43,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [open, address, lock]);
 
-  const unlock = async () => {
+  const unlock = async (extra?: Address[] | unknown) => {
     if (!address) return;
-    // Only the contracts on screen: the business's own vaults (or the one a link names) and the token.
-    const scope = [vault, invoices, CUSDC].filter((one): one is Address => !!one);
+    // Only the contracts this screen reads: the business's own vaults (or the one a link names),
+    // the token, and any buyer's bills vault an incoming bill lives on. One permit covers them all.
+    const add = Array.isArray(extra) ? (extra as Address[]) : [];
+    const scope = [...new Map([vault, invoices, CUSDC, ...add].filter((one): one is Address => !!one).map((one) => [one.toLowerCase(), one])).values()];
     try {
       await grant.mutateAsync(scope);
       setOpen({ endsAt: Date.now() + MINUTES * 60_000, address });
