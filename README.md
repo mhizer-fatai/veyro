@@ -182,7 +182,7 @@ Open the app in a wallet-enabled browser on chain 97, choose **Business** or **E
 ```bash
 npm run contracts:test                # Foundry: 51 tests
 npm run backend:test                  # Vitest: 52 tests, 8 suites (PGlite in-memory)
-npm --workspace @veyro/web run test   # Vitest: 105 tests
+npm --workspace @veyro/web run test   # Vitest: 108 tests
 ```
 
 ### Contracts
@@ -219,7 +219,7 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 |---|---|
 | Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
 | Backend (`vitest run`) | **54 / 54** across 8 suites — incl. chain verification (8) and indexer vault discovery/isolation/pruned-gap handling (7) |
-| Web (`vitest run`) | **105 / 105** across 9 files |
+| Web (`vitest run`) | **108 / 108** across 9 files |
 | Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → supplier Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
