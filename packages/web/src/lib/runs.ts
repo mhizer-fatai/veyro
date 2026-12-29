@@ -5,6 +5,7 @@ import { parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
 import { CHAIN_ID, CUSDC, FHE_ACL, isPrunedHistory, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
+import { lastFigure, rememberAmount, rememberedAmount } from "./decrypted";
 import { INVOICE } from "./invoices";
 import { RUN, type RunState } from "./payroll";
 import { useVaults } from "./vaults";
@@ -328,7 +329,21 @@ export function useAmounts(handles: Hex[], contract: ContractOf, account: Addres
     return contractAddress ? [{ encryptedValue, contractAddress }] : [];
   });
   const clear = useDecryptValues(inputs, { enabled: unlocked && inputs.length > 0, gcTime: 0, retry: 3, retryDelay: 3000 });
-  const read = (handle?: Hex) => (unlocked && handle && typeof clear.data?.[handle] === "bigint" ? (clear.data[handle] as bigint) : undefined);
+  // Keep what was just decrypted in memory, so another page of this unlocked session shows it at once.
+  useEffect(() => {
+    if (!unlocked || !clear.data) return;
+    for (const { encryptedValue, contractAddress } of inputs) {
+      const value = clear.data[encryptedValue];
+      if (typeof value === "bigint") rememberAmount(contractAddress, encryptedValue, value);
+    }
+  }, [unlocked, clear.data]);
+  const read = (handle?: Hex) => {
+    if (!unlocked || !handle) return undefined;
+    const fresh = clear.data?.[handle];
+    if (typeof fresh === "bigint") return fresh;
+    // Not decrypted again (yet) in this visit: show what it decrypted to earlier in this session.
+    return rememberedAmount(typeof contract === "function" ? contract(handle) : contract, handle);
+  };
   /** Undefined while any part is locked. */
   const sum = (parts: readonly Hex[]) => (unlocked ? parts.reduce<bigint | undefined>((total, handle) => (total === undefined ? undefined : addOrUndefined(total, read(handle))), 0n) : undefined);
   const failed = [readable, clear].find((query) => query.error);
@@ -341,11 +356,17 @@ export function useTotals(account: Address | undefined, unlocked: boolean, runs:
   const cap = useBudgetCapSet();
   const taxes = runs.filter((run) => run.status === RUN.EXECUTED).map((run) => run.totalTax);
   const amounts = useAmounts([...runs.map((run) => run.totalNet), ...taxes, ...(cap.isSet ? [cap.data!] : [])], vault, account, unlocked);
+  // A new paid run adds a tax handle and a new cap has a new handle: keep the previous figure
+  // on screen while those are decrypted, then let the new one replace it.
+  const live = unlocked && !!account && !!vault;
+  const slot = `totals:${vault ?? ""}:${account ?? ""}`;
+  const tax = amounts.sum(taxes);
+  const capValue = amounts.read(cap.data);
   return {
     read: amounts.read,
-    tax: amounts.sum(taxes),
+    tax: live ? lastFigure(`${slot}:tax`, tax) : tax,
     capSet: cap.isSet,
-    cap: amounts.read(cap.data),
+    cap: live && cap.isSet ? lastFigure(`${slot}:cap`, capValue) : capValue,
     error: cap.error ?? amounts.error,
     refetch: () => void (cap.error ? cap.refetch() : amounts.refetch()),
   };
@@ -371,6 +392,11 @@ export const cusdcAbi = parseAbi([
 ]);
 
 export type Pot = "payroll" | "bills";
+
+/** While an unlocked screen shows balances, the app re-checks them in the background this often. */
+const LIVE_REFRESH_MS = 15_000;
+/** The queries that carry balances: log scans (deposits, paid runs/bills) and contract reads. */
+const LIVE_KEYS = new Set(["activity", "readContract", "readContracts"]);
 
 /**
  * What payroll or bills can still spend. The contracts let nobody read their balance,
@@ -407,11 +433,49 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
   const loaded = !!account && !!contract && !activity.isPending && !wallet.isPending && (isPayroll || (!invoiceActivity.isPending && !invoices.isPending)) && !usdc.isPending && !details.isLoading && !readable.isLoading && !sources.some((q) => q.error);
   // A new balance can take the network a few seconds to serve.
   const clear = useDecryptValues(inputs, { enabled: unlocked && loaded && inputs.length > 0, gcTime: 0, retry: 3, retryDelay: 3000 });
-  const read = (handle: Hex) => (unlocked && typeof clear.data?.[handle] === "bigint" ? (clear.data[handle] as bigint) : undefined);
+  // Keep what was just decrypted in memory, so a page opened again while unlocked shows it at once.
+  useEffect(() => {
+    if (!unlocked || !clear.data) return;
+    for (const { encryptedValue, contractAddress } of inputs) {
+      const value = clear.data[encryptedValue];
+      if (typeof value === "bigint") rememberAmount(contractAddress, encryptedValue, value);
+    }
+  }, [unlocked, clear.data]);
+
+  // Quietly re-read balances and deposits while the session is open on this screen, so a change
+  // made elsewhere (a payment, a deposit) shows up on its own. Only queries in view are refetched,
+  // and decryption runs again only when a handle actually changed.
+  const queries = useQueryClient();
+  const live = unlocked && !!account && !!contract;
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => {
+      void queries.invalidateQueries({ predicate: (query) => LIVE_KEYS.has(String(query.queryKey[0])) });
+    }, LIVE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [live, queries]);
+
+  const read = (handle: Hex) => {
+    if (!unlocked) return undefined;
+    const fresh = clear.data?.[handle];
+    if (typeof fresh === "bigint") return fresh;
+    // Deposits and the wallet balance live on the token; paid and needed amounts live on the vault.
+    return rememberedAmount(paid.includes(handle) || need.includes(handle) ? contract : CUSDC, handle);
+  };
   const sum = (handles: Hex[]) => handles.reduce<bigint | undefined>((total, h) => (total === undefined ? undefined : addOrUndefined(total, read(h))), unlocked && loaded ? 0n : undefined);
 
-  const added = sum(readable.handles);
-  const spent = sum(paid);
+  const slot = `funds:${account ?? ""}:${contract ?? ""}`;
+  const addedNow = sum(readable.handles);
+  const spentNow = sum(paid);
+  // While the encrypted balance is being re-read (a deposit or conversion just confirmed), its
+  // handle changes before the new value is decrypted: report "unknown" (not a stale 0.00 the form
+  // would compare against) until the fresh figure is there.
+  const walletNow = walletHandle ? read(walletHandle) : unlocked && loaded && !wallet.isFetching ? 0n : undefined;
+  // What the figures on screen show: the fresh value when there is one, otherwise the last one
+  // decrypted in this session. A change made elsewhere therefore replaces the number in place.
+  const added = live ? lastFigure(`${slot}:added`, addedNow) : addedNow;
+  const spent = live ? lastFigure(`${slot}:spent`, spentNow) : spentNow;
+  const inWalletSeen = live ? lastFigure(`${slot}:wallet`, walletNow) : walletNow;
   const failed = [...sources, clear].find((q) => q.error);
   return {
     /** How many deposits the pot had, from anyone. One while that is not known, so nobody is asked for money too early. */
@@ -419,10 +483,13 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
     added,
     spent,
     left: added === undefined || spent === undefined ? undefined : added > spent ? added - spent : 0n,
+    /** True while the deposits or payments behind `left` are still being decrypted, so the fresh figure is not in yet. */
+    refreshing: live && (addedNow === undefined || spentNow === undefined),
     needed: need.length ? sum(need) : undefined,
-    // While the encrypted balance is being re-read (a deposit just confirmed), its handle may
-    // still be the old one: report "unknown" instead of a stale 0.00 the form would compare against.
-    inWallet: walletHandle ? read(walletHandle) : unlocked && loaded && !wallet.isFetching ? 0n : undefined,
+    /** The wallet's cUSDC when it is known now; a strict value the send form checks against. */
+    inWallet: walletNow,
+    /** What to print as the wallet balance: the fresh value, or the last one while it is refreshed. */
+    inWalletSeen,
     usdc: usdc.data,
     hiddenDeposits: loaded ? deposits.length - readable.handles.length : 0,
     error: failed?.error ?? null,

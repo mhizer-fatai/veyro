@@ -176,7 +176,7 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
   const payStep = (): Step => {
     if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that payroll holds enough before you pay. If it is short, people receive nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
     if (funds.error) return { title: "Try again", note: "Could not check payroll funds. Nothing was sent.", go: funds.refetch };
-    if (left === undefined || needed === undefined) return { title: "Checking funds", note: "Adding up what payroll holds.", wait: true };
+    if (left === undefined || needed === undefined || funds.refreshing) return { title: "Checking funds", note: "Adding up what payroll holds.", wait: true };
     // Public view never prints an amount, not even for the owner.
     const sums = showAmounts ? `Payroll holds ${formatAmount(left)}. This run needs ${formatAmount(needed)}.` : "";
     if (left >= needed) return { title: payTitle, icon: <Send aria-hidden="true" />, note: `${sums || "Payroll holds enough for this run."} This sends net pay to everyone in one transaction.`, go: pay };

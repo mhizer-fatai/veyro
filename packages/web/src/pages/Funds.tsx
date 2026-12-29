@@ -81,7 +81,7 @@ function OwnerFunds({ address }: { address: Address }) {
         <button type="button" className="mt-2 h-11 text-sm font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55" disabled={busy} onClick={getTestUsdc}>{label("test", "Get 10,000 test USDC")}</button>
       </Step>
       <Step icon={LockKeyhole} title={`2. Send cUSDC to ${pot}`} note={`This amount is encrypted. You cannot withdraw it later. It only leaves as ${pot === "payroll" ? "pay" : "payments to suppliers"}. Payroll and bills keep separate money.`}>
-        {session.unlocked ? <AmountForm id="send" label="Amount to send" max={funds.inWallet} unit="cUSDC" busy={busy} button={label("send", `Send to ${pot}`)} onSubmit={send} />
+        {session.unlocked ? <AmountForm id="send" label="Amount to send" max={funds.inWallet} shown={funds.inWalletSeen} unit="cUSDC" busy={busy} button={label("send", `Send to ${pot}`)} onSubmit={send} />
           : <p className="font-medium">Unlock amounts first, so Veyro can check your balance.</p>}
       </Step>
       </div>
@@ -94,14 +94,17 @@ function Step({ icon: Icon, title, note, children }: { icon: LucideIcon; title: 
   return <Box title={<span className="flex items-center gap-2"><Icon className="size-5 shrink-0 text-brand" aria-hidden="true" />{title}</span>}><p className="text-muted">{note}</p><div className="mt-5">{children}</div></Box>;
 }
 
-function AmountForm({ id, label, max, unit, busy, button, quiet, onSubmit }: { id: string; label: string; max?: bigint; unit: string; busy: boolean; button: string; quiet?: boolean; onSubmit: (amount: bigint) => Promise<unknown> }) {
+function AmountForm({ id, label, max, shown, unit, busy, button, quiet, onSubmit }: { id: string; label: string; max?: bigint; shown?: bigint; unit: string; busy: boolean; button: string; quiet?: boolean; onSubmit: (amount: bigint) => Promise<unknown> }) {
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   // Worked out on every render, so a balance that arrives a moment later (or a cap that changed)
   // updates the message instead of leaving an old "more than your 0.00" behind.
   const amount = parseAmount(value);
   const over = max !== undefined && amount !== null && amount > max ? `That is more than your ${formatAmount(max)} ${unit}` : null;
-  const shown = over ?? problem;
+  const message = over ?? problem;
+  // `max` is the balance known right now — what the form checks against and needs before it sends.
+  // `shown` is what to print while the fresh balance is still being decrypted: the last one.
+  const balance = max ?? shown;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (max === undefined) return;
@@ -115,12 +118,12 @@ function AmountForm({ id, label, max, unit, busy, button, quiet, onSubmit }: { i
   };
   return (
     <form onSubmit={submit} noValidate>
-      <div className="flex items-baseline justify-between gap-4 text-sm"><label htmlFor={id} className="font-medium">{label}, {unit}</label><span className="text-muted">{max !== undefined && <>You have <span>{formatAmount(max)}</span></>}</span></div>
+      <div className="flex items-baseline justify-between gap-4 text-sm"><label htmlFor={id} className="font-medium">{label}, {unit}</label><span className="text-muted">{balance !== undefined && <>You have <span>{formatAmount(balance)}</span></>}</span></div>
       <div className="mt-1.5 flex gap-3">
-        <input id={id} className={field} inputMode="decimal" autoComplete="off" value={value} disabled={busy} aria-invalid={!!shown} aria-describedby={shown ? `${id}-error` : undefined} onChange={(e) => { setValue(e.target.value); setProblem(null); }} />
+        <input id={id} className={field} inputMode="decimal" autoComplete="off" value={value} disabled={busy} aria-invalid={!!message} aria-describedby={message ? `${id}-error` : undefined} onChange={(e) => { setValue(e.target.value); setProblem(null); }} />
         <Button type="submit" kind={quiet ? "quiet" : "primary"} className="h-12" disabled={busy || max === undefined}>{button}</Button>
       </div>
-      {shown && <FieldError id={`${id}-error`}>{shown}</FieldError>}
+      {message && <FieldError id={`${id}-error`}>{message}</FieldError>}
     </form>
   );
 }

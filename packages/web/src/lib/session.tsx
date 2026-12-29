@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Address } from "viem";
 import { useConnection } from "wagmi";
 import { CUSDC } from "./chain";
+import { forgetDecrypted } from "./decrypted";
 import { useVaults } from "./vaults";
 
 const MINUTES = 15;
@@ -28,6 +29,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const lock = useCallback(() => {
     setOpen(null);
+    forgetDecrypted();
     clear();
   }, [clear]);
 
