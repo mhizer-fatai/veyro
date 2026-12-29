@@ -1,8 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { ZamaProvider } from "@zama-fhe/react-sdk";
 import { Navigate, Route, Routes } from "react-router";
 import { WagmiProvider } from "wagmi";
 import { SideProvider, SignInProvider } from "./lib/account";
+import { CACHE_MAX_AGE, CACHE_VERSION, createCachePersister, shouldPersistQuery } from "./lib/cache";
 import { wagmiConfig, zamaConfig } from "./lib/chain";
 import { SessionProvider } from "./lib/session";
 import { VaultsProvider } from "./lib/vaults";
@@ -22,13 +24,28 @@ import { Suppliers } from "./pages/Suppliers";
 import { AskProvider } from "./ui/Ask";
 import { Only, Pays, Shell } from "./ui/Shell";
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000 } } });
+// Data that rarely changes (directories, records, contract reads) stays fresh for half a minute,
+// and public queries survive a reload in localStorage (see lib/cache.ts). A confirmed transaction
+// invalidates every active query. gcTime must be at least the saved cache's lifetime, or React
+// Query would drop a query from memory before the persister can write it.
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 30_000, gcTime: CACHE_MAX_AGE } },
+});
+const cachePersister = createCachePersister();
 
 /** The app, under /app. It brings the wallet and encryption code, so the landing page loads it separately. */
 export default function App() {
   return (
     <WagmiProvider config={wagmiConfig}>
-      <QueryClientProvider client={queryClient}>
+      <PersistQueryClientProvider
+        client={queryClient}
+        persistOptions={{
+          persister: cachePersister,
+          maxAge: CACHE_MAX_AGE,
+          buster: CACHE_VERSION,
+          dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+        }}
+      >
         <ZamaProvider config={zamaConfig}>
           <SignInProvider>
             <SideProvider>
@@ -65,7 +82,7 @@ export default function App() {
             </SideProvider>
           </SignInProvider>
         </ZamaProvider>
-      </QueryClientProvider>
+      </PersistQueryClientProvider>
     </WagmiProvider>
   );
 }

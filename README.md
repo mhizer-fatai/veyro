@@ -145,8 +145,15 @@ veyro/
 |---|---|
 | **Contracts** | Solidity `^0.8.27`, `@fhevm/solidity 0.14.9`, `@openzeppelin/confidential-contracts 0.5.3` (ERC-7984), OpenZeppelin Contracts `^5.6.1`, `ZamaMultiChainConfig`, Foundry + `@fhevm/forge 0.14.2` |
 | **Backend** | Node.js ≥ 22, TypeScript, Fastify 5, Zod 3, `pg` (raw SQL), `jose` (HS256 JWT), viem 2, PostgreSQL (Neon), Vitest 3, tsx |
-| **Frontend** | React 19, TypeScript, Vite 8, Tailwind 4, wagmi 3, viem, TanStack Query, `@zama-fhe/react-sdk` + `@zama-fhe/sdk` 3.10 |
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind 4, wagmi 3, viem, TanStack Query (+ persisted cache), `@zama-fhe/react-sdk` + `@zama-fhe/sdk` 3.10 |
 | **Network** | BNB Smart Chain Testnet — Chain ID **97** (mainnet-ready through `ZamaMultiChainConfig`, Chain ID 56) |
+
+### Caching (fast repeat visits, usable offline)
+
+- **Query cache in `localStorage`** (`packages/web/src/lib/cache.ts`, `PersistQueryClientProvider` in `App.tsx`): public data only — the business profile, directory, records (metadata and ciphertext handles) and plain contract reads (statuses, budget answer, permissions). Restored for up to 24 h; data counts as fresh for 30 s and refreshes in the background; any confirmed transaction invalidates it. `bigint` and `Map` results are serialized explicitly.
+- **Never written to disk:** decrypted amounts, the Zama SDK's queries (`zama.decryption`, `zama.confidentialBalance`, permits), the log-scan query results, catch-up posts, Gas Station status, and the SIWE token (tab-only `sessionStorage`). The allow-list lives in `isPersistedQuery`; cached Zama entries are excluded by prefix.
+- **Per-vault log scans** keep their own saved cursor (`veyro.activity.v1:…`) starting from the vault's creation block, so a reload reads only new blocks.
+- **App shell service worker** (`packages/web/public/sw.js`, production only): hashed `/assets/*` cache-first; pages network-first with the cached page as offline fallback; other static files stale-while-revalidate. API and chain RPC calls are other origins and are never cached there.
 
 ---
 
@@ -182,7 +189,7 @@ Open the app in a wallet-enabled browser on chain 97, choose **Business** or **E
 ```bash
 npm run contracts:test                # Foundry: 51 tests
 npm run backend:test                  # Vitest: 52 tests, 8 suites (PGlite in-memory)
-npm --workspace @veyro/web run test   # Vitest: 108 tests
+npm --workspace @veyro/web run test   # Vitest: 113 tests
 ```
 
 ### Contracts
@@ -219,7 +226,7 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 |---|---|
 | Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
 | Backend (`vitest run`) | **54 / 54** across 8 suites — incl. chain verification (8) and indexer vault discovery/isolation/pruned-gap handling (7) |
-| Web (`vitest run`) | **108 / 108** across 9 files |
+| Web (`vitest run`) | **113 / 113** across 10 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip) |
 | Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → supplier Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
@@ -235,6 +242,7 @@ Not done yet: third-party security audit, BscScan source verification for `Veyro
 - **Bounded batches.** Up to 12 payslips per run and up to 10 bills per batch payment (sized to FHEVM HCU/gas limits on testnet).
 - **One pair per wallet.** `VeyroVaults` issues one payroll vault + one bills vault per business wallet; the app treats a wallet as owning one business.
 - **No upgradeability.** Vaults are immutable contracts; a logic change means redeploying `VeyroVaults`.
+- **Nothing decrypted touches disk.** Unlock keys live in tab memory for 15 minutes; decrypted values are held by the Zama SDK in memory only (`gcTime: 0`), and the persisted query cache is an allow-list of public directory/record queries and plain contract reads — verified by test and by a browser check after unlocking amounts.
 - **Known operational notes.** The indexer starts at the `VeyroVaults` deployment block, so it only sees vaults created through it; it indexes in 10,000-block chunks and skips blocks whose history a public RPC has pruned (`getLogsSplittingGaps`), so gaps neither stop it nor make it re-read. The web app starts each vault scan at the vault's creation block (from the backend registry), reads logs in batches of six with a small pause between log reads, waits out `429`/`5xx` answers and retries, and keeps each vault's scan in the browser so a reload only reads new blocks. Very dense bursts from one IP can still get throttled by free public RPCs; `VITE_BSC_RPC_URL` / `BSC_TESTNET_RPC_URL` accept any BSC Testnet RPC with `eth_getLogs`.
 
 ---
