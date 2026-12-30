@@ -17,7 +17,7 @@ const envSchema = z
     // Secrets
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
     JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
-    /** A dedicated RPC URL (may carry an API key). When empty, the public RPC from deployment.ts is used. */
+    /** Fallback RPC (for example an Alchemy URL). Tried when the public RPC fails. Empty = public RPC only. */
     BSC_TESTNET_RPC_URL: z.string().optional().default(""),
     /** Gas Station relayer wallet (testnet tBNB only, never user funds). The relayer runs when this is set. */
     RELAYER_PRIVATE_KEY: z.string().optional().default(""),
@@ -47,9 +47,6 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): Env {
 }
 
 export const env: Env = loadEnv();
-
-/** RPC used for chain reads: the keyed one from the environment when set, the public one otherwise. */
-export const rpcUrl: string = env.BSC_TESTNET_RPC_URL || RPC_URL;
 
 /** True when a relayer wallet key is configured (Gas Station on). */
 export const relayerEnabled: boolean = env.RELAYER_PRIVATE_KEY !== "";

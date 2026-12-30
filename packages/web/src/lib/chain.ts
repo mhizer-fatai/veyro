@@ -9,8 +9,11 @@ import { createConfig, http, injected } from "wagmi";
 import deployment from "../../../contracts/deployments/97.json";
 
 const rpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
-// Public BSC Testnet RPCs tried only when the primary one fails (e.g. a transient "RPC Request failed").
-const EXTRA_RPCS = ["https://data-seed-prebsc-1-s1.bnbchain.org:8545", "https://data-seed-prebsc-2-s1.bnbchain.org:8545"];
+// Optional Alchemy (or other keyed) RPC tried first when the public RPC fails. Build-time variable:
+// it is visible in the browser bundle, so restrict the key to the site's domain in the provider.
+const alchemyUrl = (import.meta.env.VITE_ALCHEMY_RPC_URL as string | undefined)?.trim() || "";
+// Official BNB Chain RPCs tried next — they do not serve eth_getLogs, but they cover ordinary reads.
+const EXTRA_RPCS = [...(alchemyUrl ? [alchemyUrl] : []), "https://data-seed-prebsc-1-s1.bnbchain.org:8545", "https://data-seed-prebsc-2-s1.bnbchain.org:8545"];
 
 /** True when an RPC says the requested log range is older than the history it still keeps. */
 export function isPrunedHistory(error: unknown): boolean {

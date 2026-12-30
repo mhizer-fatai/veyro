@@ -33,6 +33,7 @@ services:
       - key: RELAYER_PRIVATE_KEY
         sync: false
 
-      # Optional: a keyed BSC Testnet RPC. Defaults to the public RPC in config/deployment.ts.
+      # Optional: fallback RPC (for example an Alchemy BSC Testnet URL). Tried automatically when
+      # the public RPC in config/deployment.ts fails.
       # - key: BSC_TESTNET_RPC_URL
       #   sync: false

@@ -8,7 +8,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { bscTestnet } from "viem/chains";
-import { rpcUrl } from "../config/env.js";
+import { chainTransport, fallbackRpcUrl } from "./rpc.js";
 import { BadRequestError, UpstreamError } from "../errors.js";
 import type { VaultKind } from "../repositories/vaults.js";
 import { INVOICE_EVENTS, PAYROLL_EVENTS } from "./chain-events.js";
@@ -99,27 +99,35 @@ interface DecodedLog {
 export function createViemChainVerifier(options: { rpcUrl?: string } = {}): ChainVerifier {
   const client = createPublicClient({
     chain: bscTestnet,
-    transport: http(options.rpcUrl ?? rpcUrl, { timeout: 15_000, retryCount: 1 }),
+    transport: options.rpcUrl ? http(options.rpcUrl, { timeout: 15_000, retryCount: 1 }) : chainTransport(),
   });
+  // The public RPC answers null (no error) for receipts it has pruned, which a fallback transport
+  // never sees. When a fallback RPC is configured, receipts missing there are asked for again.
+  const backupUrl = options.rpcUrl ? null : fallbackRpcUrl();
+  const backup = backupUrl ? createPublicClient({ chain: bscTestnet, transport: http(backupUrl, { timeout: 15_000, retryCount: 1 }) }) : null;
   const MAX_CACHE = 50;
   const receipts = new Map<string, TransactionReceipt>();
+  const notFound = (err: unknown) =>
+    err instanceof TransactionReceiptNotFoundError || (err instanceof BaseError && err.walk((e) => e instanceof TransactionReceiptNotFoundError) !== null);
 
   async function receipt(txHash: string): Promise<TransactionReceipt> {
     const key = txHash.toLowerCase();
     const cached = receipts.get(key);
     if (cached) return cached;
-    let value: TransactionReceipt;
+    let value: TransactionReceipt | null = null;
     try {
       value = await client.getTransactionReceipt({ hash: key as Hex });
     } catch (err) {
-      const notFound =
-        err instanceof TransactionReceiptNotFoundError ||
-        (err instanceof BaseError && err.walk((e) => e instanceof TransactionReceiptNotFoundError) !== null);
-      if (notFound) {
-        throw new BadRequestError(`Transaction ${txHash} was not found on BNB Smart Chain Testnet`);
-      }
-      throw new UpstreamError("Could not verify the transaction on BNB Smart Chain Testnet. Try again in a moment.");
+      if (!notFound(err)) throw new UpstreamError("Could not verify the transaction on BNB Smart Chain Testnet. Try again in a moment.");
     }
+    if (!value && backup) {
+      try {
+        value = await backup.getTransactionReceipt({ hash: key as Hex });
+      } catch (err) {
+        if (!notFound(err)) throw new UpstreamError("Could not verify the transaction on BNB Smart Chain Testnet. Try again in a moment.");
+      }
+    }
+    if (!value) throw new BadRequestError(`Transaction ${txHash} was not found on BNB Smart Chain Testnet`);
     if (receipts.size >= MAX_CACHE) {
       const oldest = receipts.keys().next().value;
       if (oldest) receipts.delete(oldest);

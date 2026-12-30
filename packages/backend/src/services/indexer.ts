@@ -2,7 +2,7 @@ import { createPublicClient, decodeEventLog, http, type Hex, type PublicClient }
 import { bscTestnet } from "viem/chains";
 import type { Db, DbExecutor } from "../db/types.js";
 import { CHAIN_ID, VEYRO_VAULTS } from "../config/deployment.js";
-import { rpcUrl as defaultRpcUrl } from "../config/env.js";
+import { chainTransport } from "./rpc.js";
 import * as payrollRepo from "../repositories/payroll.js";
 import * as invoiceRepo from "../repositories/invoices.js";
 import * as orgsRepo from "../repositories/organizations.js";
@@ -92,8 +92,8 @@ export interface TickResult {
 // viem client + default contract configuration
 // ---------------------------------------------------------------------------
 
-export function createViemIndexerClient(rpcUrl: string = defaultRpcUrl): IndexerClient {
-  const client: PublicClient = createPublicClient({ chain: bscTestnet, transport: http(rpcUrl) });
+export function createViemIndexerClient(url?: string): IndexerClient {
+  const client: PublicClient = createPublicClient({ chain: bscTestnet, transport: url ? http(url) : chainTransport() });
   return {
     async getBlockNumber(): Promise<number> {
       return Number(await client.getBlockNumber());

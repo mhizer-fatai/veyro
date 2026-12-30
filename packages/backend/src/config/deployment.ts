@@ -8,7 +8,7 @@
 /** BNB Smart Chain Testnet. */
 export const CHAIN_ID = 97;
 
-/** Public RPC used when no dedicated (keyed) `BSC_TESTNET_RPC_URL` is set in the environment. */
+/** Public RPC tried first for chain reads; the optional BSC_TESTNET_RPC_URL is the fallback. */
 export const RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
 
 /** Live contracts — same values as packages/contracts/deployments/97.json. */

@@ -15,7 +15,12 @@ const PARALLEL = 6;
 const RECHECK = 40n; // a public RPC can report a block before its events, so read the newest ones again
 
 /** Official BNB Chain testnet RPCs: they still keep old block receipts after publicnode prunes them. */
-const RECEIPTS_RPCS = ["https://data-seed-prebsc-1-s1.bnbchain.org:8545", "https://data-seed-prebsc-2-s1.bnbchain.org:8545"];
+const RECEIPTS_RPCS = [
+  "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
+  "https://data-seed-prebsc-2-s1.bnbchain.org:8545",
+  // Optional keyed RPC (same build-time variable as in chain.ts) as one more place to try.
+  ...(((import.meta.env.VITE_ALCHEMY_RPC_URL as string | undefined)?.trim() || "") ? [(import.meta.env.VITE_ALCHEMY_RPC_URL as string).trim()] : []),
+];
 
 /** A log reduced to what the readers below use. */
 type EventLog = { eventName: string; args: Record<string, any>; transactionHash: Hex; logIndex: number };
