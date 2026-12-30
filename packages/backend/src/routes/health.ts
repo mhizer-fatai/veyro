@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { appDb } from "../db/pool.js";
 import type { DbExecutor } from "../db/types.js";
-import { env } from "../config/env.js";
+import { CHAIN_ID } from "../config/deployment.js";
 
 export interface HealthRoutesOptions {
   db?: DbExecutor;
@@ -32,7 +32,7 @@ export async function healthRoutes(app: FastifyInstance, opts: HealthRoutesOptio
     async () => ({
       status: "ok",
       service: "veyro-backend",
-      chainId: env.CHAIN_ID,
+      chainId: CHAIN_ID,
       timestamp: new Date().toISOString(),
     }),
   );

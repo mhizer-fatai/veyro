@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
+import { AUTH } from "../config/deployment.js";
 import { env } from "../config/env.js";
 
 const encoder = new TextEncoder();
@@ -17,7 +18,7 @@ export async function issueSessionToken(payload: SessionPayload): Promise<string
     .setSubject(payload.userId)
     .setIssuer(ISSUER)
     .setIssuedAt()
-    .setExpirationTime(`${env.JWT_TTL_SECONDS}s`)
+    .setExpirationTime(`${AUTH.jwtTtlSeconds}s`)
     .sign(secret);
 }
 

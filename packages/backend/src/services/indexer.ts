@@ -1,7 +1,8 @@
 import { createPublicClient, decodeEventLog, http, type Hex, type PublicClient } from "viem";
 import { bscTestnet } from "viem/chains";
 import type { Db, DbExecutor } from "../db/types.js";
-import { env } from "../config/env.js";
+import { CHAIN_ID, VEYRO_VAULTS } from "../config/deployment.js";
+import { rpcUrl as defaultRpcUrl } from "../config/env.js";
 import * as payrollRepo from "../repositories/payroll.js";
 import * as invoiceRepo from "../repositories/invoices.js";
 import * as orgsRepo from "../repositories/organizations.js";
@@ -87,15 +88,11 @@ export interface TickResult {
   inserted: number;
 }
 
-/** Deployed on BSC Testnet (97); see packages/contracts/deployments/97.json. */
-export const DEFAULT_VEYRO_VAULTS_ADDRESS = "0x663e397e532691b742774613340adf370fd0890c";
-export const DEFAULT_VEYRO_VAULTS_BLOCK = 150966126;
-
 // ---------------------------------------------------------------------------
 // viem client + default contract configuration
 // ---------------------------------------------------------------------------
 
-export function createViemIndexerClient(rpcUrl: string = env.BSC_TESTNET_RPC_URL): IndexerClient {
+export function createViemIndexerClient(rpcUrl: string = defaultRpcUrl): IndexerClient {
   const client: PublicClient = createPublicClient({ chain: bscTestnet, transport: http(rpcUrl) });
   return {
     async getBlockNumber(): Promise<number> {
@@ -124,13 +121,10 @@ export function createViemIndexerClient(rpcUrl: string = env.BSC_TESTNET_RPC_URL
 /**
  * The indexer starts with VeyroVaults: its BusinessVaultsCreated events register every
  * business's own payroll vault and bills vault, and from then on each registered vault is
- * indexed too (see `createIndexer`). Addresses come from env with the BSC Testnet
- * deployment as the default.
+ * indexed too (see `createIndexer`). The address and start block are in config/deployment.ts.
  */
 export function buildDefaultIndexerContracts(): IndexerContractConfig[] {
-  const override = env.INDEXER_START_BLOCK > 0 ? env.INDEXER_START_BLOCK : null;
-  const address = (env.VEYRO_VAULTS_ADDRESS || DEFAULT_VEYRO_VAULTS_ADDRESS).trim();
-  const startBlock = override ?? (env.VEYRO_VAULTS_START_BLOCK > 0 ? env.VEYRO_VAULTS_START_BLOCK : DEFAULT_VEYRO_VAULTS_BLOCK);
+  const { address, startBlock } = VEYRO_VAULTS;
   if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return [];
   return [
     {
@@ -193,7 +187,7 @@ async function applyVaultsEvent(
   const invoicePay = lower(payload.invoicePay);
   if (!owner || !payrollVault || !invoicePay) return;
 
-  const chainId = ctx.chainId ?? env.CHAIN_ID;
+  const chainId = ctx.chainId ?? CHAIN_ID;
   const blockNumber = ctx.blockNumber ?? 0;
   // The business is the one created by the wallet that called VeyroVaults.
   const org = await orgsRepo.findOrganizationByCreatorWallet(tx, owner);
@@ -420,7 +414,7 @@ function vaultContract(row: vaultsRepo.VaultRegistration): IndexerContractConfig
 
 export function createIndexer(deps: CreateIndexerDeps) {
   const { db, client, contracts } = deps;
-  const chainId = deps.chainId ?? env.CHAIN_ID;
+  const chainId = deps.chainId ?? CHAIN_ID;
   // Public BSC Testnet RPCs accept at most 10,000 blocks per eth_getLogs call; larger steps let the
   // indexer catch up quickly after downtime.
   const maxBlockRange = deps.maxBlockRange ?? 9_999;

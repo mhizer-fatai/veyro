@@ -1,73 +1,36 @@
 import "dotenv/config";
 import { z } from "zod";
-
-/** Coerces "true"/"false" env strings properly (z.coerce.boolean() treats "false" as true). */
-const envBool = (fallback: boolean) =>
-  z
-    .preprocess((value) => {
-      if (typeof value === "boolean") return value;
-      if (typeof value === "string") return ["true", "1", "yes", "on"].includes(value.trim().toLowerCase());
-      return value;
-    }, z.boolean())
-    .default(fallback);
-
-const boolFromEnv = envBool(false);
-
-const weiString = z.string().regex(/^\d+$/, "must be an unsigned integer string (wei)");
+import { RPC_URL } from "./deployment.js";
 
 /**
- * Validated environment configuration for the Veyro backend.
+ * Environment variables are for secrets only (plus what the host itself sets: PORT, HOST, NODE_ENV).
+ * Everything about the deployment — chain, contract addresses, relayer limits, indexer, session
+ * lengths and the website origin — is written in config/deployment.ts.
  */
 const envSchema = z
   .object({
+    // Set by the host / platform; the defaults are fine for a local machine.
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PORT: z.coerce.number().int().positive().default(4000),
     HOST: z.string().default("0.0.0.0"),
-    CORS_ORIGIN: z.string().default("*"),
 
-    // Zero-plaintext PostgreSQL (Neon)
+    // Secrets
     DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-
-    // Auth
     JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
-    JWT_TTL_SECONDS: z.coerce.number().int().positive().default(28_800),
-    SIWE_DOMAIN: z.string().default("localhost:5173"),
-    SIWE_URI: z.string().default("http://localhost:5173"),
-    SIWE_NONCE_TTL_SECONDS: z.coerce.number().int().positive().default(300),
-
-    // Chain
-    CHAIN_ID: z.coerce.number().int().positive().default(97),
-    BSC_TESTNET_RPC_URL: z.string().url().default("https://bsc-testnet-rpc.publicnode.com"),
-    /** Verify submitted transaction hashes against chain receipts + business vault events. */
-    CHAIN_VERIFY: envBool(true),
-
-    // On-chain addresses (see packages/contracts/deployments/97.json)
-    /** VeyroVaults — issues one payroll vault + one bills vault per business wallet. */
-    VEYRO_VAULTS_ADDRESS: z.string().optional().default(""),
-    VEYRO_VAULTS_START_BLOCK: z.coerce.number().int().nonnegative().default(0),
-    CONFIDENTIAL_TOKEN_ADDRESS: z.string().optional().default("0xbD875FBC6048461f703691793049Da082CeF9e78"),
-    WRAPPER_REGISTRY_ADDRESS: z.string().optional().default("0x84c5B9669b1BA109D31096c64AFEF1473Ac4Db43"),
-    UNDERLYING_TOKEN_ADDRESS: z.string().optional().default("0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"),
-
-    // Gas Station relayer (testnet tBNB only — never holds user funds)
-    RELAYER_ENABLED: boolFromEnv,
+    /** A dedicated RPC URL (may carry an API key). When empty, the public RPC from deployment.ts is used. */
+    BSC_TESTNET_RPC_URL: z.string().optional().default(""),
+    /** Gas Station relayer wallet (testnet tBNB only, never user funds). The relayer runs when this is set. */
     RELAYER_PRIVATE_KEY: z.string().optional().default(""),
-    RELAYER_DRIP_WEI: weiString.default("20000000000000000"), // 0.02 tBNB
-    RELAYER_MIN_BALANCE_WEI: weiString.default("5000000000000000"), // 0.005 tBNB
-    RELAYER_DAILY_BUDGET_WEI: weiString.default("200000000000000000"), // 0.2 tBNB
-    RELAYER_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(86_400),
-
-    // Indexer: watches VeyroVaults for new business vaults, then watches each vault it issued
-    INDEXER_ENABLED: boolFromEnv,
-    INDEXER_POLL_MS: z.coerce.number().int().positive().default(4000),
-    INDEXER_START_BLOCK: z.coerce.number().int().nonnegative().default(0),
   })
   .superRefine((value, ctx) => {
-    if (value.RELAYER_ENABLED && !/^0x[0-9a-fA-F]{64}$/.test(value.RELAYER_PRIVATE_KEY)) {
+    if (value.BSC_TESTNET_RPC_URL !== "" && !z.string().url().safeParse(value.BSC_TESTNET_RPC_URL).success) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["BSC_TESTNET_RPC_URL"], message: "BSC_TESTNET_RPC_URL must be a URL when set" });
+    }
+    if (value.RELAYER_PRIVATE_KEY !== "" && !/^0x[0-9a-fA-F]{64}$/.test(value.RELAYER_PRIVATE_KEY)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["RELAYER_PRIVATE_KEY"],
-        message: "RELAYER_PRIVATE_KEY must be a 32-byte hex private key when RELAYER_ENABLED=true",
+        message: "RELAYER_PRIVATE_KEY must be a 32-byte hex private key when set",
       });
     }
   });
@@ -84,3 +47,9 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): Env {
 }
 
 export const env: Env = loadEnv();
+
+/** RPC used for chain reads: the keyed one from the environment when set, the public one otherwise. */
+export const rpcUrl: string = env.BSC_TESTNET_RPC_URL || RPC_URL;
+
+/** True when a relayer wallet key is configured (Gas Station on). */
+export const relayerEnabled: boolean = env.RELAYER_PRIVATE_KEY !== "";

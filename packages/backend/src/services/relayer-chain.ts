@@ -1,7 +1,7 @@
 import { createPublicClient, createWalletClient, http, parseGwei, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
-import { env } from "../config/env.js";
+import { env, rpcUrl as defaultRpcUrl } from "../config/env.js";
 import type { RelayerChain } from "./relayer.js";
 
 /** BSC testnet legacy gas price used for drips (0.1 gwei txs can get stuck). */
@@ -12,7 +12,7 @@ const DRIP_GAS_PRICE = parseGwei("1");
  * The relayer wallet ONLY holds testnet tBNB — never user funds.
  */
 export function createViemRelayerChain(
-  rpcUrl: string = env.BSC_TESTNET_RPC_URL,
+  rpcUrl: string = defaultRpcUrl,
   privateKey: string = env.RELAYER_PRIVATE_KEY,
 ): RelayerChain | null {
   if (!/^0x[0-9a-fA-F]{64}$/.test(privateKey)) return null;

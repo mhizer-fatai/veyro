@@ -3,14 +3,15 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
-import { env } from "./config/env.js";
+import { env, relayerEnabled } from "./config/env.js";
+import { isAllowedOrigin } from "./config/deployment.js";
 import { relayerConfigFromEnv } from "./config/relayer.js";
 import { appDb } from "./db/pool.js";
 import type { Db } from "./db/types.js";
 import { PgAuthStore, type AuthStore } from "./auth/store.js";
 import { registerErrorHandlers } from "./middleware/error-handler.js";
 import { createServices } from "./services/index.js";
-import { createPermissiveChainVerifier, createViemChainVerifier, type ChainVerifier } from "./services/chain-verifier.js";
+import { createViemChainVerifier, type ChainVerifier } from "./services/chain-verifier.js";
 import { createViemRelayerChain } from "./services/relayer-chain.js";
 import type { RelayerChain, RelayerConfig } from "./services/relayer.js";
 import type { ResolvedRateLimits, RouteContext } from "./routes/context.js";
@@ -52,10 +53,10 @@ export interface BuildAppOptions {
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: env.NODE_ENV === "test" ? false : { level: "info" },
-    // In production the app sits behind the hosting proxy (Render): the real client address
-    // arrives in X-Forwarded-For, and the per-address rate limits on sign-in and the Gas Station
-    // must see it — otherwise every visitor would share one bucket.
-    trustProxy: env.NODE_ENV === "production",
+    // The hosted backend sits behind its host's proxy (Render): the real client address arrives
+    // in X-Forwarded-For, and the per-address rate limits on sign-in and the Gas Station must see
+    // it — otherwise every visitor would share one bucket.
+    trustProxy: true,
     // E2EE invoice attachments allow up to 5 MiB of ciphertext; base64 + JSON overhead needs ~7 MiB.
     bodyLimit: 8 * 1024 * 1024,
   });
@@ -66,14 +67,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const relayerChain =
     options.relayerChain !== undefined
       ? options.relayerChain
-      : env.RELAYER_ENABLED
+      : relayerEnabled
         ? createViemRelayerChain()
         : null;
 
-  // Production checks submitted transaction hashes against BNB Smart Chain receipts and
-  // the business vault's own events. CHAIN_VERIFY=false turns that off for local hacking.
-  const chainVerifier =
-    options.chainVerifier ?? (env.CHAIN_VERIFY ? createViemChainVerifier() : createPermissiveChainVerifier());
+  // Every submitted transaction hash is checked against BNB Smart Chain receipts and the
+  // business vault's own events (tests pass their own verifier).
+  const chainVerifier = options.chainVerifier ?? createViemChainVerifier();
 
   const services = createServices(db, { relayerChain, relayerConfig, chainVerifier });
 
@@ -90,7 +90,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const ctx: RouteContext = { db, services, rateLimits };
 
   await app.register(cors, {
-    origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(",").map((s) => s.trim()),
+    // The public website (config/deployment.ts WEB_ORIGIN) in production; any page on a local machine.
+    origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
     methods: ["GET", "HEAD", "POST", "PATCH", "DELETE"], // the default leaves out PATCH and DELETE, so a browser could not call them
   });
 

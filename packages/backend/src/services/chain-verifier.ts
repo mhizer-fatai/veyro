@@ -8,7 +8,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { bscTestnet } from "viem/chains";
-import { env } from "../config/env.js";
+import { rpcUrl } from "../config/env.js";
 import { BadRequestError, UpstreamError } from "../errors.js";
 import type { VaultKind } from "../repositories/vaults.js";
 import { INVOICE_EVENTS, PAYROLL_EVENTS } from "./chain-events.js";
@@ -99,7 +99,7 @@ interface DecodedLog {
 export function createViemChainVerifier(options: { rpcUrl?: string } = {}): ChainVerifier {
   const client = createPublicClient({
     chain: bscTestnet,
-    transport: http(options.rpcUrl ?? env.BSC_TESTNET_RPC_URL, { timeout: 15_000, retryCount: 1 }),
+    transport: http(options.rpcUrl ?? rpcUrl, { timeout: 15_000, retryCount: 1 }),
   });
   const MAX_CACHE = 50;
   const receipts = new Map<string, TransactionReceipt>();

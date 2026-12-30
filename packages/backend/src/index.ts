@@ -1,4 +1,5 @@
 import { buildApp } from "./app.js";
+import { CHAIN_ID, INDEXER_POLL_MS } from "./config/deployment.js";
 import { env } from "./config/env.js";
 import { appDb } from "./db/pool.js";
 import {
@@ -10,23 +11,22 @@ import {
 
 const app = await buildApp();
 
+// The indexer always runs: it watches VeyroVaults (config/deployment.ts) for new business vaults
+// and then every vault it registered.
+const contracts = buildDefaultIndexerContracts();
 let stopIndexer: (() => void) | null = null;
-
-if (env.INDEXER_ENABLED) {
-  const contracts = buildDefaultIndexerContracts();
-  if (contracts.length > 0) {
-    const indexer = createIndexer({
-      db: appDb,
-      client: createViemIndexerClient(),
-      contracts,
-      chainId: env.CHAIN_ID,
-    });
-    const poller = startIndexerPolling(indexer, env.INDEXER_POLL_MS, app.log);
-    stopIndexer = poller.stop;
-    app.log.info({ contracts: contracts.map((c) => c.key) }, "indexer polling started");
-  } else {
-    app.log.warn("INDEXER_ENABLED=true but no contract addresses are configured — indexer not started");
-  }
+if (contracts.length > 0) {
+  const indexer = createIndexer({
+    db: appDb,
+    client: createViemIndexerClient(),
+    contracts,
+    chainId: CHAIN_ID,
+  });
+  const poller = startIndexerPolling(indexer, INDEXER_POLL_MS, app.log);
+  stopIndexer = poller.stop;
+  app.log.info({ contracts: contracts.map((c) => c.key) }, "indexer polling started");
+} else {
+  app.log.warn("no VeyroVaults address configured in config/deployment.ts — indexer not started");
 }
 
 app.addHook("onClose", async () => {

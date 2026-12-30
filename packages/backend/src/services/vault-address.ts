@@ -1,5 +1,5 @@
 import type { DbExecutor } from "../db/types.js";
-import { env } from "../config/env.js";
+import { CHAIN_ID } from "../config/deployment.js";
 import { BadRequestError, NotFoundError } from "../errors.js";
 import * as orgsRepo from "../repositories/organizations.js";
 import * as vaultsRepo from "../repositories/vaults.js";
@@ -16,7 +16,7 @@ export async function resolveVaultAddress(db: DbExecutor, orgId: string, kind: V
   const org = await orgsRepo.getOrganizationById(db, orgId);
   if (!org) throw new NotFoundError("Organization not found");
   const field = (kind === "payroll" ? org.payrollVaultAddress : org.invoicePayAddress)?.toLowerCase() ?? null;
-  const registered = await vaultsRepo.findVaultForOrg(db, env.CHAIN_ID, orgId, kind);
+  const registered = await vaultsRepo.findVaultForOrg(db, CHAIN_ID, orgId, kind);
   if (registered) {
     if (field && field !== registered.address) {
       throw new BadRequestError("The business's vault address does not match the on-chain VeyroVaults registry");

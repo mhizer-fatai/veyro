@@ -136,7 +136,7 @@ Unchanged: `GET /health`, `GET /health/db`, `GET /relayer/status`, `POST /relaye
 
 `{ error, message, details? }`. Existing codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `rate_limited` 429, `service_unavailable` / `relayer_underfunded` 503, `upstream_error` 502, `internal_error` 500. New v2 codes: `username_taken` 409, `claim_not_found` 404, `claim_wrong_type` 409 (`details.accountType`), `claim_already_claimed` 409, `business_not_found` 404.
 
-### On-chain verification (`CHAIN_VERIFY=true`, the default)
+### On-chain verification (always on)
 
 Workflow states only advance after the submitted transaction is checked against BNB Smart Chain — receipt `status === "success"`, and an event emitted by the business's **own** vault with the expected on-chain id:
 
@@ -151,11 +151,11 @@ Workflow states only advance after the submitted transaction is checked against 
 | `POST …/invoices/:id/pay` and `POST …/invoices/batch-pay` | `InvoicePaid(invoiceId)` for the invoice / **every** invoice in the batch | handles, `paidAt`; batch is atomic — one missing proof → 400, nothing changes |
 | `POST …/invoices/:id/cancel` with `txHash` | `InvoiceCancelled(invoiceId)` | — |
 
-Implementation: `services/chain-verifier.ts` (viem receipt + decoded vault logs) and `services/vault-address.ts`. The expected vault is the `vault_registry` row for the org (chain-derived) when present, otherwise the owner-attested address saved on the organization; if both exist they must agree. A missing/failed/other-contract/mismatched transaction is `400 bad_request`; an RPC outage is `502 upstream_error`. If the business has no vault yet, verification refuses with "create your vaults first". Tests inject a scripted verifier (`harness.ts` defaults to a permissive fake); `chain-verification.test.ts` covers both refusal and acceptance, and that client-posted handles are ignored once a verified submit exists. `CHAIN_VERIFY=false` falls back to the permissive verifier for offline hacking only.
+Implementation: `services/chain-verifier.ts` (viem receipt + decoded vault logs) and `services/vault-address.ts`. The expected vault is the `vault_registry` row for the org (chain-derived) when present, otherwise the owner-attested address saved on the organization; if both exist they must agree. A missing/failed/other-contract/mismatched transaction is `400 bad_request`; an RPC outage is `502 upstream_error`. If the business has no vault yet, verification refuses with "create your vaults first". Tests inject a scripted verifier (`harness.ts` defaults to a permissive fake); `chain-verification.test.ts` covers both refusal and acceptance, and that client-posted handles are ignored once a verified submit exists. In the running server the real viem verifier is always used — there is no switch to turn it off.
 
-### Indexer (`INDEXER_ENABLED=true`)
+### Indexer (always on)
 
-`services/indexer.ts` watches `VeyroVaults` from its deployment block (env `VEYRO_VAULTS_ADDRESS` / `VEYRO_VAULTS_START_BLOCK`, defaulting to the BSC Testnet deployment). Each `BusinessVaultsCreated(owner, payrollVault, invoicePay, timestamp)` event:
+`services/indexer.ts` watches `VeyroVaults` from its deployment block (`src/config/deployment.ts` → `VEYRO_VAULTS`, the live BSC Testnet deployment in `packages/contracts/deployments/97.json`). Each `BusinessVaultsCreated(owner, payrollVault, invoicePay, timestamp)` event:
 
 1. records both vaults in `vault_registry` (migration `005`), linked to the business created by `owner` (`organizations.created_by → users.wallet_address`);
 2. updates `organizations.payroll_vault_address` / `invoice_pay_address` from the chain (source of truth);
@@ -168,10 +168,10 @@ Vault events are applied only to records of the business that owns the vault: a 
 ## Local development
 
 ```bash
-cp .env.example .env    # DATABASE_URL, JWT_SECRET, chain + indexer + relayer config
+cp .env.example .env    # secrets only: DATABASE_URL, JWT_SECRET (+ optional relayer key, RPC)
 npm run migrate         # applies 001 → 005
-npm run dev             # http://localhost:4000 · Swagger /docs  (indexer starts when INDEXER_ENABLED=true)
-npm test                # 8 Vitest suites, 54 tests (PGlite in-memory, no DB needed)
+npm run dev             # http://localhost:4000 · Swagger /docs  (indexer and verifier always run)
+npm test                # 8 Vitest suites, 56 tests (PGlite in-memory, no DB needed)
 npm run typecheck
 npm run build
 npm run start:deploy    # production start: applies pending migrations, then runs dist/index.js
@@ -181,7 +181,7 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ### Production (Render)
 
-`render.yaml` at the repo root describes the Render web service: `npm ci --include=dev && npm run backend:build`, then `npm --workspace @veyro/backend run start:deploy`, health check `/api/v1/health`. With `NODE_ENV=production` Fastify trusts the host's proxy header (`trustProxy`) so the per-address rate limits on sign-in and the Gas Station see the real client address. Set `SIWE_DOMAIN`, `SIWE_URI` and `CORS_ORIGIN` to the Netlify site. The full walkthrough (Neon, Render, Netlify, relayer funding, troubleshooting) is in [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md).
+`render.yaml` at the repo root describes the Render web service: `npm ci --include=dev && npm run backend:build`, then `npm --workspace @veyro/backend run start:deploy`, health check `/api/v1/health`. **Environment variables are secrets only:** `DATABASE_URL`, `JWT_SECRET`, `RELAYER_PRIVATE_KEY` (optional — the Gas Station runs when it is set) and `BSC_TESTNET_RPC_URL` (optional — a keyed RPC). Everything else lives in `src/config/deployment.ts`: chain id, RPC default, VeyroVaults address + start block, token addresses, `WEB_ORIGIN` (the only website allowed to call the API from a browser and the origin SIWE messages are written for — Render sets `RENDER_EXTERNAL_URL`, which switches the backend to that public origin; locally `http://localhost:5173`, `127.0.0.1` and LAN addresses are used), relayer drip limits, JWT/nonce lifetimes and indexer poll interval. Fastify always trusts the host's proxy header (`trustProxy`) so the per-address rate limits on sign-in and the Gas Station see the real client address. The full walkthrough (Neon, Render, Netlify, relayer funding, troubleshooting) is in [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md).
 
 ### Test coverage after v2
 

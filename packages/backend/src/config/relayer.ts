@@ -1,14 +1,15 @@
-import { env } from "./env.js";
+import { CHAIN_ID, RELAYER } from "./deployment.js";
+import { relayerEnabled } from "./env.js";
 import type { RelayerConfig } from "../services/relayer.js";
 
-/** Builds the Gas Station relayer config from validated env vars. */
+/** Builds the Gas Station relayer config. It runs whenever a relayer wallet key is set in the environment. */
 export function relayerConfigFromEnv(): RelayerConfig {
   return {
-    enabled: env.RELAYER_ENABLED,
-    chainId: env.CHAIN_ID,
-    dripWei: BigInt(env.RELAYER_DRIP_WEI),
-    minBalanceWei: BigInt(env.RELAYER_MIN_BALANCE_WEI),
-    dailyBudgetWei: BigInt(env.RELAYER_DAILY_BUDGET_WEI),
-    cooldownSeconds: env.RELAYER_COOLDOWN_SECONDS,
+    enabled: relayerEnabled,
+    chainId: CHAIN_ID,
+    dripWei: RELAYER.dripWei,
+    minBalanceWei: RELAYER.minBalanceWei,
+    dailyBudgetWei: RELAYER.dailyBudgetWei,
+    cooldownSeconds: RELAYER.cooldownSeconds,
   };
 }

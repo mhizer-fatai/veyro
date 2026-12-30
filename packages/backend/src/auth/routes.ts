@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { env } from "../config/env.js";
+import { AUTH } from "../config/deployment.js";
 import { issueSessionToken } from "./jwt.js";
 import { requireAuth } from "./guard.js";
 import {
@@ -59,12 +59,12 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRoutesOptions) 
 
       const address = parsed.data.address.toLowerCase();
       const now = new Date();
-      const expiresAt = new Date(now.getTime() + env.SIWE_NONCE_TTL_SECONDS * 1000);
+      const expiresAt = new Date(now.getTime() + AUTH.nonceTtlSeconds * 1000);
       const nonce = generateNonce();
 
       await store.saveNonce({ nonce, walletAddress: address, expiresAt });
 
-      const message = buildSiweMessage({ address, nonce, issuedAt: now, expirationTime: expiresAt });
+      const message = buildSiweMessage({ address, nonce, issuedAt: now, expirationTime: expiresAt, origin: request.headers.origin });
       return { nonce, message, expiresAt: expiresAt.toISOString() };
     },
   );
@@ -136,7 +136,7 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRoutesOptions) 
       return {
         token,
         tokenType: "Bearer",
-        expiresIn: env.JWT_TTL_SECONDS,
+        expiresIn: AUTH.jwtTtlSeconds,
         user,
       };
     },

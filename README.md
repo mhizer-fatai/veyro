@@ -178,7 +178,7 @@ cp .env.example .env      # set DATABASE_URL and JWT_SECRET (32+ chars)
 npm run migrate           # applies migrations 001 → 005
 npm run dev               # http://localhost:4000 · Swagger at /docs
 ```
-Key env vars: `DATABASE_URL`, `JWT_SECRET`, `SIWE_DOMAIN=localhost:5173`, `SIWE_URI=http://localhost:5173`, `BSC_TESTNET_RPC_URL`, `CHAIN_VERIFY=true`, `INDEXER_ENABLED=true`, `VEYRO_VAULTS_ADDRESS` (defaults to the deployed contract), `RELAYER_ENABLED`/`RELAYER_PRIVATE_KEY` (Gas Station).
+Secrets only: `DATABASE_URL` and `JWT_SECRET` (required), `RELAYER_PRIVATE_KEY` (optional — turns the Gas Station on) and `BSC_TESTNET_RPC_URL` (optional — a keyed RPC). Everything about the deployment itself is written in [`packages/backend/src/config/deployment.ts`](packages/backend/src/config/deployment.ts): chain 97, VeyroVaults address + start block, token addresses, the website origin (CORS + SIWE), relayer drip limits, session lengths and indexer poll interval.
 
 ### 2. Web app
 ```bash
@@ -192,7 +192,7 @@ Open the app in a wallet-enabled browser on chain 97, choose **Business** or **E
 
 ```bash
 npm run contracts:test                # Foundry: 51 tests
-npm run backend:test                  # Vitest: 54 tests, 8 suites (PGlite in-memory)
+npm run backend:test                  # Vitest: 56 tests, 8 suites (PGlite in-memory)
 npm --workspace @veyro/web run test   # Vitest: 116 tests
 ```
 
@@ -219,8 +219,8 @@ Full API reference: [`packages/backend/README.md`](packages/backend/README.md).
 
 - **Auth:** wallet-only SIWE → HS256 JWT. Org routes require the authenticated wallet to be the business owner (`organizations.created_by`).
 - **Accounts:** `POST /api/v1/orgs {name, username}` creates a business and reserves its business `@username`; employees are added by `@username` and claim it with their wallet (`POST /claims/employee`); suppliers are other businesses looked up by business `@username`.
-- **Verification (`CHAIN_VERIFY=true`):** `execute` requires the business's vault to have emitted `RunExecuted` for that run — and the server takes the executed handles and time from that event, not from the client. The same applies to `RunCreated`, `BudgetCheckRequested`, `BudgetCertified` (the answer must match), `RunCancelled`, `InvoiceCreated`, `InvoicePaid` and `InvoiceCancelled`. A transaction that is missing, reverted, addressed elsewhere, or for a different id is a `400`.
-- **Indexer (`INDEXER_ENABLED=true`):** watches `VeyroVaults` for `BusinessVaultsCreated`, registers each business's two vaults in `vault_registry`, syncs the business record, then indexes each vault's own events (scoped to its owner business) with per-vault cursors. The registry is also the authority for which vault a business's transactions must touch.
+- **Verification (always on):** `execute` requires the business's vault to have emitted `RunExecuted` for that run — and the server takes the executed handles and time from that event, not from the client. The same applies to `RunCreated`, `BudgetCheckRequested`, `BudgetCertified` (the answer must match), `RunCancelled`, `InvoiceCreated`, `InvoicePaid` and `InvoiceCancelled`. A transaction that is missing, reverted, addressed elsewhere, or for a different id is a `400`.
+- **Indexer (always on):** watches `VeyroVaults` for `BusinessVaultsCreated`, registers each business's two vaults in `vault_registry`, syncs the business record, then indexes each vault's own events (scoped to its owner business) with per-vault cursors. The registry is also the authority for which vault a business's transactions must touch.
 - **Never stores amounts.** Handles only, plus metadata and directories. Audit log is metadata-only.
 - **Gas Station:** authenticated wallets can request a small tBNB drip once a day (rate-limited, daily budget; the relayer wallet only holds testnet tBNB). Top the relayer wallet up before a demo so "Get test BNB" works.
 
@@ -233,7 +233,7 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 | Suite | Result |
 |---|---|
 | Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
-| Backend (`vitest run`) | **54 / 54** across 8 suites — incl. chain verification (8) and indexer vault discovery/isolation/pruned-gap handling (7) |
+| Backend (`vitest run`) | **56 / 56** across 8 suites - incl. chain verification (8), indexer vault discovery/isolation/pruned-gap handling (7), origin-aware SIWE + CORS (2) |
 | Web (`vitest run`) | **116 / 116** across 11 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip) and in-memory decrypted figures (last value kept, cleared on lock) |
 | Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → supplier Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
@@ -251,7 +251,7 @@ Not done yet: third-party security audit, BscScan source verification for `Veyro
 - **One pair per wallet.** `VeyroVaults` issues one payroll vault + one bills vault per business wallet; the app treats a wallet as owning one business.
 - **No upgradeability.** Vaults are immutable contracts; a logic change means redeploying `VeyroVaults`.
 - **Nothing decrypted touches disk.** Unlock keys live in tab memory for 15 minutes; decrypted values are held by the Zama SDK in memory only (`gcTime: 0`) plus a small in-memory "last figure" store (`lib/decrypted.ts`) that is cleared on lock or wallet change, and the persisted query cache is an allow-list of public directory/record queries and plain contract reads — verified by test and by browser checks after unlocking amounts (including a reload and a full lock/unlock cycle).
-- **Known operational notes.** The indexer starts at the `VeyroVaults` deployment block, so it only sees vaults created through it; it indexes in 10,000-block chunks and skips blocks whose history a public RPC has pruned (`getLogsSplittingGaps`), so gaps neither stop it nor make it re-read. The web app starts each vault scan at the vault's creation block (from the backend registry), reads logs in batches of six with a small pause between log reads, waits out `429`/`5xx` answers and retries, and keeps each vault's scan in the browser so a reload only reads new blocks. Very dense bursts from one IP can still get throttled by free public RPCs; `VITE_BSC_RPC_URL` / `BSC_TESTNET_RPC_URL` accept any BSC Testnet RPC with `eth_getLogs`.
+- **Known operational notes.** The indexer starts at the `VeyroVaults` deployment block, so it only sees vaults created through it; it indexes in 10,000-block chunks and skips blocks whose history a public RPC has pruned (`getLogsSplittingGaps`), so gaps neither stop it nor make it re-read. The web app starts each vault scan at the vault's creation block (from the backend registry), reads logs in batches of six with a small pause between log reads, waits out `429`/`5xx` answers and retries, and keeps each vault's scan in the browser so a reload only reads new blocks. Public testnet RPCs prune receipts/logs after roughly a day: a block whose logs are gone is read from its receipts on the official BNB Chain RPC (`eth_getBlockReceipts`) and decoded for the same events, so older runs, bills and deposits still appear. Very dense bursts from one IP can still get throttled by free public RPCs; `VITE_BSC_RPC_URL` / `BSC_TESTNET_RPC_URL` accept any BSC Testnet RPC with `eth_getLogs`.
 
 ---
 

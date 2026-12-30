@@ -458,13 +458,24 @@ describe("suppliers by business username", () => {
 });
 
 describe("browser access (CORS)", () => {
-  it.each(["GET", "POST", "PATCH", "DELETE"])("lets a web app on another origin call %s", async (method) => {
+  // Locally (development and tests) the web app runs on http://localhost:5173; hosted, only the
+  // public website in config/deployment.ts is allowed. A foreign page gets no CORS headers.
+  it.each(["GET", "POST", "PATCH", "DELETE"])("lets the local web app call %s, and no foreign page", async (method) => {
     const h = await newHarness();
-    const res = await h.app.inject({
+    const headers = { "access-control-request-method": method, "access-control-request-headers": "authorization,content-type" };
+    const allowed = await h.app.inject({
       method: "OPTIONS",
       url: "/api/v1/orgs/00000000-0000-4000-8000-000000000000",
-      headers: { origin: "https://app.example", "access-control-request-method": method, "access-control-request-headers": "authorization,content-type" },
+      headers: { origin: "http://localhost:5173", ...headers },
     });
-    expect(res.headers["access-control-allow-methods"]).toContain(method);
+    expect(allowed.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
+    expect(allowed.headers["access-control-allow-methods"]).toContain(method);
+
+    const refused = await h.app.inject({
+      method: "OPTIONS",
+      url: "/api/v1/orgs/00000000-0000-4000-8000-000000000000",
+      headers: { origin: "https://app.example", ...headers },
+    });
+    expect(refused.headers["access-control-allow-origin"]).toBeUndefined();
   });
 });

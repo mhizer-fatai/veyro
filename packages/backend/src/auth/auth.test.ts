@@ -5,8 +5,8 @@ import { privateKeyToAccount } from "viem/accounts";
 process.env.NODE_ENV = "test";
 process.env.DATABASE_URL ??= "postgresql://veyro:veyro@localhost:5432/veyro_test";
 process.env.JWT_SECRET ??= "test-secret-that-is-definitely-at-least-32-chars";
-process.env.SIWE_DOMAIN ??= "localhost:5173";
-process.env.SIWE_URI ??= "http://localhost:5173";
+process.env.RELAYER_PRIVATE_KEY = "";
+process.env.BSC_TESTNET_RPC_URL = "";
 
 const account = privateKeyToAccount(
   "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
@@ -38,6 +38,27 @@ describe("SIWE authentication", () => {
     expect(message).toContain(`wants you to sign in with your Ethereum account:\n${address}`);
     expect(message).toContain(`Nonce: ${nonce}`);
     expect(message).toContain("Chain ID: 97");
+  });
+
+  it("writes the sign-in message for the page that asked, and refuses messages for other sites", async () => {
+    // The local web app asks from http://localhost:5173: the message names that site.
+    const res = await app.inject({ method: "GET", url: `/api/v1/auth/nonce?address=${address}`, headers: { origin: "http://localhost:5173" } });
+    expect(res.statusCode).toBe(200);
+    const { message } = res.json();
+    expect(message.startsWith("localhost:5173 wants you to sign in with your Ethereum account:\n")).toBe(true);
+    expect(message).toContain("URI: http://localhost:5173");
+
+    // A message written for some other website is refused, even with a real nonce and a valid signature.
+    const forged = message.replace("localhost:5173 wants you", "evil.example wants you").replace("URI: http://localhost:5173", "URI: https://evil.example");
+    const forgedSignature = await account.signMessage({ message: forged });
+    const refused = await app.inject({ method: "POST", url: "/api/v1/auth/verify", payload: { message: forged, signature: forgedSignature } });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().message).toBe("Malformed SIWE message");
+
+    // The refused attempt did not consume the nonce: the genuine message still signs in.
+    const signature = await account.signMessage({ message });
+    const ok = await app.inject({ method: "POST", url: "/api/v1/auth/verify", payload: { message, signature } });
+    expect(ok.statusCode).toBe(200);
   });
 
   it("rejects an invalid address", async () => {
