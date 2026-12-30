@@ -174,9 +174,14 @@ npm run dev             # http://localhost:4000 · Swagger /docs  (indexer start
 npm test                # 8 Vitest suites, 54 tests (PGlite in-memory, no DB needed)
 npm run typecheck
 npm run build
+npm run start:deploy    # production start: applies pending migrations, then runs dist/index.js
 ```
 
 Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:build`.
+
+### Production (Render)
+
+`render.yaml` at the repo root describes the Render web service: `npm ci --include=dev && npm run backend:build`, then `npm --workspace @veyro/backend run start:deploy`, health check `/api/v1/health`. With `NODE_ENV=production` Fastify trusts the host's proxy header (`trustProxy`) so the per-address rate limits on sign-in and the Gas Station see the real client address. Set `SIWE_DOMAIN`, `SIWE_URI` and `CORS_ORIGIN` to the Netlify site. The full walkthrough (Neon, Render, Netlify, relayer funding, troubleshooting) is in [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md).
 
 ### Test coverage after v2
 
@@ -191,6 +196,6 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 - **Frontend:** `packages/web` now follows the two-account model and works with each business's own vaults issued by `VeyroVaults` on BSC Testnet (97). Links to a run or bill carry `?vault=` / `?bills=` so anyone they are shared with opens the right contracts. `GET /me/employee` also returns the employer's `payrollVaultAddress`, and `GET /orgs/:orgId/get-paid` returns `buyerInvoicePayAddress`, so employees and suppliers can read and decrypt their own records on the right contracts.
 - **On-chain contracts:** v2 — `VeyroVaults` (factory-like issuer, no admin) plus per-business `VeyroPayrollVault` and `VeyroInvoicePay`; auditors, disclosures and operators are gone. See `packages/contracts/SPEC.md`.
-- **Hosting:** backend + web still run locally (`:4000`, `:5173`); hosting, BscScan source verification and the demo video/X post are the remaining submission steps.
+- **Hosting:** deploy configuration is in place (`render.yaml` for Render, `netlify.toml` for Netlify, steps in `DEPLOYMENT.md`); BscScan source verification and the demo video/X post remain after the live URLs exist.
 - **Gas Station:** the relayer wallet needs testnet tBNB before "Get test BNB" drips work.
 - **PDF export** (accountant pack) is a future backend addition, not implemented.

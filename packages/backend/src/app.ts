@@ -52,6 +52,10 @@ export interface BuildAppOptions {
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: env.NODE_ENV === "test" ? false : { level: "info" },
+    // In production the app sits behind the hosting proxy (Render): the real client address
+    // arrives in X-Forwarded-For, and the per-address rate limits on sign-in and the Gas Station
+    // must see it — otherwise every visitor would share one bucket.
+    trustProxy: env.NODE_ENV === "production",
     // E2EE invoice attachments allow up to 5 MiB of ciphertext; base64 + JSON overhead needs ~7 MiB.
     bodyLimit: 8 * 1024 * 1024,
   });

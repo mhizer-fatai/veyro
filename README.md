@@ -136,6 +136,9 @@ veyro/
 │  ├─ backend/          Fastify API + Postgres (full reference: packages/backend/README.md)
 │  └─ web/              React app (page map + notes: packages/web/README.md)
 ├─ package.json         workspaces + root scripts
+├─ render.yaml          Render Blueprint: backend web service + env vars (DEPLOYMENT.md)
+├─ netlify.toml         Netlify build, SPA redirect, cache headers
+├─ DEPLOYMENT.md        Neon + Render + Netlify step-by-step guide
 └─ README.md
 ```
 
@@ -189,7 +192,7 @@ Open the app in a wallet-enabled browser on chain 97, choose **Business** or **E
 
 ```bash
 npm run contracts:test                # Foundry: 51 tests
-npm run backend:test                  # Vitest: 52 tests, 8 suites (PGlite in-memory)
+npm run backend:test                  # Vitest: 54 tests, 8 suites (PGlite in-memory)
 npm --workspace @veyro/web run test   # Vitest: 116 tests
 ```
 
@@ -203,6 +206,10 @@ npm run export-abis       # writes abis/ (VeyroVaults, VeyroPayrollVault, VeyroI
 node scripts/deploy.mjs   # resolves cUSDCMock from Zama's registry, deploys VeyroVaults, writes deployments/97.json
 ```
 Full behaviour specification and invariant register: [`packages/contracts/SPEC.md`](packages/contracts/SPEC.md).
+
+### Deploying
+
+The repo ships with the configuration for the free hosting setup: **Neon** (Postgres), **Render** (backend: [`render.yaml`](render.yaml) — build, migrations on start, health check, env vars) and **Netlify** (website: [`netlify.toml`](netlify.toml) — SPA routes, asset/worker cache headers). Step-by-step instructions, the values each host needs and a troubleshooting table are in [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ---
 
@@ -254,7 +261,7 @@ Not done yet: third-party security audit, BscScan source verification for `Veyro
 - [x] Two-account backend (Business + Employee), usernames & claims, suppliers by business username, Get paid
 - [x] Web app with in-browser Zama encryption/decryption, per-business vaults and live testnet E2E
 - [x] Backend on-chain verification of submitted transactions + indexer for `VeyroVaults` and every business vault
-- [ ] Host backend + web on public URLs (with production SIWE domain/URI), BscScan source verification
+- [ ] Deploy: Render + Netlify + Neon (config ready: `render.yaml`, `netlify.toml`, `DEPLOYMENT.md`), BscScan source verification
 - [ ] Fund the Gas Station relayer; refresh landing screenshots; demo video + X post
 - [ ] Future: PDF/accountant export, multi-business per wallet, mainnet (BSC 56) deployment with official cUSDC/cUSDT from Zama's registry
 
