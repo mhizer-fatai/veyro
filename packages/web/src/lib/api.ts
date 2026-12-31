@@ -1,5 +1,7 @@
 /** Veyro's server. It keeps accounts, usernames, people, suppliers and records. It never receives an amount, only the encrypted references the contract made. Without an address it is on the same host as the app. */
 const base = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+/** Where the API lives (also used for public, unauthenticated reads such as event-block hints). */
+export const API_BASE = base;
 
 export class ServerError extends Error {
   /** `code` is the server's own name for the problem, like "username_taken". */

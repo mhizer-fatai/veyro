@@ -784,4 +784,32 @@ describe("per-business vault discovery via VeyroVaults", () => {
     await indexer.tick();
     expect(client.calls.length).toBe(beforeSecondTick);
   });
+
+  it("lists the blocks where a vault's events were indexed (hints for reading old, pruned logs)", async () => {
+    const h = await newHarness();
+    const events: Array<[number, string, string, number]> = [
+      [150, VAULT, "RunCreated", 0],
+      [120, VAULT, "VaultFunded", 0],
+      [130, INVOICE_PAY, "InvoiceCreated", 0],
+      [150, VAULT, "RunExecuted", 1],
+    ];
+    for (const [block, address, name, logIndex] of events) {
+      await h.db.query(
+        `INSERT INTO indexed_events (chain_id, block_number, tx_hash, log_index, contract_address, event_name, payload)
+         VALUES ($1, $2, $3, $4, $5, $6, '{}'::jsonb)`,
+        [CHAIN_ID, block, h.nextHex(), logIndex, address.toLowerCase(), name],
+      );
+    }
+
+    const vault = await h.get(`/api/v1/public/vaults/${VAULT}/blocks`);
+    expect(vault.status).toBe(200);
+    // Oldest first, one entry per block, only this vault's blocks.
+    expect(vault.body).toEqual({ address: VAULT.toLowerCase(), blocks: [120, 150] });
+    expect((await h.get(`/api/v1/public/vaults/${INVOICE_PAY}/blocks`)).body).toEqual({ address: INVOICE_PAY.toLowerCase(), blocks: [130] });
+    expect((await h.get(`/api/v1/public/vaults/${`0x${"11".repeat(20)}`}/blocks`)).body.blocks).toEqual([]);
+    // An address that is not an address gets an empty answer, not an error.
+    const bad = await h.get("/api/v1/public/vaults/not-an-address/blocks");
+    expect(bad.status).toBe(200);
+    expect(bad.body.blocks).toEqual([]);
+  });
 });

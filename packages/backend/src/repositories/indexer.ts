@@ -34,6 +34,27 @@ export async function insertIndexedEvent(db: DbExecutor, input: IndexedEventInpu
   return result.rowCount > 0;
 }
 
+/**
+ * Block numbers where the indexer has seen events of a contract, oldest first.
+ * The web app uses them as hints: when a public RPC has pruned old logs, these are the only old
+ * blocks worth asking for instead of searching a whole range.
+ */
+export async function listEventBlocks(
+  db: DbExecutor,
+  chainId: number,
+  contractAddress: string,
+  limit = 500,
+): Promise<number[]> {
+  const result = await db.query<{ block_number: string | number }>(
+    `SELECT DISTINCT block_number FROM indexed_events
+      WHERE chain_id = $1 AND lower(contract_address) = lower($2)
+      ORDER BY block_number ASC
+      LIMIT $3`,
+    [chainId, contractAddress, limit],
+  );
+  return result.rows.map((row) => Number(row.block_number));
+}
+
 export async function getCursor(db: DbExecutor, chainId: number, contractKey: string): Promise<number> {
   const result = await db.query<{ last_block: string | number }>(
     "SELECT last_block FROM indexer_cursor WHERE chain_id = $1 AND contract_key = $2",

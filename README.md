@@ -224,7 +224,7 @@ Full API reference: [`packages/backend/README.md`](packages/backend/README.md).
 - **Never stores amounts.** Handles only, plus metadata and directories. Audit log is metadata-only.
 - **Gas Station:** authenticated wallets can request a small tBNB drip once a day (rate-limited, daily budget; the relayer wallet only holds testnet tBNB). Top the relayer wallet up before a demo so "Get test BNB" works.
 
-Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, `/orgs/:orgId/vendors`, `/orgs/:orgId/payroll-runs` (+ `confirm`, `budget-check`, `certify`, `execute`, `cancel`), `/orgs/:orgId/invoices` (+ `confirm`, `pay`, `batch-pay`, `cancel`), `/orgs/:orgId/get-paid`, `/claims/employee`, `/me/payslips`, `/me/employee`, `/relayer/*`, `/health`.
+Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, `/orgs/:orgId/vendors`, `/orgs/:orgId/payroll-runs` (+ `confirm`, `budget-check`, `certify`, `execute`, `cancel`), `/orgs/:orgId/invoices`, `/public/vaults/:address/blocks` (unauthenticated: block numbers where the indexer saw events of a vault — hints the web app uses to read old logs that public RPCs have pruned), `/orgs/:orgId/invoices` (+ `confirm`, `pay`, `batch-pay`, `cancel`), `/orgs/:orgId/get-paid`, `/claims/employee`, `/me/payslips`, `/me/employee`, `/relayer/*`, `/health`.
 
 ---
 

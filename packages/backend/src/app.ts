@@ -24,6 +24,7 @@ import { invoiceRoutes } from "./routes/invoices.js";
 import { getPaidRoutes } from "./routes/get-paid.js";
 import { claimRoutes } from "./routes/claims.js";
 import { meRoutes } from "./routes/me.js";
+import { publicRoutes } from "./routes/public.js";
 import { relayerRoutes } from "./routes/relayer.js";
 
 export interface RateLimitOverrides {
@@ -143,6 +144,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(claimRoutes, { prefix: "/api/v1/claims", ctx });
   await app.register(meRoutes, { prefix: "/api/v1/me", ctx });
   await app.register(relayerRoutes, { prefix: "/api/v1/relayer", ctx });
+  await app.register(publicRoutes, { prefix: "/api/v1/public", ctx });
 
   return app;
 }

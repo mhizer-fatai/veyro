@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { decodeEventLog, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
+import { API_BASE } from "./api";
 import { CHAIN_ID, CUSDC, FHE_ACL, isPrunedHistory, keyedRpc, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
 import { lastFigure, rememberAmount, rememberedAmount } from "./decrypted";
 import { INVOICE } from "./invoices";
@@ -78,6 +79,64 @@ async function logsFromBlockReceipts(block: bigint, address: Address, abi: reado
 
 /** Address as it appears in an indexed event topic (32 bytes, lower case). */
 const topicAddress = (address: Address) => `0x${"0".repeat(24)}${address.slice(2).toLowerCase()}`;
+
+/** Block numbers the backend indexer has seen events for a vault in, remembered for this tab. */
+const eventBlocks = new Map<string, Set<bigint>>();
+
+/** Blocks where the backend indexer saw events of this vault; null when it cannot say (then the scan searches itself). */
+async function vaultEventBlocks(address: Address): Promise<Set<bigint> | null> {
+  const key = address.toLowerCase();
+  const cached = eventBlocks.get(key);
+  if (cached) return cached;
+  try {
+    const response = await fetch(`${API_BASE}/api/v1/public/vaults/${address}/blocks`, { signal: AbortSignal.timeout(6_000) });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { blocks?: unknown };
+    if (!Array.isArray(body.blocks)) return null;
+    const set = new Set(body.blocks.filter((block): block is number => typeof block === "number" && Number.isInteger(block)).map((block) => BigInt(block)));
+    eventBlocks.set(key, set);
+    return set;
+  } catch {
+    return null;
+  }
+}
+
+/** Logs of one old block whose history the public RPC has pruned: keyed RPC first, then the block's receipts. */
+async function logsOfPrunedBlock(
+  block: bigint,
+  address: Address,
+  events: readonly unknown[],
+  keyed: (() => Promise<unknown>) | null,
+  keep?: (log: ReceiptLog) => boolean,
+): Promise<EventLog[]> {
+  if (keyed) {
+    try {
+      return (await keyed()) as EventLog[];
+    } catch {
+      // receipts next
+    }
+  }
+  return logsFromBlockReceipts(block, address, events, keep);
+}
+
+/**
+ * Logs for blocks that the backend indexer already knows hold events of this vault, inside
+ * [from, to]. Returns null when there are no hints for the range (the caller then searches the
+ * slow way). This turns "find the few old event blocks among thousands" into a handful of reads.
+ */
+async function logsOfHintBlocks(
+  from: bigint,
+  to: bigint,
+  getHints: () => Promise<Set<bigint> | null>,
+  address: Address,
+  events: readonly unknown[],
+  keyed: ((block: bigint) => Promise<unknown>) | null,
+): Promise<EventLog[] | null> {
+  const known = await getHints();
+  const blocks = known ? [...known].filter((block) => block >= from && block <= to) : [];
+  if (blocks.length === 0) return null;
+  return (await Promise.all(blocks.map((block) => logsOfPrunedBlock(block, address, events, keyed ? () => keyed(block) : null)))).flat();
+}
 
 /**
  * Reads logs in [from, to]. A public BSC Testnet RPC drops old logs: a block whose events exist
@@ -168,24 +227,21 @@ async function readPayroll(client: PublicClient, address: Address, fromBlock: bi
   const seen = state;
   type Known = Extract<(typeof payrollVaultAbi)[number], { type: "event"; name: (typeof payrollNames)[number] }>;
   const events = payrollVaultAbi.filter((entry): entry is Known => entry.type === "event" && (payrollNames as readonly string[]).includes(entry.name));
+  // Asked for only when the public RPC turns out to have pruned a range this scan reads.
+  let hints: Promise<Set<bigint> | null> | null = null;
+  const getHints = () => (hints ??= vaultEventBlocks(address));
+  const keyedClient = keyedRpc;
+  const keyed = keyedClient ? (block: bigint) => keyedClient.getLogs({ address, events, strict: true, fromBlock: block, toBlock: block }) : null;
   const load = async (from: bigint, to: bigint): Promise<EventLog[]> => {
     try {
       return (await client.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to })) as unknown as EventLog[];
     } catch (error) {
-      if (isPrunedHistory(error)) {
-        // An isolated pruned block: its logs come from the keyed RPC (10-block limit on its free
-        // tier, so single blocks only) or, failing that, from its receipts on the official RPC.
-        if (from === to) {
-          if (keyedRpc) {
-            try {
-              return (await keyedRpc.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to })) as unknown as EventLog[];
-            } catch {
-              // fall through to the receipts
-            }
-          }
-          return await logsFromBlockReceipts(from, address, events).catch(() => { throw error; });
-        }
-      }
+      if (!isPrunedHistory(error)) throw error;
+      // The backend indexer already knows which blocks hold this vault's events: read only those.
+      const hinted = await logsOfHintBlocks(from, to, getHints, address, events, keyed).catch(() => null);
+      if (hinted) return hinted;
+      // No hints for this range: isolate the blocks the slow way (single blocks from the keyed RPC or receipts).
+      if (from === to) return await logsOfPrunedBlock(from, address, events, keyed ? () => keyed(from) : null).catch(() => { throw error; });
       throw error;
     }
   };
@@ -211,24 +267,25 @@ async function readPayroll(client: PublicClient, address: Address, fromBlock: bi
   return { runs: [...seen.runs.values()].reverse(), deposits: [...seen.deposits.values()], txs: new Map(seen.txs) };
 }
 
-/** The steps of bills in one block range. A pruned single block is read from its receipts instead. */
-async function readInvoiceSteps(client: PublicClient, address: Address, fromBlock: bigint, toBlock: bigint): Promise<EventLog[]> {
+/** The steps of bills in one block range. Pruned blocks are read from the indexer's hints or their receipts. */
+async function readInvoiceSteps(
+  client: PublicClient,
+  address: Address,
+  fromBlock: bigint,
+  toBlock: bigint,
+  getHints: () => Promise<Set<bigint> | null>,
+): Promise<EventLog[]> {
   type Known = Extract<(typeof invoicePayAbi)[number], { type: "event"; name: (typeof invoiceNames)[number] }>;
   const events = invoicePayAbi.filter((entry): entry is Known => entry.type === "event" && (invoiceNames as readonly string[]).includes(entry.name));
+  const keyedClient = keyedRpc;
+  const keyed = keyedClient ? (block: bigint) => keyedClient.getLogs({ address: address as Address, events, strict: true, fromBlock: block, toBlock: block }) : null;
   try {
     return (await client.getLogs({ address, events, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
   } catch (error) {
     if (isPrunedHistory(error)) {
-      if (fromBlock === toBlock) {
-        if (keyedRpc) {
-          try {
-            return (await keyedRpc.getLogs({ address: address as Address, events, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
-          } catch {
-            // fall through to the receipts
-          }
-        }
-        return await logsFromBlockReceipts(fromBlock, address, events).catch(() => { throw error; });
-      }
+      const hinted = await logsOfHintBlocks(fromBlock, toBlock, getHints, address, events, keyed).catch(() => null);
+      if (hinted) return hinted;
+      if (fromBlock === toBlock) return await logsOfPrunedBlock(fromBlock, address, events, keyed ? () => keyed(fromBlock) : null).catch(() => { throw error; });
     }
     throw error;
   }
@@ -240,19 +297,11 @@ async function readInvoiceDeposits(client: PublicClient, address: Address, fromB
   try {
     return (await client.getLogs(params)) as unknown as EventLog[];
   } catch (error) {
-    if (isPrunedHistory(error)) {
-      if (fromBlock === toBlock) {
-        if (keyedRpc) {
-          try {
-            return (await keyedRpc.getLogs(params)) as unknown as EventLog[];
-          } catch {
-            // fall through to the receipts
-          }
-        }
-        // ConfidentialTransfer(from, to, amount): `to` is the second indexed field (topics[2]).
-        const keep = (log: ReceiptLog) => (log.topics?.[2] ?? "").toLowerCase() === topicAddress(address);
-        return await logsFromBlockReceipts(fromBlock, CUSDC, transfer, keep).catch(() => { throw error; });
-      }
+    if (isPrunedHistory(error) && fromBlock === toBlock) {
+      // ConfidentialTransfer(from, to, amount): `to` is the second indexed field (topics[2]).
+      const keep = (log: ReceiptLog) => (log.topics?.[2] ?? "").toLowerCase() === topicAddress(address);
+      const keyedClient = keyedRpc;
+      return await logsOfPrunedBlock(fromBlock, CUSDC, transfer, keyedClient ? () => keyedClient.getLogs(params) : null, keep).catch(() => { throw error; });
     }
     throw error;
   }
@@ -278,8 +327,12 @@ async function readInvoices(client: PublicClient, address: Address, fromBlock: b
   const seen = state;
   type Loaded = Awaited<ReturnType<typeof loadChunk>>;
   // A bills vault may be funded before any bill exists, so token deposits are read for every chunk.
+  // Event-block hints (asked only when the public RPC says a range was pruned) skip the slow search
+  // for the vault's own events; token transfers have no such hints.
+  let hints: Promise<Set<bigint> | null> | null = null;
+  const getHints = () => (hints ??= vaultEventBlocks(address));
   const loadChunk = (from: bigint, to: bigint) =>
-    Promise.all([readInvoiceSteps(client, address, from, to), readInvoiceDeposits(client, address, from, to)]);
+    Promise.all([readInvoiceSteps(client, address, from, to, getHints), readInvoiceDeposits(client, address, from, to)]);
   while (seen.next <= tip) {
     const chunks: [bigint, bigint][] = [];
     for (let from = seen.next; from <= tip && chunks.length < PARALLEL; from += SPAN) {

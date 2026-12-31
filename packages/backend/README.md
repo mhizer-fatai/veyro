@@ -132,6 +132,12 @@ Each incoming item is the invoice plus `buyerOrgName`, `buyerOrgUsername`, `buye
 
 Unchanged: `GET /health`, `GET /health/db`, `GET /relayer/status`, `POST /relayer/gas`, Swagger UI at `/docs`.
 
+### Public (no account)
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/public/vaults/:address/blocks` | `{ address, blocks: [..] }`: block numbers where the indexer has stored events for that vault, oldest first (max 500). Public chain facts only. The web app asks for them lazily when a public RPC reports that old logs were pruned, then reads only those blocks instead of searching thousands — the difference between ~7 s and under a second on an old vault. An unknown or malformed address returns `blocks: []`. |
+
 ### Error envelope
 
 `{ error, message, details? }`. Existing codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `rate_limited` 429, `service_unavailable` / `relayer_underfunded` 503, `upstream_error` 502, `internal_error` 500. New v2 codes: `username_taken` 409, `claim_not_found` 404, `claim_wrong_type` 409 (`details.accountType`), `claim_already_claimed` 409, `business_not_found` 404.
