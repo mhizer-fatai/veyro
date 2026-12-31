@@ -445,10 +445,10 @@ main:has(> .blank) { flex: 1; }
 .word { display: inline-block; animation: land 520ms calc(var(--i) * 70ms + 120ms) var(--ease-out) both; }
 @keyframes land { from { opacity: 0; transform: translateY(0.35em); } }
 .covered { position: relative; display: inline-block; }
-.covered .word { animation: land 520ms 470ms var(--ease-out) both, hush 200ms 1750ms ease forwards; }
+.covered .word { animation: land 520ms 610ms var(--ease-out) both, hush 200ms 1880ms ease forwards; }
 @keyframes hush { to { opacity: 0; } }
 .cover { position: absolute; inset: 0.17em -0.06em 0.13em 0.04em; display: flex; gap: 6%; padding-inline: 0.17em; color: var(--color-brand); }
-.cover i { flex: 1; background: currentColor; transform: skewX(-23.6deg); clip-path: inset(0); animation: print 420ms calc(var(--i) * 65ms + 1350ms) var(--ease-in-out) both; }
+.cover i { flex: 1; background: currentColor; transform: skewX(-23.6deg); clip-path: inset(0); animation: print 420ms calc(var(--i) * 65ms + 1480ms) var(--ease-in-out) both; }
 @keyframes print { from { clip-path: inset(0 0 100%); } }
 @media (prefers-reduced-motion: reduce) {
   .word, .cover i { animation: none; }

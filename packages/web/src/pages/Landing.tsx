@@ -74,8 +74,8 @@ function Opening({ children }: { children: ReactNode }) {
   return (
     <section id="top" className="opening" data-spy>
       <div className="opening-words">
-        <h1><span className="block"><Words>Pay everyone.</Words></span><span className="block"><Words from={2}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 4 } as CSSProperties}>amount.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
-        <p>Run payroll and pay supplier bills on BNB Chain. Everyone can see that you paid. Only the two sides see how much.</p>
+        <h1><span className="block"><Words>Pay your team.</Words></span><span className="block"><Words from={3}>Pay suppliers.</Words></span><span className="block"><Words from={5}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 7 } as CSSProperties}>amounts.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
+        <p>Confidential payroll and supplier payments for African businesses on BNB Chain. Everyone can see that you paid. Only the two sides see how much.</p>
         {children}
       </div>
       <div className="scene" data-part="block">
