@@ -512,6 +512,41 @@ main:has(> .blank) { flex: 1; }
 .stage dd { font-weight: 500; }
 @media (min-width: 64rem) { .how { grid-template-columns: 26rem minmax(0, 1fr); gap: 4rem; } .how .scene { height: 36rem; } .how .screen { width: 21.5rem; } }
 
+/* Why: the numbers behind on-chain payments in Africa, and what Veyro keeps private. */
+.why .lead { margin-bottom: clamp(2rem, 4vw, 3rem); }
+.figures { display: grid; gap: 0.75rem; }
+.figures li { display: flex; flex-direction: column; gap: 0.5rem; padding: 1.5rem 1.375rem 1.25rem; border-radius: 1rem; background: var(--color-soft); }
+.figures .figure { font: 600 clamp(2.5rem, 4vw, 3.25rem) / 1 var(--font-display); letter-spacing: -0.045em; }
+.figures .note { font-size: 0.9375rem; line-height: 1.45; color: #4a4540; text-wrap: pretty; }
+.figures .from { margin-top: auto; padding-top: 0.75rem; font-size: 0.8125rem; font-weight: 500; color: var(--color-muted); }
+.figures a.from { align-self: flex-start; text-decoration: underline; text-decoration-color: var(--color-field); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .figures a.from:hover { color: var(--color-brand); } }
+.figures li.us { background: var(--color-brand); color: #fff; }
+.figures li.us .note { color: #fff; }
+.figures li.us .from { color: #fff; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.switches { display: grid; gap: 0.875rem; margin-top: clamp(2rem, 4vw, 3rem); }
+.switch-row { display: grid; gap: 0.5rem; }
+.switch-side { display: grid; gap: 0.5rem; align-content: start; padding: 1.375rem 1.375rem 1.5rem; border-radius: 1rem; }
+.switch-side[data-side="problem"] { background: var(--color-soft); }
+.switch-side[data-side="problem"] p:last-child { color: var(--color-muted); }
+.switch-side[data-side="fix"] { background: #fff; box-shadow: var(--shadow-gold); }
+.switch-tag { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.switch-tag::before { content: ""; width: 0.625rem; height: 0.75rem; transform: skewX(-23.6deg); background: var(--color-field); }
+.switch-side[data-side="problem"] .switch-tag { color: var(--color-muted); }
+.switch-side[data-side="fix"] .switch-tag { color: var(--color-brand); }
+.switch-side[data-side="fix"] .switch-tag::before { background: var(--color-brand); }
+.switch-side h3 { font: 600 1.25rem / 1.25 var(--font-display); letter-spacing: -0.025em; text-wrap: balance; }
+.switch-side p { font-size: 0.9375rem; line-height: 1.5; text-wrap: pretty; }
+.switch-arrow { display: grid; place-items: center; justify-self: center; width: 2rem; height: 2rem; border-radius: 99px; background: var(--color-soft); color: var(--color-brand); }
+.switch-arrow svg { width: 1.125rem; height: 1.125rem; rotate: 90deg; }
+@media (min-width: 48rem) { .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 64rem) {
+  .figures { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .switch-row { grid-template-columns: minmax(0, 1fr) 2rem minmax(0, 1fr); gap: 0.75rem; }
+  .switch-arrow { align-self: center; }
+  .switch-arrow svg { rotate: 0deg; }
+}
+
 .contracts ul { display: grid; gap: 0.75rem; }
 .contracts li { border-radius: 1rem; box-shadow: var(--shadow-gold); }
 .contracts li a { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.125rem 1.25rem; }

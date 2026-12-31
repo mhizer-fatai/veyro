@@ -46,6 +46,7 @@ export function Landing() {
       </header>
       <main className="sheet">
         <Opening>{open("h-13! pr-1.75! pl-6! text-base!", <>Get started<span className="go"><ArrowRight aria-hidden="true" /></span></>)}</Opening>
+        <Why />
         <TryIt />
         <How />
         <Contracts />
@@ -86,6 +87,79 @@ function Opening({ children }: { children: ReactNode }) {
         </div>
       </div>
       <div className="parts"><p>Built with</p><ul>{parts.map(([name, mark]) => <li key={name}><img src={mark} alt={name === "Zama" ? name : ""} />{name !== "Zama" && name}</li>)}</ul></div>
+    </section>
+  );
+}
+
+/** The scale of on-chain payments in Africa, from the reports that measured it. */
+const CHAINALYSIS = "https://www.chainalysis.com/blog/sub-saharan-africa-crypto-adoption-2026/";
+const WORLD_BANK = "https://remittanceprices.worldbank.org/";
+const figures = [
+  { value: "$101B", note: "in crypto value received across Sub-Saharan Africa from July 2025 to June 2026, up 13.4%: the fastest-growing region in the world.", from: "Chainalysis, Oct 2026", href: CHAINALYSIS },
+  { value: "$14.6B", note: "in stablecoins received peer-to-peer in the region in 2026, more than six times the $2.3 billion of 2022.", from: "Chainalysis, Oct 2026", href: CHAINALYSIS },
+  { value: "8.46%", note: "average cost of sending $200 to Sub-Saharan Africa in Q3 2025, the highest of any region. The global average is 6.36%; the UN target is 3%.", from: "World Bank, Q3 2025", href: WORLD_BANK },
+] as const;
+
+/** One thing that goes wrong when a business pays on a public chain, and what Veyro does instead. */
+const switches = [
+  {
+    problem: "Your payroll is a public record.",
+    exposed: "On a transparent chain, anyone with the address can read each salary, each tax rate and the whole wage bill: your team, your competitors, your suppliers.",
+    answer: "Salaries only the two sides can read.",
+    fix: "Every gross, tax and net figure is encrypted in the browser before it reaches the chain. The contract checks your budget cap without opening either number. Only you and each employee can decrypt their own pay.",
+  },
+  {
+    problem: "A supplier bill shows your margins.",
+    exposed: "Paying a bill on-chain writes the amount, the withholding tax and the date into a public ledger. Anyone can see what you agreed to, what you kept back and what your suppliers charge.",
+    answer: "Bills that stay between you and the supplier.",
+    fix: "Bill totals and withholding tax are encrypted end to end. The supplier opens their own bill under Get paid with their wallet. Everyone else sees that it was paid, never how much.",
+  },
+  {
+    problem: "Moving money across Africa costs the most.",
+    exposed: "Sending $200 to Sub-Saharan Africa costs 8.46% on average, the highest of any region and nearly three times the UN's 3% target. That comes off every payslip and every supplier payment.",
+    answer: "One transaction for the whole payroll.",
+    fix: "Up to 12 employees are paid in a single BNB Chain transaction, and a supplier bill is one transaction too. No bank in the middle and no percentage taken. On this test network, fees are paid in free test BNB.",
+  },
+] as const;
+
+function Why() {
+  return (
+    <section id="why" data-spy className="band why" aria-labelledby="why-title">
+      <div className="lead">
+        <h2 id="why-title">Africa already pays on chain.<br />Everyone can read it.</h2>
+        <p>Stablecoins are how African businesses hold dollars, pay staff and settle with suppliers. On a public chain, every one of those amounts is on show.</p>
+      </div>
+      <ul className="figures">
+        {figures.map((figure) => (
+          <li key={figure.value}>
+            <p className="figure num">{figure.value}</p>
+            <p className="note">{figure.note}</p>
+            <a className="from" href={figure.href} target="_blank" rel="noreferrer">{figure.from}<span aria-hidden="true"> ↗</span></a>
+          </li>
+        ))}
+        <li className="us">
+          <p className="figure num">$0</p>
+          <p className="note">of your salaries, tax or supplier bills is visible on chain. Veyro encrypts every amount in the browser before it is sent.</p>
+          <p className="from">With Veyro</p>
+        </li>
+      </ul>
+      <div className="switches">
+        {switches.map(({ problem, exposed, answer, fix }) => (
+          <div key={problem} className="switch-row">
+            <div className="switch-side" data-side="problem">
+              <p className="switch-tag">The problem</p>
+              <h3>{problem}</h3>
+              <p>{exposed}</p>
+            </div>
+            <span className="switch-arrow" aria-hidden="true"><ArrowRight /></span>
+            <div className="switch-side" data-side="fix">
+              <p className="switch-tag">With Veyro</p>
+              <h3>{answer}</h3>
+              <p>{fix}</p>
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
