@@ -33,7 +33,7 @@ export const FHE_ACL = fheChain.aclContractAddress as Address;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const CALL_SPACING_MS = 25; // any two RPC calls of this tab are at least this far apart
-const SCAN_SPACING_MS = 180; // log-range reads (a history scan) are spaced further apart
+const SCAN_SPACING_MS = 90; // log-range reads (a history scan) are spaced further apart
 let nextCallAt = 0;
 let nextScanAt = 0;
 

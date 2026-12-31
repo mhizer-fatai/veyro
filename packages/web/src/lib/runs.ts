@@ -312,10 +312,10 @@ function usePayrollActivity() {
   return useQuery({ queryKey: ["activity", "payroll", vault ?? ""], queryFn: () => readPayroll(client as PublicClient, vault!, vaultFrom), enabled: !!client && !!vault });
 }
 
-function useInvoiceActivity() {
+function useInvoiceActivity(enabled = true) {
   const client = usePublicClient({ chainId: CHAIN_ID });
   const { invoices, invoicesFrom } = useVaults();
-  return useQuery({ queryKey: ["activity", "invoices", invoices ?? ""], queryFn: () => readInvoices(client as PublicClient, invoices!, invoicesFrom), enabled: !!client && !!invoices });
+  return useQuery({ queryKey: ["activity", "invoices", invoices ?? ""], queryFn: () => readInvoices(client as PublicClient, invoices!, invoicesFrom), enabled: enabled && !!client && !!invoices });
 }
 
 export function useRuns() {
@@ -324,18 +324,19 @@ export function useRuns() {
 }
 
 /** Every bill on this business's bills vault, newest first, as the contract holds it now. */
-export function useInvoices() {
+export function useInvoices(enabled = true) {
   const { invoices: address } = useVaults();
-  const activity = useInvoiceActivity();
+  const activity = useInvoiceActivity(enabled);
   const ids = activity.data?.invoices ?? [];
+  const live = enabled && !!address;
   const query = useReadContracts({
     allowFailure: false,
     contracts: ids.map((id) => ({ address: address!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "getInvoice" as const, args: [id] as const })),
-    query: { enabled: ids.length > 0 && !!address },
+    query: { enabled: live && ids.length > 0 },
   });
   return {
     invoices: query.data ?? [],
-    isPending: !!address && (activity.isPending || (ids.length > 0 && query.isPending)),
+    isPending: live && (activity.isPending || (ids.length > 0 && query.isPending)),
     error: activity.error ?? query.error,
     refetch: () => void (activity.error ? activity.refetch() : query.refetch()),
   };
@@ -535,8 +536,10 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
   const { vault, invoices: invoicePay } = useVaults();
   const contract = isPayroll ? vault : invoicePay;
   const activity = usePayrollActivity();
-  const invoiceActivity = useInvoiceActivity();
-  const invoices = useInvoices();
+  // The bills vault's history is only read when this screen shows the bills account, so the
+  // payroll tab does not wait for the (larger) bills scan.
+  const invoiceActivity = useInvoiceActivity(!isPayroll);
+  const invoices = useInvoices(!isPayroll);
   const runs = isPayroll ? activity.data?.runs ?? [] : [];
   const deposits = (isPayroll ? activity.data?.deposits : invoiceActivity.data?.deposits) ?? [];
   const details = useReadContracts({
