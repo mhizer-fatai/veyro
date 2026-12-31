@@ -59,7 +59,7 @@ The repo already contains the configuration these two hosts read: [`render.yaml`
 2. **Site configuration → Environment variables** → add one variable:
    - `VITE_API_URL` = the Render URL from step 1 (e.g. `https://veyro-backend.onrender.com`) — the app needs its backend address at build time; it is public, not a secret
    - `VITE_BSC_RPC_URL` = `https://bsc-testnet-rpc.publicnode.com` (optional; this is the default)
-   - `VITE_ALCHEMY_RPC_URL` = *(optional)* your Alchemy BSC Testnet URL, used by the browser when the public RPC fails. It is baked into the public JavaScript bundle, so restrict the key to your Netlify domain in Alchemy if you can; the backend copy (`BSC_TESTNET_RPC_URL`) stays private
+   - `VITE_ALCHEMY_RPC_URL` = *(optional)* your Alchemy BSC Testnet URL. When set, the browser uses it first for reads, log scans and decryption permits, and falls back to the public RPC; without it only the public RPC is used. It is baked into the public JavaScript bundle, so restrict the key to your Netlify domain in Alchemy if you can; the backend copy (`BSC_TESTNET_RPC_URL`) stays private
 3. Deploy. Netlify gives the site an address such as `https://veyro-payroll.netlify.app` (rename it in Site configuration → Change site name if needed).
 
 ## Step 3 — Make sure the backend knows the site

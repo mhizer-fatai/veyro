@@ -7,12 +7,16 @@ import { bscTestnet } from "viem/chains";
 import { createConfig, http, injected } from "wagmi";
 import deployment from "../../../contracts/deployments/97.json";
 
-const rpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
-// Optional Alchemy (or other keyed) RPC tried first when the public RPC fails. Build-time variable:
-// it is visible in the browser bundle, so restrict the key to the site's domain in the provider.
+const publicRpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
+// Optional Alchemy (or other keyed) RPC tried first. Build-time variable: it is visible in the browser
+// bundle, so restrict the key to the site's domain in the provider.
 const alchemyUrl = (import.meta.env.VITE_ALCHEMY_RPC_URL as string | undefined)?.trim() || "";
-// Official BNB Chain RPCs tried next — they do not serve eth_getLogs, but they cover ordinary reads.
-const EXTRA_RPCS = [...(alchemyUrl ? [alchemyUrl] : []), "https://data-seed-prebsc-1-s1.bnbchain.org:8545", "https://data-seed-prebsc-2-s1.bnbchain.org:8545"];
+// A keyed RPC, when configured, is the primary one: free public RPCs throttle log scans and can
+// refuse browser calls outright, which would also block the permit that unlocks amounts.
+const rpcUrl = alchemyUrl || publicRpcUrl;
+// Tried next: the public RPC when a keyed one is primary, then official BNB Chain RPCs (they do
+// not serve eth_getLogs, but they cover ordinary reads).
+const EXTRA_RPCS = [...(alchemyUrl ? [publicRpcUrl] : []), "https://data-seed-prebsc-1-s1.bnbchain.org:8545", "https://data-seed-prebsc-2-s1.bnbchain.org:8545"];
 
 /** True when an RPC says the requested log range is older than the history it still keeps. */
 export function isPrunedHistory(error: unknown): boolean {
@@ -86,8 +90,9 @@ const httpOptions = { timeout: 20_000, fetchFn: pacedFetch, batch: { wait: 16, b
 
 /**
  * The optional keyed RPC (VITE_ALCHEMY_RPC_URL) as its own client. The public RPC drops old logs
- * after a day; when it reports pruned history for a range, that range is asked here first, which
- * is far faster than splitting it into single blocks (see logsWithKeyedFallback in runs.ts).
+ * after a day; when the public RPC is the primary one and reports pruned history for a range, that
+ * range is asked here first, which is far faster than splitting it into single blocks (see
+ * logsWithKeyedFallback in runs.ts).
  */
 export const keyedRpc = alchemyUrl ? createPublicClient({ chain: bscTestnet, transport: http(alchemyUrl, httpOptions) }) : null;
 

@@ -10,7 +10,7 @@
 
 [build.environment]
   NODE_VERSION = "22"
-#   VITE_ALCHEMY_RPC_URL = https://bsc-testnet.g.alchemy.com/v2/...   (optional fallback RPC; visible in the bundle)
+#   VITE_ALCHEMY_RPC_URL = https://bsc-testnet.g.alchemy.com/v2/...   (optional preferred RPC; visible in the bundle)
 
 # Single-page app: every path is answered with index.html; the app routes itself.
 # Static files (JS, CSS, images, sw.js) are served as files first.
