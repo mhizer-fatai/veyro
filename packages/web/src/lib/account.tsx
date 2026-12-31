@@ -344,12 +344,3 @@ export function useClaim() {
   return useMutation({ mutationFn: (username: string) => send<{ employee: Employee; organization: { name: string } }>("POST", "/claims/employee", { username }) });
 }
 
-export type GasStatus = { enabled: boolean; minBalanceWei: string; nextEligibleAt: string | null };
-/** Test BNB for network fees, handed out by the server once a day. */
-export function useGas() {
-  const { login, send } = useSignIn();
-  const queries = useQueryClient();
-  const status = useQuery({ queryKey: ["company", "gas", login?.userId], enabled: !!login, queryFn: () => send<GasStatus>("GET", "/relayer/status") });
-  const ask = useMutation({ mutationFn: () => send<{ status: "sent" | "sufficient" }>("POST", "/relayer/gas", {}), onSettled: () => queries.invalidateQueries({ queryKey: ["company", "gas"] }) });
-  return { status: status.data, ask };
-}

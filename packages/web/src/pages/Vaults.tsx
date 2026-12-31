@@ -1,7 +1,9 @@
-import { Vault } from "lucide-react";
+import { ArrowUpRight, Vault } from "lucide-react";
 import { useAccount, useCreateVaults } from "../lib/account";
+import { BNB_FAUCET_URL } from "../lib/links";
 import { explain } from "../lib/tx";
 import { Box, Button, Problem } from "../ui";
+import { linkLook } from "../ui/Access";
 
 /** Shown until the business has its own payroll vault and bills vault. One wallet confirmation creates both. */
 export function VaultSetup() {
@@ -16,6 +18,7 @@ export function VaultSetup() {
         {vaults.isPending ? "Confirm in your wallet" : "Create my vaults"}
       </Button>
       {vaults.error && <div className="mt-4"><Problem>{explain(vaults.error)}</Problem></div>}
+      <p className="mt-4 text-sm text-muted">The network fee is paid in test BNB. <a href={BNB_FAUCET_URL} target="_blank" rel="noreferrer" className={`${linkLook} inline-flex items-center gap-1`}>Claim test BNB from the BNB Chain faucet<ArrowUpRight className="size-4" aria-hidden="true" /></a></p>
     </Box>
   );
 }

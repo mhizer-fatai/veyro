@@ -4,7 +4,7 @@ import { BaseError, InsufficientFundsError, UserRejectedRequestError, type Hex }
 import { usePublicClient, useConnection, useSwitchChain, useWriteContract } from "wagmi";
 import { CHAIN_ID } from "./chain";
 
-const NO_FEE = "This wallet needs test BNB for the network fee. You can get some under Settings.";
+const NO_FEE = "This wallet needs test BNB for the network fee. You can claim some from the BNB Chain faucet in Settings.";
 
 export function explain(error: unknown): string {
   if (error instanceof BaseError) {

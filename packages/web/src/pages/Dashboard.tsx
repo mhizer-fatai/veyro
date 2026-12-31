@@ -1,11 +1,13 @@
-import { ChevronRight, FileText, Plus, Users, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, ChevronRight, FileText, Plus, Users, type LucideIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router";
 import type { Address, Hex } from "viem";
-import { useConnection } from "wagmi";
+import { useBalance, useConnection } from "wagmi";
 import { useAccount, useGetPaid, useNames, usePeople, useRecords, useSuppliers } from "../lib/account";
+import { CHAIN_ID } from "../lib/chain";
 import { against, byMonth, inks, type Payment, type Task } from "../lib/dashboard";
 import { INVOICE } from "../lib/invoices";
+import { BNB_FAUCET_URL } from "../lib/links";
 import { RUN, runSteps, shorten } from "../lib/payroll";
 import { addOrUndefined, useAmounts, useBudgetCapSet, useFunds, useInvoices, useRuns, useRunStates, useTotals, type Invoice, type RunListItem } from "../lib/runs";
 import { reviewOf } from "../lib/records";
@@ -14,6 +16,7 @@ import { explain } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
 import { AccountCard, Amount, buttonLook, Chip, Group, Page, Problem, Step, Title, Total } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
+import { FaucetLink } from "../ui/Faucet";
 import { useGo } from "../ui/motion";
 import { GetPaid } from "./GetPaid";
 import { Payables } from "./Payables";
@@ -78,7 +81,7 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
   const account = accounts.find((one) => one.key === picked) ?? accounts[0]!;
 
   return (
-    <Page head={<LockHead title="Dashboard" action={<div className="flex gap-2">{pays.bills && <NewBillLink />}{pays.payroll && <NewPayrollLink />}</div>} />}>
+    <Page head={<LockHead title="Dashboard" action={<div className="flex flex-wrap items-center gap-2"><FaucetLink quiet />{pays.bills && <NewBillLink />}{pays.payroll && <NewPayrollLink />}</div>} />}>
       {failed && <div className="mb-5"><ReadError error={failed.error} retry={failed.refetch} /></div>}
       <div className="dash">
         <SetUp pays={pays} funded={funds.count > 0} />
@@ -220,7 +223,11 @@ function SetUp({ pays, funded }: { pays: { payroll: boolean; bills: boolean }; f
   const people = usePeople();
   const suppliers = useSuppliers();
   const cap = useBudgetCapSet();
+  const { address } = useConnection();
+  const balance = useBalance({ address, chainId: CHAIN_ID, query: { enabled: !!address } });
   const { link } = useGo();
+  // A wallet with less than 0.005 test BNB cannot pay network fees: point it at the official faucet.
+  const needsFee = !!balance.data && balance.data.value < 5_000_000_000_000_000n;
   const steps: Task[] = [
     ...(pays.payroll && people.data?.length === 0 ? [{ key: "people", title: "Add an employee", note: "By username, no wallet needed", to: "/app/employees" }] : []),
     ...(pays.bills && suppliers.data?.length === 0 ? [{ key: "suppliers", title: "Add a supplier", note: "By their business username", to: "/app/suppliers" }] : []),
@@ -228,11 +235,16 @@ function SetUp({ pays, funded }: { pays: { payroll: boolean; bills: boolean }; f
     ...(pays.payroll && cap.isSet === false ? [{ key: "cap", title: "Set a budget cap", note: "Payroll needs one before the first run", to: "/app/new" }] : []),
   ];
   const error = records.error ?? people.error ?? suppliers.error;
-  if (!error && steps.length === 0) return null;
+  if (!error && steps.length === 0 && !needsFee) return null;
   return (
     <Group title="Finish setup">
       {error && <div className="py-4"><Problem>{explain(error)}</Problem></div>}
-      {steps.length > 0 && <ul className="setup">{steps.map((step) => <li key={step.key}><Link to={step.to} onClick={link(step.to, "match")} className="task"><span className="min-w-0 flex-1"><span className="task-title block leading-snug font-medium">{step.title}</span><span className="block text-sm text-muted">{step.note}</span></span><ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" /></Link></li>)}</ul>}
+      {(steps.length > 0 || needsFee) && (
+        <ul className="setup">
+          {steps.map((step) => <li key={step.key}><Link to={step.to} onClick={link(step.to, "match")} className="task"><span className="min-w-0 flex-1"><span className="task-title block leading-snug font-medium">{step.title}</span><span className="block text-sm text-muted">{step.note}</span></span><ChevronRight className="size-5 shrink-0 text-muted" aria-hidden="true" /></Link></li>)}
+          {needsFee && <li><a href={BNB_FAUCET_URL} target="_blank" rel="noreferrer" className="task"><span className="min-w-0 flex-1"><span className="task-title block leading-snug font-medium">Get test BNB</span><span className="block text-sm text-muted">Free from the official BNB Chain faucet</span></span><ArrowUpRight className="size-5 shrink-0 text-muted" aria-hidden="true" /></a></li>}
+        </ul>
+      )}
     </Group>
   );
 }

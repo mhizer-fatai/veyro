@@ -26,7 +26,7 @@ npm --workspace @veyro/web run build
 | `/app/employees` | Adds people by username and name, never by wallet. Copies the invite, and releases a claim |
 | `/app/suppliers` | Adds other businesses by their username |
 | `/app/funds` | The owner gets test USDC, converts it to cUSDC (public) and sends it to payroll or to bills (encrypted). The two contracts keep separate money |
-| `/app/settings` | Business profile and username, wallet, network, test BNB, contracts and sign out |
+| `/app/settings` | Business profile and username, wallet, network, test BNB balance with a "Claim from faucet" link (official BNB Chain faucet), contracts and sign out |
 
 The host must answer every path with `index.html`.
 

@@ -8,3 +8,6 @@ export const CUSDC = deployment.confidentialToken as `0x${string}`;
 const explorer = deployment.links.explorer;
 export const txUrl = (hash: string) => `${explorer}/tx/${hash}`;
 export const addressUrl = (address: string) => `${explorer}/address/${address}`;
+
+/** Official BNB Chain testnet faucet: free test BNB for network fees. */
+export const BNB_FAUCET_URL = "https://www.bnbchain.org/en/testnet-faucet";

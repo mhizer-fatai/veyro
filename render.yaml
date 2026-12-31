@@ -28,12 +28,10 @@ services:
       - key: JWT_SECRET
         generateValue: true
 
-      # Gas Station relayer wallet (packages/backend/.env → RELAYER_PRIVATE_KEY). Optional: without
-      # it everything works except "Get test BNB". The wallet needs ~0.1 tBNB to give drips.
-      - key: RELAYER_PRIVATE_KEY
-        sync: false
-
       # Optional: fallback RPC (for example an Alchemy BSC Testnet URL). Tried automatically when
       # the public RPC in config/deployment.ts fails.
       # - key: BSC_TESTNET_RPC_URL
       #   sync: false
+#
+# Test BNB: the website links to the official BNB Chain testnet faucet, so no relayer key is
+# needed here. (The backend's optional Gas Station — RELAYER_PRIVATE_KEY — stays off.)

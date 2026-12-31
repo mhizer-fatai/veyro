@@ -1,15 +1,16 @@
-import { FileCode2, FileText, Fuel, LogOut, Network, UserRound, Wallet as WalletIcon } from "lucide-react";
+import { ArrowUpRight, FileCode2, FileText, Fuel, LogOut, Network, UserRound, Wallet as WalletIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { formatEther } from "viem";
 import { useBalance, useConnection, useDisconnect } from "wagmi";
 import { CHAIN_ID } from "../lib/chain";
-import { useAccount, useChange, useGas, useSignIn, type Company } from "../lib/account";
+import { useAccount, useChange, useSignIn, type Company } from "../lib/account";
 import { codeOf } from "../lib/api";
-import { VEYRO_VAULTS } from "../lib/links";
+import { BNB_FAUCET_URL, VEYRO_VAULTS } from "../lib/links";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
 import { asAddress, useVaults } from "../lib/vaults";
 import { Box, Button, Field, Group, Handle, Line, Page, Problem, Title, Wallet } from "../ui";
+import { linkLook } from "../ui/Access";
 import { Copy, copyLink } from "../ui/Copy";
 import { Country } from "./Start";
 import { VaultSetup } from "./Vaults";
@@ -67,21 +68,15 @@ function Profile({ company }: { company: Company }) {
   );
 }
 
-/** Every transaction costs a little test BNB. The server hands some out, so nobody has to look for a faucet. */
+/** Every transaction costs a little test BNB. The official BNB Chain faucet hands it out. */
 function Fees({ address }: { address: `0x${string}` }) {
   const balance = useBalance({ address, chainId: CHAIN_ID });
-  const { status, ask } = useGas();
   if (!balance.data) return null;
-  const low = !!status?.enabled && balance.data.value < BigInt(status.minBalanceWei);
-  const later = status?.nextEligibleAt && new Date(status.nextEligibleAt).getTime() > Date.now() ? new Date(status.nextEligibleAt) : null;
+  const low = balance.data.value < 5_000_000_000_000_000n;
   return (
-    <>
-      <Line icon={Fuel} name="Test BNB for fees">
-        <span className="inline-flex flex-wrap items-center justify-end gap-x-4"><span className="num">{Number(formatEther(balance.data.value)).toFixed(4)}</span>
-          {low && !later && !ask.isSuccess && <button type="button" className="-my-2.5 h-12 font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55" disabled={ask.isPending} onClick={() => ask.mutate(undefined, { onSuccess: () => setTimeout(() => void balance.refetch(), 4000) })}>{ask.isPending ? "Sending" : "Get some"}</button>}</span>
-      </Line>
-      {low && later && <p className="pb-3 text-right text-sm text-muted">{ask.isSuccess ? "Sent. It arrives in a few seconds." : `You can get more after ${later.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`}</p>}
-      {ask.error && <div className="pb-3"><Problem>{explain(ask.error)}</Problem></div>}
-    </>
+    <Line icon={Fuel} name="Test BNB for fees">
+      <span className="inline-flex flex-wrap items-center justify-end gap-x-4"><span className="num">{Number(formatEther(balance.data.value)).toFixed(4)}</span>
+        <a href={BNB_FAUCET_URL} target="_blank" rel="noreferrer" className={`${linkLook} inline-flex h-11 items-center gap-1`}>{low ? "Claim from faucet" : "Faucet"}<ArrowUpRight className="size-4" aria-hidden="true" /></a></span>
+    </Line>
   );
 }

@@ -62,7 +62,7 @@ A complete flow has run on this business through the real web app (headless brow
 
 The backend's indexer discovered the business's vaults from `BusinessVaultsCreated` on its next poll, registered them, synced the business record and projected all 8 vault events (6 payroll, 2 bills); the backend's verifier checks submitted transaction hashes against the chain before any state advances.
 
-> Live since 30 Dec 2026: backend on Render, website on Netlify, database on Neon. Remaining submission steps: BscScan source verification, funding the Gas Station relayer, demo video and X post (see [Deployment](#deploying) and the [Roadmap](#roadmap)).
+> Live since 30 Dec 2026: backend on Render, website on Netlify, database on Neon. Remaining submission steps: demo video and X post (see [Deployment](#deploying) and the [Roadmap](#roadmap)).
 
 ---
 
@@ -114,7 +114,7 @@ Handles are ACL-scoped: a payslip's gross/tax/net is decryptable by the vault ow
 │ React 19 · Vite · Tailwind   │                 │ Fastify 5 · TypeScript · Zod  │
 │ wagmi · viem                 │                 │ SIWE + JWT · PostgreSQL       │
 │ @zama-fhe/react-sdk          │                 │ chain verifier + event indexer│
-│ (encrypt / decrypt in-browser)│                │ Gas Station relayer (tBNB)    │
+│ (encrypt / decrypt in-browser)│                │ SIWE + verifier + indexer     │
 └──────────────┬───────────────┘                 └───────────────┬───────────────┘
                │ encrypted inputs + signed txs                   │ receipts, logs (viem)
                ▼                                                 ▼
@@ -182,7 +182,7 @@ cp .env.example .env      # set DATABASE_URL and JWT_SECRET (32+ chars)
 npm run migrate           # applies migrations 001 → 005
 npm run dev               # http://localhost:4000 · Swagger at /docs
 ```
-Secrets only: `DATABASE_URL` and `JWT_SECRET` (required), `RELAYER_PRIVATE_KEY` (optional — turns the Gas Station on) and `BSC_TESTNET_RPC_URL` (optional — fallback RPC such as Alchemy, tried when the public RPC fails). Everything about the deployment itself is written in [`packages/backend/src/config/deployment.ts`](packages/backend/src/config/deployment.ts): chain 97, VeyroVaults address + start block, token addresses, the website origin (CORS + SIWE), relayer drip limits, session lengths and indexer poll interval.
+Secrets only: `DATABASE_URL` and `JWT_SECRET` (required) and `BSC_TESTNET_RPC_URL` (optional — fallback RPC such as Alchemy, tried when the public RPC fails). Everything about the deployment itself is written in [`packages/backend/src/config/deployment.ts`](packages/backend/src/config/deployment.ts): chain 97, VeyroVaults address + start block, token addresses, the website origin (CORS + SIWE), relayer drip limits, session lengths and indexer poll interval. (The backend still contains an optional Gas Station relayer — `RELAYER_PRIVATE_KEY` — which the hosted website does not use: test BNB is claimed from the official faucet.)
 
 ### 2. Web app
 ```bash
@@ -226,7 +226,7 @@ Full API reference: [`packages/backend/README.md`](packages/backend/README.md).
 - **Verification (always on):** `execute` requires the business's vault to have emitted `RunExecuted` for that run — and the server takes the executed handles and time from that event, not from the client. The same applies to `RunCreated`, `BudgetCheckRequested`, `BudgetCertified` (the answer must match), `RunCancelled`, `InvoiceCreated`, `InvoicePaid` and `InvoiceCancelled`. A transaction that is missing, reverted, addressed elsewhere, or for a different id is a `400`.
 - **Indexer (always on):** watches `VeyroVaults` for `BusinessVaultsCreated`, registers each business's two vaults in `vault_registry`, syncs the business record, then indexes each vault's own events (scoped to its owner business) with per-vault cursors. The registry is also the authority for which vault a business's transactions must touch.
 - **Never stores amounts.** Handles only, plus metadata and directories. Audit log is metadata-only.
-- **Gas Station:** authenticated wallets can request a small tBNB drip once a day (rate-limited, daily budget; the relayer wallet only holds testnet tBNB). Top the relayer wallet up before a demo so "Get test BNB" works.
+- **Test BNB for fees:** the website links to the official BNB Chain testnet faucet ([bnbchain.org/en/testnet-faucet](https://www.bnbchain.org/en/testnet-faucet)) — a "Get test BNB" button on the Dashboard, a link while creating vaults, and a "Claim from faucet" link next to the balance in Settings. The backend still contains an optional Gas Station relayer (`RELAYER_PRIVATE_KEY`, rate-limited daily drips), which the hosted app does not use.
 
 Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, `/orgs/:orgId/vendors`, `/orgs/:orgId/payroll-runs` (+ `confirm`, `budget-check`, `certify`, `execute`, `cancel`), `/orgs/:orgId/invoices`, `/public/vaults/:address/blocks` (unauthenticated: block numbers where the indexer saw events of a vault — hints the web app uses to read old logs that public RPCs have pruned), `/orgs/:orgId/invoices` (+ `confirm`, `pay`, `batch-pay`, `cancel`), `/orgs/:orgId/get-paid`, `/claims/employee`, `/me/payslips`, `/me/employee`, `/relayer/*`, `/health`.
 
@@ -242,7 +242,7 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 | Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → supplier Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
-Not done yet: third-party security audit; BscScan source verification for `VeyroVaults`; funding the Gas Station relayer; demo video and X post.
+Not done yet: third-party security audit; demo video and X post. (Optional later: BscScan source verification — steps are in `packages/contracts/VERIFY.md`.)
 
 | Live hosting check (31 Dec 2026) | Website on Netlify serves the latest bundle with `sw.js` active; sign-in (SIWE) through the Render API; 10 pages render with 0 errors; unlock + Zama decryption on the live site work; public event-block hint endpoint answers. Render free cold start ≈ 30–60 s after 15 min idle |
 
@@ -268,7 +268,7 @@ Not done yet: third-party security audit; BscScan source verification for `Veyro
 - [x] Web app with in-browser Zama encryption/decryption, per-business vaults and live testnet E2E
 - [x] Backend on-chain verification of submitted transactions + indexer for `VeyroVaults` and every business vault
 - [x] Deploy on Render + Netlify + Neon — live at [veyro-payroll.netlify.app](https://veyro-payroll.netlify.app) / [veyro-0o0p.onrender.com](https://veyro-0o0p.onrender.com)
-- [ ] BscScan source verification for `VeyroVaults` (steps in `packages/contracts/VERIFY.md`); fund the Gas Station relayer (~0.1 tBNB); demo video + X post
+- [ ] Demo video + X post → submit on HackQuest (optional later: BscScan verification, steps in `packages/contracts/VERIFY.md`)
 - [ ] Future: PDF/accountant export, multi-business per wallet, mainnet (BSC 56) deployment with official cUSDC/cUSDT from Zama's registry
 
 ---
