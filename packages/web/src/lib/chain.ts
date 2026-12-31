@@ -2,9 +2,8 @@ import { bscTestnet as fheChain } from "@zama-fhe/sdk/chains";
 import { memoryStorage } from "@zama-fhe/sdk";
 import { web } from "@zama-fhe/sdk/web";
 import { createConfig as createZamaConfig } from "@zama-fhe/react-sdk/wagmi";
-import type { Address } from "viem";
+import { createPublicClient, fallback, type Address } from "viem";
 import { bscTestnet } from "viem/chains";
-import { fallback } from "viem";
 import { createConfig, http, injected } from "wagmi";
 import deployment from "../../../contracts/deployments/97.json";
 
@@ -84,6 +83,13 @@ const pacedFetch: typeof fetch = async (input, init) => {
 // also reject a JSON-RPC batch that carries too many heavy eth_getLogs calls at once (publicnode
 // answers 429), so keep batches small.
 const httpOptions = { timeout: 20_000, fetchFn: pacedFetch, batch: { wait: 16, batchSize: 6 } } as const;
+
+/**
+ * The optional keyed RPC (VITE_ALCHEMY_RPC_URL) as its own client. The public RPC drops old logs
+ * after a day; when it reports pruned history for a range, that range is asked here first, which
+ * is far faster than splitting it into single blocks (see logsWithKeyedFallback in runs.ts).
+ */
+export const keyedRpc = alchemyUrl ? createPublicClient({ chain: bscTestnet, transport: http(alchemyUrl, httpOptions) }) : null;
 
 export const wagmiConfig = createConfig({
   chains: [bscTestnet],

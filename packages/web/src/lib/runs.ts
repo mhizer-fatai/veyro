@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { decodeEventLog, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
-import { CHAIN_ID, CUSDC, FHE_ACL, isPrunedHistory, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
+import { CHAIN_ID, CUSDC, FHE_ACL, isPrunedHistory, keyedRpc, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
 import { lastFigure, rememberAmount, rememberedAmount } from "./decrypted";
 import { INVOICE } from "./invoices";
 import { RUN, type RunState } from "./payroll";
@@ -164,8 +164,18 @@ async function readPayroll(client: PublicClient, address: Address, fromBlock: bi
     try {
       return (await client.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to })) as unknown as EventLog[];
     } catch (error) {
-      // A single pruned block (older than the RPC keeps logs for): its receipts still hold the events.
-      if (from === to && isPrunedHistory(error)) return await logsFromBlockReceipts(from, address, events).catch(() => { throw error; });
+      if (isPrunedHistory(error)) {
+        // Old logs: the keyed fallback RPC (e.g. Alchemy) still keeps them, so ask it for the whole range first.
+        if (keyedRpc) {
+          try {
+            return (await keyedRpc.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to })) as unknown as EventLog[];
+          } catch {
+            // fall through to the split / block-receipts fallback below
+          }
+        }
+        // A single pruned block (older than the RPC keeps logs for): its receipts still hold the events.
+        if (from === to) return await logsFromBlockReceipts(from, address, events).catch(() => { throw error; });
+      }
       throw error;
     }
   };
@@ -198,20 +208,39 @@ async function readInvoiceSteps(client: PublicClient, address: Address, fromBloc
   try {
     return (await client.getLogs({ address, events, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
   } catch (error) {
-    if (fromBlock === toBlock && isPrunedHistory(error)) return await logsFromBlockReceipts(fromBlock, address, events).catch(() => { throw error; });
+    if (isPrunedHistory(error)) {
+      if (keyedRpc) {
+        try {
+          return (await keyedRpc.getLogs({ address: address as Address, events, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
+        } catch {
+          // fall through
+        }
+      }
+      if (fromBlock === toBlock) return await logsFromBlockReceipts(fromBlock, address, events).catch(() => { throw error; });
+    }
     throw error;
   }
 }
 
 /** The money sent to a bills vault in one block range. A bills vault reports no deposits of its own, so the token does. */
 async function readInvoiceDeposits(client: PublicClient, address: Address, fromBlock: bigint, toBlock: bigint): Promise<EventLog[]> {
+  const params = { address: CUSDC, event: transfer[0], args: { to: address }, strict: true, fromBlock, toBlock } as const;
   try {
-    return (await client.getLogs({ address: CUSDC, event: transfer[0], args: { to: address }, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
+    return (await client.getLogs(params)) as unknown as EventLog[];
   } catch (error) {
-    if (fromBlock === toBlock && isPrunedHistory(error)) {
-      // ConfidentialTransfer(from, to, amount): `to` is the second indexed field (topics[2]).
-      const keep = (log: ReceiptLog) => (log.topics?.[2] ?? "").toLowerCase() === topicAddress(address);
-      return await logsFromBlockReceipts(fromBlock, CUSDC, transfer, keep).catch(() => { throw error; });
+    if (isPrunedHistory(error)) {
+      if (keyedRpc) {
+        try {
+          return (await keyedRpc.getLogs(params)) as unknown as EventLog[];
+        } catch {
+          // fall through
+        }
+      }
+      if (fromBlock === toBlock) {
+        // ConfidentialTransfer(from, to, amount): `to` is the second indexed field (topics[2]).
+        const keep = (log: ReceiptLog) => (log.topics?.[2] ?? "").toLowerCase() === topicAddress(address);
+        return await logsFromBlockReceipts(fromBlock, CUSDC, transfer, keep).catch(() => { throw error; });
+      }
     }
     throw error;
   }
