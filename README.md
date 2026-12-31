@@ -32,6 +32,10 @@ A business pays suppliers by **business `@username`** — a supplier is another 
 
 ## Live on BNB Smart Chain Testnet (Chain ID 97)
 
+**Live app:** [**veyro-payroll.netlify.app**](https://veyro-payroll.netlify.app) · **API:** [veyro-0o0p.onrender.com](https://veyro-0o0p.onrender.com/api/v1/health) ([Swagger docs](https://veyro-0o0p.onrender.com/docs)) · **code:** [github.com/mhizer-fatai/veyro](https://github.com/mhizer-fatai/veyro)
+
+> Hosted on free plans — Netlify (website), Render (backend), Neon (database). Render sleeps after 15 minutes without traffic, so the first request may take 30–60 s to wake; the cached page shows meanwhile.
+
 | What | Address / value |
 |---|---|
 | **`VeyroVaults`** — issues each business's vault pair | [`0x663e397e532691b742774613340adf370fd0890c`](https://testnet.bscscan.com/address/0x663e397e532691b742774613340adf370fd0890c) |
@@ -58,7 +62,7 @@ A complete flow has run on this business through the real web app (headless brow
 
 The backend's indexer discovered the business's vaults from `BusinessVaultsCreated` on its next poll, registered them, synced the business record and projected all 8 vault events (6 payroll, 2 bills); the backend's verifier checks submitted transaction hashes against the chain before any state advances.
 
-> The website and backend currently run locally (see [Quick start](#quick-start)); public hosting, BscScan source verification and the demo video/X post are the remaining submission steps.
+> Live since 30 Dec 2026: backend on Render, website on Netlify, database on Neon. Remaining submission steps: BscScan source verification, funding the Gas Station relayer, demo video and X post (see [Deployment](#deploying) and the [Roadmap](#roadmap)).
 
 ---
 
@@ -233,12 +237,14 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 | Suite | Result |
 |---|---|
 | Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
-| Backend (`vitest run`) | **56 / 56** across 8 suites - incl. chain verification (8), indexer vault discovery/isolation/pruned-gap handling (7), origin-aware SIWE + CORS (2) |
+| Backend (`vitest run`) | **57 / 57** across 8 suites - incl. chain verification (8), indexer vault discovery/isolation/pruned-gap handling/event-block hints (8), origin-aware SIWE + CORS (2) |
 | Web (`vitest run`) | **116 / 116** across 11 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip) and in-memory decrypted figures (last value kept, cleared on lock) |
 | Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → supplier Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
-Not done yet: third-party security audit, BscScan source verification for `VeyroVaults`, public hosting, demo video and X post.
+Not done yet: third-party security audit; BscScan source verification for `VeyroVaults`; funding the Gas Station relayer; demo video and X post.
+
+| Live hosting check (31 Dec 2026) | Website on Netlify serves the latest bundle with `sw.js` active; sign-in (SIWE) through the Render API; 10 pages render with 0 errors; unlock + Zama decryption on the live site work; public event-block hint endpoint answers. Render free cold start ≈ 30–60 s after 15 min idle |
 
 ---
 
@@ -261,8 +267,8 @@ Not done yet: third-party security audit, BscScan source verification for `Veyro
 - [x] Two-account backend (Business + Employee), usernames & claims, suppliers by business username, Get paid
 - [x] Web app with in-browser Zama encryption/decryption, per-business vaults and live testnet E2E
 - [x] Backend on-chain verification of submitted transactions + indexer for `VeyroVaults` and every business vault
-- [ ] Deploy: Render + Netlify + Neon (config ready: `render.yaml`, `netlify.toml`, `DEPLOYMENT.md`), BscScan source verification
-- [ ] Fund the Gas Station relayer; refresh landing screenshots; demo video + X post
+- [x] Deploy on Render + Netlify + Neon — live at [veyro-payroll.netlify.app](https://veyro-payroll.netlify.app) / [veyro-0o0p.onrender.com](https://veyro-0o0p.onrender.com)
+- [ ] BscScan source verification for `VeyroVaults` (steps in `packages/contracts/VERIFY.md`); fund the Gas Station relayer (~0.1 tBNB); demo video + X post
 - [ ] Future: PDF/accountant export, multi-business per wallet, mainnet (BSC 56) deployment with official cUSDC/cUSDT from Zama's registry
 
 ---
