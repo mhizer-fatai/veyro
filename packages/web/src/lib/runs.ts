@@ -80,10 +80,13 @@ async function logsFromBlockReceipts(block: bigint, address: Address, abi: reado
 const topicAddress = (address: Address) => `0x${"0".repeat(24)}${address.slice(2).toLowerCase()}`;
 
 /**
- * Reads logs in [from, to]. Public BSC Testnet RPCs have gaps: some single blocks' history is
- * pruned while their neighbours are fine. When a range hits such a gap the range is split in
- * half until the pruned block(s) are isolated and skipped, so the rest of the scan still works.
+ * Reads logs in [from, to]. A public BSC Testnet RPC drops old logs: a block whose events exist
+ * but whose receipts are pruned answers with an error, while its neighbours without matching
+ * logs answer fine. A range that hits such a block is split into several pieces at once until
+ * the pruned block(s) are isolated; the blocks themselves are then read by the caller.
  */
+const SPLIT_PARTS = 8; // a pruned chunk is searched in this many pieces per round trip
+
 async function readRange<T>(
   from: bigint,
   to: bigint,
@@ -93,11 +96,16 @@ async function readRange<T>(
     return [await load(from, to)];
   } catch (error) {
     if (!isPrunedHistory(error)) throw error;
-    if (from >= to) return [];
-    const mid = (from + to) / 2n;
-    // Both halves at once: they share one batched HTTP request, and the readable half finishes in one call.
-    const [left, right] = await Promise.all([readRange(from, mid, load), readRange(mid + 1n, to, load)]);
-    return [...left, ...right];
+    const size = to - from + 1n;
+    if (size <= 1n) return [];
+    // Several pieces at once (not halves): an old chunk often hides a few event blocks among
+    // thousands of readable ones, and each extra round trip costs a full request/response.
+    const parts = size < BigInt(SPLIT_PARTS) ? Number(size) : SPLIT_PARTS;
+    const step = (size + BigInt(parts) - 1n) / BigInt(parts);
+    const ranges: [bigint, bigint][] = [];
+    for (let start = from; start <= to; start += step) ranges.push([start, start + step - 1n > to ? to : start + step - 1n]);
+    const results = await Promise.all(ranges.map(([a, b]) => readRange(a, b, load)));
+    return results.flat();
   }
 }
 
@@ -165,16 +173,18 @@ async function readPayroll(client: PublicClient, address: Address, fromBlock: bi
       return (await client.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to })) as unknown as EventLog[];
     } catch (error) {
       if (isPrunedHistory(error)) {
-        // Old logs: the keyed fallback RPC (e.g. Alchemy) still keeps them, so ask it for the whole range first.
-        if (keyedRpc) {
-          try {
-            return (await keyedRpc.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to })) as unknown as EventLog[];
-          } catch {
-            // fall through to the split / block-receipts fallback below
+        // An isolated pruned block: its logs come from the keyed RPC (10-block limit on its free
+        // tier, so single blocks only) or, failing that, from its receipts on the official RPC.
+        if (from === to) {
+          if (keyedRpc) {
+            try {
+              return (await keyedRpc.getLogs({ address, events, strict: true, fromBlock: from, toBlock: to })) as unknown as EventLog[];
+            } catch {
+              // fall through to the receipts
+            }
           }
+          return await logsFromBlockReceipts(from, address, events).catch(() => { throw error; });
         }
-        // A single pruned block (older than the RPC keeps logs for): its receipts still hold the events.
-        if (from === to) return await logsFromBlockReceipts(from, address, events).catch(() => { throw error; });
       }
       throw error;
     }
@@ -209,14 +219,16 @@ async function readInvoiceSteps(client: PublicClient, address: Address, fromBloc
     return (await client.getLogs({ address, events, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
   } catch (error) {
     if (isPrunedHistory(error)) {
-      if (keyedRpc) {
-        try {
-          return (await keyedRpc.getLogs({ address: address as Address, events, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
-        } catch {
-          // fall through
+      if (fromBlock === toBlock) {
+        if (keyedRpc) {
+          try {
+            return (await keyedRpc.getLogs({ address: address as Address, events, strict: true, fromBlock, toBlock })) as unknown as EventLog[];
+          } catch {
+            // fall through to the receipts
+          }
         }
+        return await logsFromBlockReceipts(fromBlock, address, events).catch(() => { throw error; });
       }
-      if (fromBlock === toBlock) return await logsFromBlockReceipts(fromBlock, address, events).catch(() => { throw error; });
     }
     throw error;
   }
@@ -229,14 +241,14 @@ async function readInvoiceDeposits(client: PublicClient, address: Address, fromB
     return (await client.getLogs(params)) as unknown as EventLog[];
   } catch (error) {
     if (isPrunedHistory(error)) {
-      if (keyedRpc) {
-        try {
-          return (await keyedRpc.getLogs(params)) as unknown as EventLog[];
-        } catch {
-          // fall through
-        }
-      }
       if (fromBlock === toBlock) {
+        if (keyedRpc) {
+          try {
+            return (await keyedRpc.getLogs(params)) as unknown as EventLog[];
+          } catch {
+            // fall through to the receipts
+          }
+        }
         // ConfidentialTransfer(from, to, amount): `to` is the second indexed field (topics[2]).
         const keep = (log: ReceiptLog) => (log.topics?.[2] ?? "").toLowerCase() === topicAddress(address);
         return await logsFromBlockReceipts(fromBlock, CUSDC, transfer, keep).catch(() => { throw error; });
