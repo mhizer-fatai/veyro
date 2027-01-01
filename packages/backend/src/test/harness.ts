@@ -67,7 +67,7 @@ export const DEFAULT_RELAYER_CONFIG: RelayerConfig = {
 export interface HarnessOptions {
   relayerChain?: FakeRelayerChain | null;
   relayerConfig?: Partial<RelayerConfig>;
-  rateLimits?: { authNonceMax?: number; relayerGasMax?: number; timeWindow?: number | string };
+  rateLimits?: { authNonceMax?: number; relayerGasMax?: number; claimMax?: number; timeWindow?: number | string };
   /** Scripted verifier for tests that exercise on-chain transaction verification. Defaults to permissive. */
   chainVerifier?: ChainVerifier;
 }
@@ -115,7 +115,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     authStore: new PgAuthStore(db),
     relayerChain: chain,
     relayerConfig,
-    rateLimits: { authNonceMax: 10_000, relayerGasMax: 10_000, ...options.rateLimits },
+    rateLimits: { authNonceMax: 10_000, relayerGasMax: 10_000, claimMax: 10_000, ...options.rateLimits },
     chainVerifier: options.chainVerifier ?? createPermissiveChainVerifier(),
   });
 

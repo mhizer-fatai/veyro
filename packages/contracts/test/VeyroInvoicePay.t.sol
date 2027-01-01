@@ -32,8 +32,6 @@ contract VeyroInvoicePayTest is TestFhevm {
     bytes32 internal constant INV_B = keccak256("INV-2026-002");
     bytes32 internal constant INV_C = keccak256("INV-2026-003");
 
-    /// @dev Largest amount whose `amount * 10_000` still fits in a euint64.
-    uint64 internal constant MAX_AMOUNT = type(uint64).max / 10_000;
 
     function setUp() public override {
         super.setUp();
@@ -57,7 +55,7 @@ contract VeyroInvoicePayTest is TestFhevm {
     function _createInvoice(bytes32 invoiceId, address vendor, uint16 whtBps, uint64 amount) internal {
         (externalEuint64 encAmount, bytes memory proof) = encryptUint64(amount, address(ap), employer);
         vm.prank(employer);
-        ap.createInvoice(invoiceId, keccak256("ref"), vendor, whtBps, encAmount, proof);
+        ap.createInvoice(invoiceId, keccak256(abi.encode(invoiceId)), vendor, whtBps, encAmount, proof);
     }
 
     // ---------------------------------------------------------------------
@@ -76,10 +74,9 @@ contract VeyroInvoicePayTest is TestFhevm {
         assertEq(decrypt(inv.wht, address(ap), "employer"), 500e6);
         assertEq(decrypt(inv.net, address(ap), "employer"), 9_500e6);
 
-        // Vendor can decrypt their own invoice amounts and WHT credit.
-        assertEq(decrypt(inv.amount, address(ap), "vendorA"), 10_000e6);
-        assertEq(decrypt(inv.wht, address(ap), "vendorA"), 500e6);
-        assertEq(decrypt(inv.net, address(ap), "vendorA"), 9_500e6);
+        // Staged ACL: the vendor cannot decrypt a merely-created invoice.
+        vm.expectRevert();
+        this.decryptAs(inv.net, address(ap), "vendorA");
     }
 
     function test_createInvoice_rejectsDuplicateId() public {
@@ -124,6 +121,8 @@ contract VeyroInvoicePayTest is TestFhevm {
         vm.expectRevert(expected);
         ap.cancelInvoice(INV_A);
         vm.expectRevert(expected);
+        ap.remitTax(attacker);
+        vm.expectRevert(expected);
         ap.pause();
         vm.expectRevert(expected);
         ap.unpause();
@@ -146,6 +145,10 @@ contract VeyroInvoicePayTest is TestFhevm {
         assertTrue(inv.paidAt > 0);
 
         assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorA), address(cUSDC), "vendorA"), 9_500e6);
+        // Payment grants the vendor ACL to amount/WHT/net.
+        assertEq(decrypt(inv.amount, address(ap), "vendorA"), 10_000e6);
+        assertEq(decrypt(inv.wht, address(ap), "vendorA"), 500e6);
+        assertEq(decrypt(inv.net, address(ap), "vendorA"), 9_500e6);
         assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 500e6);
     }
 
@@ -286,7 +289,7 @@ contract VeyroInvoicePayTest is TestFhevm {
     }
 
     function testFuzz_whtMath_matchesFloor(uint64 amount, uint16 whtBps) public {
-        amount = uint64(bound(amount, 0, MAX_AMOUNT));
+        // Full euint64 range: WHT math must not overflow before division.
         whtBps = uint16(bound(whtBps, 0, 10_000));
 
         _createInvoice(INV_A, vendorA, whtBps, amount);
@@ -298,7 +301,8 @@ contract VeyroInvoicePayTest is TestFhevm {
         assertEq(decrypt(inv.amount, address(ap), "employer"), amount);
         assertEq(decrypt(inv.wht, address(ap), "employer"), expectedWht);
         assertEq(decrypt(inv.net, address(ap), "employer"), expectedNet);
-        assertEq(decrypt(inv.net, address(ap), "vendorA"), expectedNet);
+        vm.expectRevert();
+        this.decryptAs(inv.net, address(ap), "vendorA");
     }
 
     // ---------------------------------------------------------------------
@@ -342,6 +346,78 @@ contract VeyroInvoicePayTest is TestFhevm {
         ap.payInvoice(INV_B);
         assertEq(decrypt(cUSDC.confidentialBalanceOf(vendorB), address(cUSDC), "vendorB"), 3_800e6);
         assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 200e6);
+    }
+
+    function test_createInvoice_rejectsZeroIdsAndDuplicateReference() public {
+        vm.startPrank(employer);
+        vm.expectRevert(VeyroInvoicePay.ZeroInvoiceId.selector);
+        ap.createInvoice(bytes32(0), keccak256("ref"), vendorA, 500, externalEuint64.wrap(bytes32(0)), "");
+        vm.expectRevert(VeyroInvoicePay.ZeroReferenceHash.selector);
+        ap.createInvoice(INV_A, bytes32(0), vendorA, 500, externalEuint64.wrap(bytes32(0)), "");
+        vm.stopPrank();
+
+        _createInvoice(INV_A, vendorA, 500, 1_000e6);
+        (externalEuint64 encAmount, bytes memory proof) = encryptUint64(1_000e6, address(ap), employer);
+        vm.prank(employer);
+        vm.expectRevert(
+            abi.encodeWithSelector(VeyroInvoicePay.DuplicateReferenceHash.selector, keccak256(abi.encode(INV_A)))
+        );
+        ap.createInvoice(INV_B, keccak256(abi.encode(INV_A)), vendorB, 500, encAmount, proof);
+    }
+
+    function test_payInvoiceBatch_rejectsMoreThanMaxBatch() public {
+        bytes32[] memory ids = new bytes32[](11);
+        vm.prank(employer);
+        vm.expectRevert(abi.encodeWithSelector(VeyroInvoicePay.BadBatchSize.selector, 11));
+        ap.payInvoiceBatch(ids);
+    }
+
+    function test_vaultAcceptsConfidentialTransferAndCallDeposit() public {
+        vm.warp(block.timestamp + 6 minutes);
+        vm.startPrank(employer);
+        usdc.faucet();
+        cUSDC.wrap(employer, 1_000e6);
+        (externalEuint64 encAmount, bytes memory proof) = encryptUint64(1_000e6, address(cUSDC), employer);
+        cUSDC.confidentialTransferAndCall(address(ap), encAmount, proof, "");
+        vm.stopPrank();
+    }
+
+    function test_onConfidentialTransferReceived_rejectsNonTokenCaller() public {
+        vm.prank(attacker);
+        vm.expectRevert(VeyroInvoicePay.NotPaymentToken.selector);
+        ap.onConfidentialTransferReceived(address(0), attacker, euint64.wrap(bytes32(0)), "");
+    }
+
+    function test_remitTax_transfersEscrowAndClearsLedger() public {
+        _createInvoice(INV_A, vendorA, 500, 10_000e6);
+        vm.prank(employer);
+        ap.payInvoice(INV_A);
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 500e6);
+
+        address taxAuthority = makeAddr("taxAuthority");
+        vm.prank(employer);
+        ap.remitTax(taxAuthority);
+
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(taxAuthority), address(cUSDC), "taxAuthority"), 500e6);
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 0);
+    }
+
+    function test_remitTax_shortVaultLeavesEscrowIntact() public {
+        // Drain the 50,000 vault balance, then book WHT with a 100%-withholding invoice.
+        _createInvoice(INV_A, vendorA, 0, 50_000e6);
+        vm.prank(employer);
+        ap.payInvoice(INV_A);
+        _createInvoice(INV_B, vendorB, 10_000, 10_000e6);
+        vm.prank(employer);
+        ap.payInvoice(INV_B);
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 10_000e6);
+
+        address taxAuthority = makeAddr("taxAuthority");
+        vm.prank(employer);
+        ap.remitTax(taxAuthority);
+
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(taxAuthority), address(cUSDC), "taxAuthority"), 0);
+        assertEq(decrypt(ap.getTaxEscrow(), address(ap), "employer"), 10_000e6);
     }
 
     /// @dev External self-call wrapper so `vm.expectRevert` can catch SDK decryption reverts.

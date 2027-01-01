@@ -165,6 +165,7 @@ describe("business workspaces and usernames", () => {
     expect(actions.has("ORG_UPDATED")).toBe(true);
     const keys = collectKeyNames(audit.rows.map((row) => row.metadata));
     expect(keys.some((key) => /amount|gross|netPay|salary|plaintext/i.test(key))).toBe(false);
+    expect(keys.some((key) => /username|invoiceNumber|email|taxId|fullName|label/i.test(key))).toBe(false);
   });
 
   it("retired surfaces (members, approvals, auditors, disclosures, audit log page) are no longer routed", async () => {
@@ -217,6 +218,14 @@ describe("employees by username: add, claim, release", () => {
       taxBps: 800,
     });
     const kemi = created.body.employee;
+    expect(created.body.invite.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(Date.parse(created.body.invite.expiresAt)).toBeGreaterThan(Date.now());
+    const storedInvite = await h.db.query<{ token_hash: string }>(
+      "SELECT token_hash FROM employee_claim_invites WHERE employee_id = $1",
+      [kemi.id],
+    );
+    expect(storedInvite.rows[0]?.token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(storedInvite.rows[0]?.token_hash).not.toBe(created.body.invite.token);
 
     // Duplicate usernames collide with employees and businesses alike (global registry).
     const dupEmp = await h.post(`/api/v1/orgs/${org.id}/employees`, owner.token, {
@@ -293,7 +302,32 @@ describe("employees by username: add, claim, release", () => {
 
     expect((await h.get("/api/v1/me/employee", kemi.token)).body.items).toEqual([]);
 
-    const claimed = await h.post("/api/v1/claims/employee", kemi.token, { username: "@Kemi.OK" });
+    // Knowing the username is not enough, and a wrong token does not consume the real invite.
+    const usernameOnly = await h.post("/api/v1/claims/employee", fx.stranger.token, { username: "kemi.ok" });
+    expect(usernameOnly.status).toBe(403);
+    expect(usernameOnly.body.error).toBe("claim_invite_invalid");
+    const wrongToken = await h.post("/api/v1/claims/employee", fx.stranger.token, {
+      username: "kemi.ok",
+      inviteToken: "A".repeat(43),
+    });
+    expect(wrongToken.status).toBe(403);
+    expect(wrongToken.body.error).toBe("claim_invite_invalid");
+
+    // Reissuing revokes the first invite; only the newest token can claim.
+    const reissued = await h.post(`/api/v1/orgs/${fx.org.id}/employees/${employee.id}/claim-invite`, fx.owner.token);
+    expect(reissued.status).toBe(200);
+    expect(reissued.body.invite.token).not.toBe(added.body.invite.token);
+    const oldToken = await h.post("/api/v1/claims/employee", kemi.token, {
+      username: "kemi.ok",
+      inviteToken: added.body.invite.token,
+    });
+    expect(oldToken.status).toBe(403);
+    expect(oldToken.body.error).toBe("claim_invite_invalid");
+
+    const claimed = await h.post("/api/v1/claims/employee", kemi.token, {
+      username: "@Kemi.OK",
+      inviteToken: reissued.body.invite.token,
+    });
     expect(claimed.status).toBe(200);
     expect(claimed.body.organization).toMatchObject({ id: fx.org.id, name: "Acme Nigeria Ltd", username: "acme.ng" });
     expect(claimed.body.employee).toMatchObject({
@@ -301,8 +335,14 @@ describe("employees by username: add, claim, release", () => {
       username: "kemi.ok",
       claimStatus: "CLAIMED",
       walletAddress: kemi.address,
-      userId: kemi.userId,
     });
+    // Claim response is minimized: no directory PII or tax details.
+    expect(claimed.body.employee).not.toHaveProperty("fullName");
+    expect(claimed.body.employee).not.toHaveProperty("email");
+    expect(claimed.body.employee).not.toHaveProperty("taxId");
+    expect(claimed.body.employee).not.toHaveProperty("department");
+    expect(claimed.body.employee).not.toHaveProperty("taxBps");
+    expect(claimed.body.employee).not.toHaveProperty("userId");
 
     // Idempotent when the same wallet claims again; other wallets are blocked.
     const again = await h.post("/api/v1/claims/employee", kemi.token, { username: "kemi.ok" });
@@ -311,6 +351,14 @@ describe("employees by username: add, claim, release", () => {
     const stolen = await h.post("/api/v1/claims/employee", fx.stranger.token, { username: "kemi.ok" });
     expect(stolen.status).toBe(409);
     expect(stolen.body.error).toBe("claim_already_claimed");
+
+    const consumed = await h.post("/api/v1/claims/employee", fx.stranger.token, {
+      username: "kemi.ok",
+      inviteToken: reissued.body.invite.token,
+    });
+    expect(consumed.status).toBe(409);
+    expect(consumed.body.error).toBe("claim_already_claimed");
+    expect((await h.post(`/api/v1/orgs/${fx.org.id}/employees/${employee.id}/claim-invite`, fx.owner.token)).status).toBe(409);
 
     // The owner sees the claimed state and wallet.
     const listed = await h.get(`/api/v1/orgs/${fx.org.id}/employees/${employee.id}`, fx.owner.token);
@@ -357,8 +405,16 @@ describe("employees by username: add, claim, release", () => {
     expect((await h.get("/api/v1/me/employee", fx.employee.token)).body.items).toEqual([]);
     expect((await h.post(`/api/v1/orgs/${fx.org.id}/employees/${fx.employeeRec.id}/release-claim`, fx.employee.token)).status).toBe(403);
 
-    // The reserved username can be claimed by a different wallet.
-    const reclaimed = await h.post("/api/v1/claims/employee", newWallet.token, { username: "ada.ng" });
+    // Release does not reopen username-only claiming: the owner must issue a fresh invite.
+    const usernameOnly = await h.post("/api/v1/claims/employee", newWallet.token, { username: "ada.ng" });
+    expect(usernameOnly.status).toBe(403);
+    expect(usernameOnly.body.error).toBe("claim_invite_invalid");
+    const invite = await h.post(`/api/v1/orgs/${fx.org.id}/employees/${fx.employeeRec.id}/claim-invite`, fx.owner.token);
+    expect(invite.status).toBe(200);
+    const reclaimed = await h.post("/api/v1/claims/employee", newWallet.token, {
+      username: "ada.ng",
+      inviteToken: invite.body.invite.token,
+    });
     expect(reclaimed.status).toBe(200);
     expect(reclaimed.body.employee).toMatchObject({ claimStatus: "CLAIMED", walletAddress: newWallet.address });
 
@@ -374,9 +430,40 @@ describe("employees by username: add, claim, release", () => {
         .status,
     ).toBe(200);
     const approver = await h.signIn("approver");
-    const inactiveClaim = await h.post("/api/v1/claims/employee", approver.token, { username: "inactive.one" });
+    const inactiveClaim = await h.post("/api/v1/claims/employee", approver.token, { username: "inactive.one", inviteToken: inactiveRes.body.invite.token });
     expect(inactiveClaim.status).toBe(409);
     expect(inactiveClaim.body.message).toMatch(/not active/i);
+
+    // Expired invites fail closed; a reissued invite works.
+    const expiringRes = await h.post(`/api/v1/orgs/${fx.org.id}/employees`, fx.owner.token, {
+      username: "expiring.one",
+      fullName: "Expiring Invite",
+      taxBps: 0,
+    });
+    expect(expiringRes.status).toBe(201);
+    await h.db.query(
+      "UPDATE employee_claim_invites SET created_at = now() - interval '8 days', expires_at = now() - interval '1 day' WHERE employee_id = $1",
+      [expiringRes.body.employee.id],
+    );
+    const expiredClaim = await h.post("/api/v1/claims/employee", approver.token, {
+      username: "expiring.one",
+      inviteToken: expiringRes.body.invite.token,
+    });
+    expect(expiredClaim.status).toBe(403);
+    expect(expiredClaim.body.error).toBe("claim_invite_invalid");
+    const freshInvite = await h.post(
+      `/api/v1/orgs/${fx.org.id}/employees/${expiringRes.body.employee.id}/claim-invite`,
+      fx.owner.token,
+    );
+    expect(freshInvite.status).toBe(200);
+    expect(
+      (
+        await h.post("/api/v1/claims/employee", approver.token, {
+          username: "expiring.one",
+          inviteToken: freshInvite.body.invite.token,
+        })
+      ).status,
+    ).toBe(200);
   });
 });
 

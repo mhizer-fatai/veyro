@@ -12,7 +12,7 @@ Zero-plaintext backend for **Veyro** — private payroll and B2B payments on BNB
 - A **Business** belongs to the wallet that created it (`organizations.created_by`). That owner performs every business action — no roles, no second approver.
 - Every Business and Employee has a globally unique lowercase **`@username`** (3–30 chars, letters/digits/`.`/`_`/`-`, starts/ends alphanumeric) stored in the `usernames` registry.
   - **Business username** is chosen when the workspace is created. Other businesses add it as a business partner by typing that username.
-  - **Employee username** is reserved by the business. The employee claims it with their wallet → wallet is bound to the employee record.
+  - **Employee username** is reserved by the business. Creation/reissue returns a 256-bit private invite token once (7-day expiry, single-use; only its SHA-256 hash is stored). The employee claims with username + invite token → wallet is bound to the employee record. A username alone cannot claim. Existing pending employees need the owner to issue a fresh invite after the invite migration.
 - **Business partners (vendors)** are other Veyro Businesses, added by business username (`vendors.supplier_org_id`). No wallet address typing.
 - **Bills** (`invoices`) are raised by the buyer business against a business partner record. Confirmed bills and their payment status also appear in the business partner's **Get paid** view (`/orgs/:orgId/get-paid`).
 - **Single-owner Review & confirm:** no approvals table or approvals inbox.
@@ -66,7 +66,8 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 | Method | Path | Notes |
 |---|---|---|
 | `GET` | `/orgs/:orgId/employees` | Filters: `status`, `search` (username, name, wallet, email), `limit`, `offset` |
-| `POST` | `/orgs/:orgId/employees` | `{ username, fullName, email?, countryCode?, taxId?, department?, taxTemplateCode?, taxBps }` → 201; claim status `PENDING_CLAIM`, no wallet |
+| `POST` | `/orgs/:orgId/employees` | `{ username, fullName, email?, countryCode?, taxId?, department?, taxTemplateCode?, taxBps }` → 201 `{ employee, invite: { token, expiresAt } }`; claim status `PENDING_CLAIM`, no wallet. The plaintext invite token is returned once and never stored. |
+| `POST` | `/orgs/:orgId/employees/:employeeId/claim-invite` | Owner only: issue/reissue a private invite; revokes every earlier unused invite for that employee. 409 if already claimed or inactive. |
 | `GET` | `/orgs/:orgId/employees/:employeeId` | Includes `username`, `claimStatus` (`PENDING_CLAIM`/`CLAIMED`), nullable `walletAddress`, `claimedAt` |
 | `PATCH` | `/orgs/:orgId/employees/:employeeId` | Edit fields; `username` editable only while pending (409 once claimed) |
 | `POST` | `/orgs/:orgId/employees/:employeeId/release-claim` | Unlinks the wallet, releases the username claim → back to `PENDING_CLAIM` |
@@ -75,7 +76,7 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 
 | Method | Path | Notes |
 |---|---|---|
-| `POST` | `/claims/employee` | `{ username }` → `{ employee, organization }`. Errors: `404 claim_not_found`, `409 claim_wrong_type` (e.g. a business handle, with `details.accountType`), `409 claim_already_claimed`, `409 conflict` when the employee record is inactive. Idempotent for the same wallet. |
+| `POST` | `/claims/employee` | `{ username, inviteToken }` → `{ employee, organization }`. Rate-limited (10/minute by default). Errors: `404 claim_not_found`, `409 claim_wrong_type`, `409 claim_already_claimed`, `403 claim_invite_invalid` for missing/wrong/expired/revoked/consumed invite, `409 conflict` when inactive. Idempotent for the same already-claimed wallet (token no longer required on retry). |
 
 ### Business partners (other Veyro businesses)
 
@@ -104,7 +105,7 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 
 | Method | Path | Notes |
 |---|---|---|
-| `POST` | `/orgs/:orgId/invoices` | `{ onchainInvoiceId, referenceHash, invoiceNumber, vendorId, poNumber?, dueDate?, whtBps?, amountHandle?, whtHandle?, netHandle?, txHashCreated?, attachment? }` → 201 DRAFT; active business partner required; WHT defaults from business partner |
+| `POST` | `/orgs/:orgId/invoices` | `{ onchainInvoiceId, referenceHash, referenceSalt?, invoiceNumber, vendorId, poNumber?, dueDate?, whtBps?, amountHandle?, whtHandle?, netHandle?, txHashCreated?, attachment? }` → 201 DRAFT; active business partner required; WHT defaults from business partner |
 | `GET` | `/orgs/:orgId/invoices` | Filter `status` = DRAFT / APPROVED / PAID / CANCELLED, `vendorId`; pagination |
 | `POST` | `/orgs/:orgId/invoices/batch-pay` | `{ invoiceIds, txHash }` — all must be APPROVED; atomic |
 | `GET` | `/orgs/:orgId/invoices/:invoiceId` | Includes E2EE `attachment` blob if present |
@@ -140,7 +141,7 @@ Unchanged: `GET /health`, `GET /health/db`, `GET /relayer/status`, `POST /relaye
 
 ### Error envelope
 
-`{ error, message, details? }`. Existing codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `rate_limited` 429, `service_unavailable` / `relayer_underfunded` 503, `upstream_error` 502, `internal_error` 500. New v2 codes: `username_taken` 409, `claim_not_found` 404, `claim_wrong_type` 409 (`details.accountType`), `claim_already_claimed` 409, `business_not_found` 404.
+`{ error, message, details? }`. Existing codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `rate_limited` 429, `service_unavailable` / `relayer_underfunded` 503, `upstream_error` 502, `internal_error` 500. New v2 codes: `username_taken` 409, `claim_not_found` 404, `claim_wrong_type` 409 (`details.accountType`), `claim_already_claimed` 409, `claim_invite_invalid` 403, `business_not_found` 404.
 
 ### On-chain verification (always on)
 
@@ -177,7 +178,7 @@ Vault events are applied only to records of the business that owns the vault: a 
 cp .env.example .env    # secrets only: DATABASE_URL, JWT_SECRET (+ optional relayer key, RPC)
 npm run migrate         # applies 001 → 005
 npm run dev             # http://localhost:4000 · Swagger /docs  (indexer and verifier always run)
-npm test                # 8 Vitest suites, 56 tests (PGlite in-memory, no DB needed)
+npm test                # 8 Vitest suites, 57 tests (PGlite in-memory, no DB needed)
 npm run typecheck
 npm run build
 npm run start:deploy    # production start: applies pending migrations, then runs dist/index.js
@@ -191,7 +192,7 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ### Test coverage after v2
 
-- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, **idempotent signup retry by the same owner** (returns the same business; another wallet still gets `username_taken`), owner-only guards, retired routes 404, employee add/claim/release, business partner lookup by business username, business partner rename sync, audit metadata assertions, employer `payrollVaultAddress` and vault creation blocks on `/me/employee`.
+- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, **idempotent signup retry by the same owner** (returns the same business; another wallet still gets `username_taken`), owner-only guards, retired routes 404, employee add/private-invite claim (hash-at-rest, wrong/expired/reissued/consumed token rejection)/release, business partner lookup by business username, business partner rename sync, audit metadata assertions, employer `payrollVaultAddress` and vault creation blocks on `/me/employee`.
 - `payroll.test.ts` — draft creation from handles + claimed employees, unclaimed/inactive/foreign employee rejection, single-owner lifecycle, failed 1-bit proof handling, cancellation, listing/pagination, executed-payslip portal visibility.
 - `invoices.test.ts` — bill drafts & WHT defaults, E2EE attachment validation, confirm/pay, atomic batch settlement, cancellation rules, Get paid visibility/summary/isolation (incl. `buyerInvoicePayAddress` and its creation block), bidirectional B2B.
 - `chain-verification.test.ts` — scripted on-chain verifier: unverifiable hashes rejected without state change, verified events accepted, handles/timestamps taken from chain events, certify answer mismatch rejected, missing vault refused, batch atomicity, verified create/cancel.

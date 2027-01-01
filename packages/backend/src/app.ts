@@ -10,6 +10,7 @@ import { appDb } from "./db/pool.js";
 import type { Db } from "./db/types.js";
 import { PgAuthStore, type AuthStore } from "./auth/store.js";
 import { registerErrorHandlers } from "./middleware/error-handler.js";
+import { loggerOptions } from "./http/logging.js";
 import { createServices } from "./services/index.js";
 import { createViemChainVerifier, type ChainVerifier } from "./services/chain-verifier.js";
 import { createViemRelayerChain } from "./services/relayer-chain.js";
@@ -30,6 +31,7 @@ import { relayerRoutes } from "./routes/relayer.js";
 export interface RateLimitOverrides {
   authNonceMax?: number;
   relayerGasMax?: number;
+  claimMax?: number;
   timeWindow?: number | string;
 }
 
@@ -53,7 +55,7 @@ export interface BuildAppOptions {
  */
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: env.NODE_ENV === "test" ? false : { level: "info" },
+    logger: loggerOptions(env.NODE_ENV),
     // The hosted backend sits behind its host's proxy (Render): the real client address arrives
     // in X-Forwarded-For, and the per-address rate limits on sign-in and the Gas Station must see
     // it — otherwise every visitor would share one bucket.
@@ -87,6 +89,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       max: options.rateLimits?.relayerGasMax ?? 6,
       timeWindow: options.rateLimits?.timeWindow ?? "1 minute",
     },
+    claim: {
+      max: options.rateLimits?.claimMax ?? 10,
+      timeWindow: options.rateLimits?.timeWindow ?? "1 minute",
+    },
   };
   const ctx: RouteContext = { db, services, rateLimits };
 
@@ -114,7 +120,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         { name: "payroll", description: "Confidential payroll runs, owner Review & confirm, 1-bit budget proof" },
         { name: "invoices", description: "B2B bills, confirmation, payment and batch settlement" },
         { name: "get-paid", description: "Incoming bills other businesses have sent to this business" },
-        { name: "claims", description: "Employee @username claims (wallet binding)" },
+        { name: "claims", description: "Employee invite-token claims (wallet binding)" },
         { name: "me", description: "Wallet-scoped employee views (payslips, employments)" },
         { name: "relayer", description: "Gas Station tBNB relayer" },
       ],

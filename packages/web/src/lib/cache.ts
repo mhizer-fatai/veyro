@@ -3,7 +3,7 @@ import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persi
 import type { Persister } from "@tanstack/react-query-persist-client";
 
 /** Bump when the shape of a cached query changes: saved caches from older versions are thrown away. */
-export const CACHE_VERSION = "veyro-cache-v1";
+export const CACHE_VERSION = "veyro-cache-v2";
 /** How long a saved cache may be restored on a later visit. Each query is still refetched in the background as usual. */
 export const CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
 /** Where the public query cache is kept between visits. */
@@ -15,17 +15,30 @@ const CHAIN_READS = new Set(["readContract", "readContracts", "balance"]);
 /**
  * Which queries are kept in the browser between visits.
  *
- * Only public data: the business profile, directory and records (metadata and ciphertext handles,
- * never an amount) and plain contract reads. Everything else stays in memory: the Zama SDK's
- * queries (`zama.decryption` holds decrypted amounts), the log scans (they keep their own saved
- * cursor), the catch-up posts and the Gas Station status.
+ * Only plain contract reads: public statuses, addresses, handles and permissions.
+ * Company profile/directory/record queries stay in memory because they contain
+ * names, emails, departments, invoice numbers, due dates and other metadata.
+ * The Zama SDK's queries, log scans, catch-up posts and Gas Station status also
+ * stay out of persisted storage.
  */
 export function isPersistedQuery(queryKey: readonly unknown[]): boolean {
-  const [first, second] = queryKey;
-  if (typeof first !== "string") return false;
-  if (CHAIN_READS.has(first)) return true;
-  if (first === "company") return second !== "gas" && !queryKey.includes("catch-up");
-  return false;
+  const [first] = queryKey;
+  return typeof first === "string" && CHAIN_READS.has(first);
+}
+
+/** Removes persisted query/activity data. Called on sign-out and wallet change. */
+export function clearPersistedCache(storage: Storage | undefined = cacheStorage()): void {
+  if (!storage) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key === CACHE_KEY || key?.startsWith("veyro.activity.")) keys.push(key);
+    }
+    for (const key of keys) storage.removeItem(key);
+  } catch {
+    // Private browsing / disabled storage: there is nothing durable to clear.
+  }
 }
 
 /** A query is saved only when it succeeded and carries data. */

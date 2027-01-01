@@ -1,14 +1,14 @@
 import { KeyRound, Wallet as WalletIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, Navigate, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { useConnection, useDisconnect } from "wagmi";
 import { useAccount, useClaim, useCreateCompany, useCreateVaults, useSignIn, type Company, type Side } from "../lib/account";
 import { codeOf } from "../lib/api";
 import { countries } from "../lib/countries";
 import { shorten } from "../lib/payroll";
 import { explain } from "../lib/tx";
-import { cleanUsername, usernameProblem } from "../lib/username";
+import { cleanUsername, inviteTokenFromHash, usernameProblem } from "../lib/username";
 import { Button, buttonLook, Field, Handle, Problem } from "../ui";
 import { linkLook } from "../ui/Access";
 import { Choices } from "../ui/Choices";
@@ -20,11 +20,13 @@ const isSide = (text: string | null): text is Side => text === "business" || tex
 /** The way in: what you use Veyro for, your wallet, then the one thing each account needs. A wallet that has an account goes straight to it. */
 export function Start() {
   const [params] = useSearchParams();
+  const { hash } = useLocation();
   const picked = params.get("as"), as = isSide(picked) ? picked : undefined;
   const { login } = useSignIn();
   const { status } = useConnection();
   const { side, has, jobs, isLoading, error, refetch, want } = useAccount();
   const claiming = cleanUsername(params.get("claim") ?? "");
+  const inviteToken = inviteTokenFromHash(hash);
   const [claimed, setClaimed] = useState(false); // the page then says who they were linked to, before their account opens
   const newClaim = as === "employee" && !!claiming && !jobs.some((job) => job.username === claiming);
   const done = !!login && !isLoading && !claimed && !newClaim && (as ? has[as] : !!side);
@@ -39,7 +41,7 @@ export function Start() {
           : status === "reconnecting" || (login && isLoading) ? <p role="status" className="text-center text-muted">Opening your account</p>
           : !as ? <Choose />
           : !login ? <Connect as={as} claiming={claiming} />
-          : as === "business" ? <NewBusiness /> : <Claim first={claiming} onDone={() => setClaimed(true)} />}
+          : as === "business" ? <NewBusiness /> : <Claim first={claiming} firstInvite={inviteToken} onDone={() => setClaimed(true)} />}
       </main>
     </div>
   );
@@ -178,26 +180,29 @@ function claimProblem(error: Error, name: string) {
     case "claim_not_found": case "not_found": return `No invitation found for @${name}. Check the spelling, or ask your employer to add @${name} in Veyro.`;
     case "claim_wrong_type": return `@${name} belongs to a business, not to an employee. To run a business yourself, choose "I run a business" below.`;
     case "claim_already_claimed": return `Someone already claimed @${name}. If that was you, sign in with the wallet you used. If it was not, ask your employer to release the username.`;
+    case "claim_invite_invalid": return `This invite link for @${name} is invalid or has expired. Ask your employer to send a new invite link.`;
     default: return explain(error);
   }
 }
 
-function Claim({ first, onDone }: { first: string; onDone: () => void }) {
+function Claim({ first, firstInvite, onDone }: { first: string; firstInvite: string; onDone: () => void }) {
   const claim = useClaim();
   const queries = useQueryClient();
   const { want } = useAccount();
   const { go } = useGo();
   const [name, setName] = useState(first);
+  const [invite, setInvite] = useState(firstInvite);
   const [problem, setProblem] = useState<string | null>(null);
   const [asked, setAsked] = useState("");
   const [opening, setOpening] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const wrong = usernameProblem(name), clean = cleanUsername(name);
+    const wrong = usernameProblem(name) ?? (invite.trim() ? null : "Open the private invite link your employer sent, or paste its invite code");
+    const clean = cleanUsername(name);
     setProblem(wrong);
     if (wrong) return;
     setAsked(clean);
-    claim.mutate(clean, { onSuccess: onDone });
+    claim.mutate({ username: clean, inviteToken: invite.trim() }, { onSuccess: onDone });
   };
   const open = async () => {
     setOpening(true);
@@ -213,9 +218,10 @@ function Claim({ first, onDone }: { first: string; onDone: () => void }) {
   );
   return (
     <Card title="Claim your username">
-      <p className="mt-2 text-muted">Your employer added a username for you. Enter it to link this wallet.</p>
+      <p className="mt-2 text-muted">Your employer added a username for you. Open their private invite link to link this wallet. The username alone is not enough.</p>
       <form onSubmit={submit} noValidate className="mt-5 grid gap-4">
         <Field id="claim" label="Employee username" problem={problem ?? (claim.error && claimProblem(claim.error, asked))}>{(props) => <Handle {...props} value={name} onChange={(e) => { setName(e.target.value); setProblem(null); claim.reset(); }} />}</Field>
+        <Field id="invite" label="Invite code" hint="Filled in by your employer's private invite link.">{(props) => <input {...props} value={invite} autoComplete="off" spellCheck={false} onChange={(e) => { setInvite(e.target.value); setProblem(null); claim.reset(); }} />}</Field>
         <Button type="submit" className="h-12" disabled={claim.isPending}>{claim.isPending ? "Checking" : "Claim username"}</Button>
       </form>
       <Change as="employee" />

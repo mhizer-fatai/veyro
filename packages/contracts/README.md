@@ -27,7 +27,7 @@ Token facts worth knowing (as of Dec 2026):
 |---|---|
 | `VeyroVaults.sol` | Holds the immutable token address. `createBusinessVaults()` deploys one `VeyroPayrollVault` and one `VeyroInvoicePay`, both owned by the calling business wallet; registry maps business → vaults; emits `BusinessVaultsCreated`. |
 | `VeyroPayrollVault.sol` | Per-business confidential payroll vault. Encrypted gross salaries (`externalEuint64` + ZK input proof) → homomorphic PAYE (`tax = floor(gross × bps / 10 000)`, `net = gross − tax`) → encrypted totals → encrypted budget cap and 1-bit KMS-certified `withinBudget` proof → confidential batch payouts through the ERC-7984 token → encrypted statutory tax escrow. Owner-only `pause` / `unpause` emergency stop. |
-| `VeyroInvoicePay.sol` | Per-business confidential accounts-payable vault. Encrypted B2B invoices → homomorphic WHT split → single or atomic batch settlement in the ERC-7984 token → encrypted WHT escrow. Owner-only `pause` / `unpause`. |
+| `VeyroInvoicePay.sol` | Per-business confidential accounts-payable vault. Encrypted B2B invoices → homomorphic WHT split → single or batch settlement (max 10, status-atomic) in the ERC-7984 token → encrypted WHT escrow ledger; ERC-7984 receiver hook for funding. Owner-only `pause` / `unpause`. |
 | `interfaces/IConfidentialTokenWrappersRegistry.sol` | Minimal interface to Zama's Wrappers Registry used by the deploy script. |
 
 Removed in v2: `VeyroComplianceACL.sol`, auditor grants, selective disclosures, maker/checker operators.
@@ -61,8 +61,8 @@ A run can be cancelled from `CREATED` or `CERTIFIED`; `EXECUTED` is terminal. If
 
 1. Business converts USDC → cUSDCMock and sends an encrypted deposit to its invoice vault: `cUSDCMock.confidentialTransfer(invoicePay, encryptedAmount, inputProof)`.
 2. Browser encrypts the bill total; `invoicePay.createInvoice(invoiceId, referenceHash, vendor, whtBps, encryptedAmount, inputProof)` computes WHT and net homomorphically.
-3. Owner settles: `invoicePay.payInvoice(invoiceId)` or `invoicePay.payInvoiceBatch(invoiceIds[])` (atomic — any non-payable invoice reverts the whole batch).
-4. Vendor decrypts its own invoice amount/WHT/net; WHT accrues in the encrypted tax escrow.
+3. Owner settles: `invoicePay.payInvoice(invoiceId)` or `invoicePay.payInvoiceBatch(invoiceIds[])` (max 10; any non-payable invoice reverts the whole batch). Duplicate invoice reference hashes and duplicate employees in a payroll run are rejected; tax/WHT uses overflow-safe decomposition for the full `euint64` range.
+4. Vendor decrypts its own invoice amount/WHT/net; WHT accrues in the encrypted tax escrow ledger. The owner can `remitTax(recipient)` on either vault; the ledger is reduced only by the actual transferred amount, so a short vault leaves escrow intact. Escrow is not segregated from operating funds before remittance.
 
 ### 4. Emergency stop
 
@@ -84,11 +84,11 @@ Tests use `@fhevm/forge`'s `TestFhevm` (in-memory FHEVM host) with real encrypte
 | Suite | Tests | Covers |
 |---|---|---|
 | `test/VeyroVaults.t.sol` | 6 | `VeyroVaults` deployment, one pair per business, ownership, registry, event, end-to-end payroll + invoice through business vaults, cross-business isolation |
-| `test/VeyroPayrollVault.t.sol` | 21 | homomorphic PAYE, input validation, ACL isolation, owner-only matrix, budget proof (pass / fail / forged / replay), execution + escrow, multi-run invariants, fuzz tax math, pause rules, ERC-7984 receiver hook |
-| `test/VeyroInvoicePay.t.sol` | 16 | homomorphic WHT, validation, ACL isolation, owner-only matrix, single + atomic batch settlement, cancellation rules, escrow invariant, 0% / 100% boundaries, fuzz WHT math, pause rules |
+| `test/VeyroPayrollVault.t.sol` | 24 | homomorphic PAYE, input validation, ACL isolation, owner-only matrix, budget proof (pass / fail / forged / replay), execution + escrow, multi-run invariants, fuzz tax math, pause rules, ERC-7984 receiver hook, duplicate employee, tax remit success/short, full-range tax fuzz |
+| `test/VeyroInvoicePay.t.sol` | 22 | homomorphic WHT, validation, ACL isolation, owner-only matrix, single + atomic batch settlement, cancellation rules, escrow invariant, 0% / 100% boundaries, full-range fuzz WHT math, pause rules, duplicate reference, batch bound, receiver hook, tax remit success/short |
 | `test/ConfidentialToken.t.sol` | 8 | test-fixture wrapper: wrap, confidential transfer, insufficient balance, public-decrypt unwrap, faucet cooldown |
 
-Contract sizes (EIP-170 limit 24,576 B): `VeyroVaults` 21,154 B · `VeyroPayrollVault` 10,407 B · `VeyroInvoicePay` 5,653 B.
+Contract sizes must be re-measured with Foundry after the latest source changes (EIP-170 limit 24,576 B); previously measured `VeyroVaults` was 21,154 B.
 
 ## Deploy to BNB Smart Chain Testnet (Chain ID 97)
 
@@ -117,8 +117,8 @@ forge script script/DeployVeyro.s.sol:DeployVeyro --rpc-url $BSC_TESTNET_RPC_URL
 ## Security notes
 
 - Every state-changing function is `onlyOwner`; ownership is the business wallet itself. No admin can act for another business.
-- State is updated before external token calls (checks-effects-interactions); batch settlement reverts atomically.
-- Handles are ACL-scoped per party (see `SPEC.md` §6); the only public decryption is the single 1-bit budget result.
-- `paymentToken.confidentialTransfer` silently transfers `0` on insufficient balance (ERC-7984 semantics). The app therefore pre-checks the vault's available funds from public deposit/payment events before enabling "Pay"; large external deposits it cannot read are surfaced with a warning.
+- State is updated before external token calls (checks-effects-interactions); batch status changes revert atomically. That is not guaranteed economic settlement under underfunding (see next point).
+- Handles are ACL-scoped per party with staged recipient access (see `SPEC.md` §6): owner-only at creation, employee/vendor only after execution/payment. The only public decryption is the single 1-bit budget result. Invoice `referenceHash` is a salted commitment; the salt stays off-chain.
+- `paymentToken.confidentialTransfer` silently transfers `0` on insufficient balance (ERC-7984 semantics). The app pre-checks gross funds (net + reserved tax) before enabling "Pay", but the contracts do not yet enforce solvency on-chain: a direct call or post-check balance change can mark an obligation paid/executed while a recipient receives zero and escrow still accrues. Staged fix: encrypted reservation + one-bit solvency certificate bound to obligation/epoch, certified before execution, with underfunded/partial/concurrent tests. Already-deployed vaults do not gain new source features (`remitTax`, receiver hook, guards) until new vaults are created from a redeployed factory.
 - KMS public decryption proofs are verified on-chain and each run can be certified at most once.
 - The current deployment has not been audited by a third party; `SPEC.md` §7 tracks invariants covered by tests.

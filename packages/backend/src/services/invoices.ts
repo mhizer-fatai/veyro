@@ -1,3 +1,4 @@
+import { encodePacked, getAddress, keccak256, type Address, type Hex } from "viem";
 import type { Db } from "../db/types.js";
 import type { AuthContext } from "../auth/guard.js";
 import type { MembershipContext } from "./organizations.js";
@@ -16,6 +17,29 @@ import { resolveVaultAddress } from "./vault-address.js";
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MiB E2EE blob
 
+/** Domain separator for salted invoice-reference commitments. Keep in sync with the web client. */
+export const INVOICE_REFERENCE_DOMAIN = "veyro.invoice-reference.v1";
+
+export function invoiceReferenceCommitment(input: {
+  salt: string;
+  vendorWallet: string;
+  invoiceNumber: string;
+  dueDate?: string | null;
+}): string {
+  return keccak256(
+    encodePacked(
+      ["string", "address", "string", "string", "bytes32"],
+      [
+        INVOICE_REFERENCE_DOMAIN,
+        getAddress(input.vendorWallet) as Address,
+        input.invoiceNumber.trim(),
+        input.dueDate ?? "",
+        input.salt as Hex,
+      ],
+    ),
+  );
+}
+
 function decodeBase64Strict(value: string, field: string): Buffer {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length % 4 !== 0) {
     throw new BadRequestError(`${field} must be valid base64`);
@@ -26,6 +50,7 @@ function decodeBase64Strict(value: string, field: string): Buffer {
 export interface CreateInvoiceInput {
   onchainInvoiceId: string;
   referenceHash: string;
+  referenceSalt?: string | null;
   invoiceNumber: string;
   vendorId: string;
   poNumber?: string | null;
@@ -69,6 +94,25 @@ export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier })
 
       const whtBps = input.whtBps ?? vendor.whtBps;
 
+      // If the client supplies the private salt, prove the public reference is
+      // the salted commitment (not an unsalted/guessable invoice-number hash).
+      // Legacy/random references without a salt remain accepted for recovery
+      // flows where the original salt is unavailable.
+      if (input.referenceSalt) {
+        if (!vendor.walletAddress) {
+          throw new BadRequestError("Business partner wallet is required to verify the invoice reference commitment");
+        }
+        const expected = invoiceReferenceCommitment({
+          salt: input.referenceSalt,
+          vendorWallet: vendor.walletAddress,
+          invoiceNumber: input.invoiceNumber,
+          dueDate: input.dueDate ?? null,
+        });
+        if (expected.toLowerCase() !== input.referenceHash.toLowerCase()) {
+          throw new BadRequestError("Invoice reference commitment does not match the private salt");
+        }
+      }
+
       try {
         return await db.transaction(async (tx) => {
           // When the bill says it came from a transaction, its handles are read from that
@@ -85,6 +129,7 @@ export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier })
             vendorId: vendor.id,
             onchainInvoiceId: input.onchainInvoiceId,
             referenceHash: input.referenceHash,
+            referenceSalt: input.referenceSalt ?? null,
             invoiceNumber: input.invoiceNumber,
             poNumber: input.poNumber ?? null,
             dueDate: input.dueDate ?? null,
@@ -106,7 +151,6 @@ export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier })
             entityType: "INVOICE",
             entityId: invoice.id,
             metadata: {
-              invoiceNumber: invoice.invoiceNumber,
               vendorId: vendor.id,
               supplierOrgId: vendor.supplierOrgId,
               onchainInvoiceId: invoice.onchainInvoiceId,
@@ -156,7 +200,7 @@ export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier })
           action: "INVOICE_CONFIRMED",
           entityType: "INVOICE",
           entityId: invoice.id,
-          metadata: { invoiceNumber: invoice.invoiceNumber, vendorId: invoice.vendorId },
+          metadata: { vendorId: invoice.vendorId },
         });
         return updated!;
       });
@@ -189,7 +233,7 @@ export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier })
           action: "INVOICE_PAID",
           entityType: "INVOICE",
           entityId: invoice.id,
-          metadata: { txHash: input.txHash, invoiceNumber: invoice.invoiceNumber },
+          metadata: { txHash: input.txHash },
         });
         return updated!;
       });

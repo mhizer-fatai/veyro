@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "./harness.js";
 import { approvedInvoice, invoiceBody, setupOrg } from "./flows.js";
+import { invoiceReferenceCommitment } from "../services/invoices.js";
 
 const harnesses: Harness[] = [];
 async function newHarness(): Promise<Harness> {
@@ -81,6 +82,47 @@ describe("bills: creation, attachments and validation", () => {
     const inactive = await h.post(`/api/v1/orgs/${orgId}/invoices`, fx.owner.token, invoiceBody(h, fx));
     expect(inactive.status).toBe(400);
     expect(inactive.body.message).toMatch(/not active/i);
+  });
+
+  it("verifies salted reference commitments and never returns the private salt", async () => {
+    const h = await newHarness();
+    const fx = await setupOrg(h);
+    const salt = `0x${"ab".repeat(32)}`;
+    const invoiceNumber = "INV-SALTED-001";
+    const dueDate = "2027-02-15";
+    const referenceHash = invoiceReferenceCommitment({
+      salt,
+      vendorWallet: fx.vendorRec.walletAddress,
+      invoiceNumber,
+      dueDate,
+    });
+    const created = await h.post(
+      `/api/v1/orgs/${fx.org.id}/invoices`,
+      fx.owner.token,
+      invoiceBody(h, fx, { invoiceNumber, dueDate, referenceHash, referenceSalt: salt }),
+    );
+    expect(created.status).toBe(201);
+    expect(created.body.invoice.referenceHash).toBe(referenceHash);
+    expect(created.body.invoice).not.toHaveProperty("referenceSalt");
+
+    const stored = await h.db.query<{ reference_salt: string | null }>(
+      "SELECT reference_salt FROM invoices WHERE id = $1",
+      [created.body.invoice.id],
+    );
+    expect(stored.rows[0]?.reference_salt).toBe(salt);
+
+    const mismatch = await h.post(
+      `/api/v1/orgs/${fx.org.id}/invoices`,
+      fx.owner.token,
+      invoiceBody(h, fx, {
+        invoiceNumber: "INV-SALTED-002",
+        dueDate,
+        referenceHash,
+        referenceSalt: salt,
+      }),
+    );
+    expect(mismatch.status).toBe(400);
+    expect(mismatch.body.message).toMatch(/commitment/i);
   });
 
   it("stores E2EE attachments as opaque bytes and rejects malformed base64, bad IVs and empty ciphertext", async () => {

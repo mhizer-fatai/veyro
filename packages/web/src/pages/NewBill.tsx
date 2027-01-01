@@ -8,7 +8,7 @@ import { invoicePayAbi } from "../generated/abi";
 import { CHAIN_ID } from "../lib/chain";
 import { inks } from "../lib/dashboard";
 import { useAddInvoiceRecord, useInvoiceRecords, useSuppliers, type Supplier } from "../lib/account";
-import { inDays } from "../lib/invoices";
+import { inDays, invoiceReferenceCommitment, newInvoiceReferenceSalt } from "../lib/invoices";
 import { newRunId, parseAmount, parseRate, taxOf } from "../lib/payroll";
 import { useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
@@ -66,14 +66,23 @@ function Form({ address, suppliers }: { address: Address; suppliers: Supplier[] 
     e.preventDefault();
     setTried(true);
     if (Object.values(problems).some(Boolean) || !supplier || amount === null || rate === null || !invoicePay) return;
-    // Both are random. An id made from the number could be guessed, and would tell the public which bill this is.
-    const id = newRunId(), reference = newRunId();
+    // The id is random and the public reference is a salted commitment, never
+    // an unsalted hash of the guessable bill number. The salt stays in the
+    // private backend record so the commitment can be verified off-chain.
+    const id = newRunId();
+    const referenceSalt = newInvoiceReferenceSalt();
+    const reference = invoiceReferenceCommitment({
+      salt: referenceSalt,
+      vendorWallet: getAddress(supplier.walletAddress!),
+      invoiceNumber: draft.number.trim(),
+      dueDate: draft.due,
+    });
     const done = await run(async (s) => {
       s("Encrypting on this device");
       const { encryptedValues, inputProof } = await encrypt.mutateAsync({ values: [{ type: "euint64", value: amount }], contractAddress: invoicePay, userAddress: address });
       s("Confirm in your wallet");
       return write({ address: invoicePay, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "createInvoice", args: [id, reference, getAddress(supplier.walletAddress!), rate, encryptedValues[0]!, inputProof] });
-    }, (s, tx) => { s("Saving to your records"); return addRecord.mutateAsync({ id, tx, vendorId: supplier.id, invoiceNumber: draft.number.trim(), dueDate: draft.due }); });
+    }, (s, tx) => { s("Saving to your records"); return addRecord.mutateAsync({ id, tx, vendorId: supplier.id, invoiceNumber: draft.number.trim(), dueDate: draft.due, referenceSalt }); });
     if (done) go(`/app/bills/${id}?view=private&bills=${invoicePay}`, "match");
   };
 

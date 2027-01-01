@@ -14,3 +14,7 @@ fs_permissions = [{ access = "read-write", path = "./deployments" }]
 [rpc_endpoints]
 bsc_testnet = "${BSC_TESTNET_RPC_URL}"
 localhost = "http://127.0.0.1:8545"
+
+[lint]
+# Foundry 1.11 solar lint reports false positives in OpenZeppelin confidential contracts; compilation/tests remain authoritative.
+lint_on_build = false

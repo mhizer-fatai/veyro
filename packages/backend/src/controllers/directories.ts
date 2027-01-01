@@ -29,7 +29,7 @@ export async function createEmployee(
   orgId: string,
   body: CreateEmployeeInput,
 ) {
-  return { employee: await service.createEmployee(auth, orgId, body) };
+  return service.createEmployee(auth, orgId, body);
 }
 
 export async function updateEmployee(
@@ -49,6 +49,15 @@ export async function releaseEmployeeClaim(
   employeeId: string,
 ) {
   return { employee: await service.releaseEmployeeClaim(auth, orgId, employeeId) };
+}
+
+export async function issueEmployeeClaimInvite(
+  service: DirectoriesService,
+  auth: AuthContext,
+  orgId: string,
+  employeeId: string,
+) {
+  return service.issueEmployeeClaimInvite(auth, orgId, employeeId);
 }
 
 export async function listMyEmployeeProfiles(service: DirectoriesService, auth: AuthContext) {

@@ -1,11 +1,59 @@
-import type { Hex } from "viem";
+import { encodePacked, keccak256, type Address, type Hex } from "viem";
 import { formatAmount, reviewStep, toneOf, type Review, type Tone } from "./payroll";
 import type { Task } from "./dashboard";
 import type { RunTxs } from "./runs";
 
 export const INVOICE = { NONE: 0, CREATED: 1, PAID: 2, CANCELLED: 3 } as const;
+
+/** Domain separator for salted invoice-reference commitments. Keep in sync with the backend verifier. */
+export const INVOICE_REFERENCE_DOMAIN = "veyro.invoice-reference.v1";
+
+/** A fresh 256-bit salt for one invoice reference commitment. */
+export function newInvoiceReferenceSalt(): Hex {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return `0x${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}` as Hex;
+}
+
+/**
+ * Salted commitment to private invoice metadata for the public chain.
+ * Never hash the invoice number alone: numbers are low-entropy and guessable.
+ * The salt is sent only to Veyro's private backend record, never on-chain.
+ */
+export function invoiceReferenceCommitment(input: {
+  salt: Hex;
+  vendorWallet: Address;
+  invoiceNumber: string;
+  dueDate?: string | null;
+}): Hex {
+  return keccak256(
+    encodePacked(
+      ["string", "address", "string", "string", "bytes32"],
+      [INVOICE_REFERENCE_DOMAIN, input.vendorWallet, input.invoiceNumber.trim(), input.dueDate ?? "", input.salt],
+    ),
+  );
+}
 /** One transaction pays at most this many, so it stays inside the network's limit for encrypted math. */
 export const MAX_BATCH = 10;
+
+/** The explicit batch selection, defaulting to the first MAX_BATCH ready bills. */
+export function batchSelection<T extends string>(ids: readonly T[], selected: ReadonlySet<T> | null, max = MAX_BATCH): Set<T> {
+  if (!selected) return new Set(ids.slice(0, max));
+  return new Set(ids.filter((id) => selected.has(id)).slice(0, max));
+}
+
+/** Toggles one bill without ever exceeding the batch cap or auto-selecting another bill. */
+export function toggleBatchSelection<T extends string>(
+  ids: readonly T[],
+  selected: ReadonlySet<T> | null,
+  id: T,
+  max = MAX_BATCH,
+): Set<T> {
+  const next = batchSelection(ids, selected, max);
+  if (next.has(id)) next.delete(id);
+  else if (ids.includes(id) && next.size < max) next.add(id);
+  return next;
+}
 
 /** A bill in the business's records. Its amount is only ever on the chain, encrypted. */
 export type InvoiceRecord = {
@@ -73,7 +121,7 @@ export function missingInvoicePosts(status: number, record: InvoiceRecord, txs: 
   return !path ? [] : txHash ? [{ path: `${record.id}/${path}`, body: { txHash } }] : null;
 }
 
-type Item = { id: Hex; name: string; status: number; due?: string | null; net?: bigint; review: Review };
+type Item = { id: Hex; name: string; status: number; due?: string | null; gross?: bigint; review: Review };
 
 /** What bills need from the owner now. Bills that can be paid together make one task. `left` is the money for bills, once amounts are unlocked. */
 export function invoiceTasks(items: Item[], left?: bigint): Task[] {
@@ -81,7 +129,7 @@ export function invoiceTasks(items: Item[], left?: bigint): Task[] {
   const page = (item: Item) => `/app/bills/${item.id}?view=private`;
   const note = (item: Item) => dueNote(item.due, item.status)?.text ?? "No due date";
   const ready = open.filter((item) => item.review === "confirmed");
-  const need = ready.reduce<bigint | undefined>((sum, item) => (sum === undefined || item.net === undefined ? undefined : sum + item.net), 0n);
+  const need = ready.reduce<bigint | undefined>((sum, item) => (sum === undefined || item.gross === undefined ? undefined : sum + item.gross), 0n);
   const lacks = left !== undefined && need !== undefined && need > left ? need - left : 0n;
   const [first] = ready;
   return [

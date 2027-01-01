@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address, Hex, PublicClient } from "viem";
 import { useConnection, usePublicClient, useSignMessage, useSwitchChain } from "wagmi";
 import { invoicePayAbi, payrollVaultAbi, veyroVaultsAbi } from "../generated/abi";
@@ -10,11 +10,13 @@ import { RUN, type RunState } from "./payroll";
 import { missingPosts, type RunRecord } from "./records";
 import { useRunTxs, useTxs, type Invoice } from "./runs";
 import { useSend } from "./tx";
+import { clearPersistedCache } from "./cache";
 
 export type Side = "business" | "employee";
 /** A business and its public name on Veyro. Other businesses use the username to pay it. Its own two vaults are created through VeyroVaults. */
 export type Company = { id: string; name: string; username: string; countryCode: string; payrollVaultAddress: string | null; invoicePayAddress: string | null; payrollVaultCreatedBlock?: number | null; invoicePayCreatedBlock?: number | null };
 export type Employee = { id: string; username: string; walletAddress: string | null; claimStatus: "CLAIMED" | "PENDING_CLAIM"; fullName: string; email: string | null; department: string | null; taxTemplateCode: string; taxBps: number; status: string };
+export type EmployeeInvite = { token: string; expiresAt: string };
 export type Supplier = { id: string; businessUsername: string; legalName: string; walletAddress: string | null; whtBps: number; paymentTermsDays: number; contactEmail: string | null; status: string };
 /** Where the person who signed in gets paid, and the employer's payroll vault that holds their payslips. */
 export type Job = { employeeId: string; orgId?: string; orgName: string; username: string; fullName: string; payrollVaultAddress?: string | null; payrollVaultCreatedBlock?: number | null };
@@ -45,8 +47,23 @@ export function SignInProvider({ children }: { children: ReactNode }) {
     if (next) sessionStorage.setItem(KEY, JSON.stringify(next));
     else sessionStorage.removeItem(KEY);
     setStored(next);
-    if (!next) queries.removeQueries({ queryKey: ["company"] });
+    if (!next) {
+      queries.removeQueries({ queryKey: ["company"] });
+      queries.removeQueries({ queryKey: ["activity"] });
+      clearPersistedCache();
+    }
   }, [queries]);
+
+  const previousAddress = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const current = address?.toLowerCase();
+    if (previousAddress.current && previousAddress.current !== current) {
+      queries.removeQueries({ queryKey: ["company"] });
+      queries.removeQueries({ queryKey: ["activity"] });
+      clearPersistedCache();
+    }
+    previousAddress.current = current;
+  }, [address, queries]);
 
   useEffect(() => {
     if (!login) return;
@@ -265,7 +282,7 @@ export function useInvoiceBook(invoices: readonly Pick<Invoice, "id" | "status">
   };
 }
 
-export type InvoiceDetails = { id: Hex; vendorId: string; invoiceNumber: string; dueDate: string; tx?: Hex };
+export type InvoiceDetails = { id: Hex; vendorId: string; invoiceNumber: string; dueDate: string; tx?: Hex; referenceSalt?: Hex };
 /** Writes a bill that is already on the chain into the business's records, where the owner then confirms it. The references come back from the contract. */
 export function useAddInvoiceRecord() {
   const client = usePublicClient({ chainId: CHAIN_ID });
@@ -338,9 +355,12 @@ export function useCreateVaults() {
   });
 }
 
-/** Links this wallet to the username an employer added. The account on screen changes when the person goes on, not before they read who they were linked to. */
+/** Links this wallet to the username an employer added, using their single-use invite. */
 export function useClaim() {
   const { send } = useSignIn();
-  return useMutation({ mutationFn: (username: string) => send<{ employee: Employee; organization: { name: string } }>("POST", "/claims/employee", { username }) });
+  return useMutation({
+    mutationFn: ({ username, inviteToken }: { username: string; inviteToken: string }) =>
+      send<{ employee: { id: string; orgId: string; username: string; walletAddress: string | null; claimStatus: string; status: string; claimedAt: string | null }; organization: { name: string } }>("POST", "/claims/employee", { username, inviteToken }),
+  });
 }
 

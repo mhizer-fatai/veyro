@@ -138,7 +138,7 @@ export function createPayrollService(db: Db, deps: { verifier: ChainVerifier }) 
             action: "PAYROLL_RUN_CREATED",
             entityType: "PAYROLL_RUN",
             entityId: run.id,
-            metadata: { onchainRunId: run.onchainRunId, label: run.label, payslipCount: n },
+            metadata: { onchainRunId: run.onchainRunId, payslipCount: n },
           });
 
           return { run, payslips };
@@ -183,7 +183,7 @@ export function createPayrollService(db: Db, deps: { verifier: ChainVerifier }) 
           action: "PAYROLL_RUN_CONFIRMED",
           entityType: "PAYROLL_RUN",
           entityId: run.id,
-          metadata: { onchainRunId: run.onchainRunId, label: run.label },
+          metadata: { onchainRunId: run.onchainRunId },
         });
         return updated!;
       });
