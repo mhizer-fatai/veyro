@@ -60,6 +60,9 @@ The repo already contains the configuration these two hosts read: [`render.yaml`
    - `VITE_API_URL` = the Render URL from step 1 (e.g. `https://veyro-backend.onrender.com`) — the app needs its backend address at build time; it is public, not a secret
    - `VITE_BSC_RPC_URL` = `https://bsc-testnet-rpc.publicnode.com` (optional; this is the default)
    - `VITE_ALCHEMY_RPC_URL` = *(optional)* your Alchemy BSC Testnet URL. When set, the browser uses it first for reads, log scans and decryption permits, and falls back to the public RPC; without it only the public RPC is used. It is baked into the public JavaScript bundle, so restrict the key to your Netlify domain in Alchemy if you can; the backend copy (`BSC_TESTNET_RPC_URL`) stays private
+   - `VITE_PRIVY_APP_ID` = *(optional)* your Privy app ID (dashboard.privy.io). When set, people sign in with an email or a wallet and a wallet is created for them on first login; without it the app connects browser wallets directly, as before. Add the site's address and `http://localhost:5173` to the app's allowed origins in Privy
+   - `VITE_PIMLICO_API_KEY` = *(optional, with the Privy app ID)* your Pimlico API key (dashboard.pimlico.io). The embedded wallet's calls are then sent as EIP-7702 user operations, and Pimlico's paymaster sponsors their network fee on BNB testnet, so the person needs no test BNB. Testnets are free; restrict the key to the site's domain in Pimlico
+   - `VITE_PIMLICO_SPONSORSHIP_POLICY_ID` = *(optional)* a Pimlico sponsorship policy ID that caps what the app sponsors
 3. Deploy. Netlify gives the site an address such as `https://veyro-payroll.netlify.app` (rename it in Site configuration → Change site name if needed).
 
 ## Step 3 — Make sure the backend knows the site

@@ -1,11 +1,13 @@
 import { bscTestnet as fheChain } from "@zama-fhe/sdk/chains";
 import { memoryStorage } from "@zama-fhe/sdk";
 import { web } from "@zama-fhe/sdk/web";
+import { createConfig as createPrivyWagmiConfig } from "@privy-io/wagmi";
 import { createConfig as createZamaConfig } from "@zama-fhe/react-sdk/wagmi";
 import { createPublicClient, fallback, type Address } from "viem";
 import { bscTestnet } from "viem/chains";
 import { createConfig, http, injected } from "wagmi";
 import deployment from "../../../contracts/deployments/97.json";
+import { PRIVY_LOGIN } from "./privy";
 
 const publicRpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
 // Optional Alchemy (or other keyed) RPC. Build-time variable: it is visible in the browser bundle,
@@ -99,18 +101,20 @@ const httpOptions = { timeout: 20_000, fetchFn: pacedFetch, batch: { wait: 16, b
  */
 export const keyedRpc = alchemyUrl ? createPublicClient({ chain: bscTestnet, transport: http(alchemyUrl, httpOptions) }) : null;
 
-export const wagmiConfig = createConfig({
-  chains: [bscTestnet],
-  connectors: [injected()],
-  transports: {
-    // A pruned range is a fact about the chain, not a broken node: keep its error instead of asking
-    // the next RPC (which would only hide it behind its own rate-limit message).
-    [bscTestnet.id]: fallback(
-      [http(rpcUrl, { ...httpOptions, retryCount: 2, retryDelay: 400 }), ...EXTRA_RPCS.map((url) => http(url, { ...httpOptions, retryCount: 1 }))],
-      { shouldThrow: isPrunedHistory },
-    ),
-  },
+// A pruned range is a fact about the chain, not a broken node: keep its error instead of asking
+// the next RPC (which would only hide it behind its own rate-limit message).
+const chainTransports = () => ({
+  [bscTestnet.id]: fallback(
+    [http(rpcUrl, { ...httpOptions, retryCount: 2, retryDelay: 400 }), ...EXTRA_RPCS.map((url) => http(url, { ...httpOptions, retryCount: 1 }))],
+    { shouldThrow: isPrunedHistory },
+  ),
 });
+
+// With a Privy app ID, Privy drives wagmi's connections (email or wallet login, one embedded
+// wallet per person). Without one, the app connects browser wallets directly as before.
+export const wagmiConfig = PRIVY_LOGIN
+  ? createPrivyWagmiConfig({ chains: [bscTestnet], transports: chainTransports() })
+  : createConfig({ chains: [bscTestnet], connectors: [injected()], transports: chainTransports() });
 
 export const zamaConfig = createZamaConfig({
   chains: [{ ...fheChain, network: fheRpcUrl }],

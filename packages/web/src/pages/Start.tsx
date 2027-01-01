@@ -2,11 +2,13 @@ import { KeyRound, Wallet as WalletIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
-import { useConnection, useDisconnect } from "wagmi";
+import { useConnection } from "wagmi";
 import { useAccount, useClaim, useCreateCompany, useCreateVaults, useSignIn, type Company, type Side } from "../lib/account";
 import { codeOf } from "../lib/api";
 import { countries } from "../lib/countries";
+import { useLeaveWallet } from "../lib/gasless";
 import { shorten } from "../lib/payroll";
+import { SPONSORED_GAS } from "../lib/privy";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
 import { Button, buttonLook, Field, Handle, Problem } from "../ui";
@@ -88,7 +90,7 @@ function SignIn({ children, quiet }: { children: string; quiet?: boolean }) {
 function Connect({ as, claiming }: { as: Side; claiming: string }) {
   return (
     <Card title="Connect your wallet">
-      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} One free signature signs you in. It cannot move money.</p>
+      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Use your email or a wallet. Veyro pays the network fee, so you need no test BNB." : "One free signature signs you in. It cannot move money."}</p>
       <SignIn>Connect wallet</SignIn>
       <Change as={as} />
     </Card>
@@ -98,7 +100,7 @@ function Connect({ as, claiming }: { as: Side; claiming: string }) {
 /** Under each step: which wallet this is, and the way to the other kind of account. */
 function Change({ as }: { as: Side }) {
   const { address } = useConnection();
-  const { mutate: disconnect } = useDisconnect();
+  const leave = useLeaveWallet();
   const { signOut } = useSignIn();
   const { side } = useAccount();
   const { link } = useGo();
@@ -106,7 +108,7 @@ function Change({ as }: { as: Side }) {
   return (
     <div className="mt-4 flex flex-wrap justify-between gap-x-6 border-t border-ink/10 pt-2 text-sm">
       <Link to={to} onClick={link(to, "match")} className={`inline-flex h-11 items-center ${linkLook}`}>{side ? "Back to your account" : other === "business" ? "I run a business" : "I am an employee"}</Link>
-      {address && <button type="button" className="h-11 text-muted hover:text-ink" onClick={() => { signOut(); disconnect(); }}>{shorten(address)}, change</button>}
+      {address && <button type="button" className="h-11 text-muted hover:text-ink" onClick={() => { signOut(); leave(); }}>{shorten(address)}, change</button>}
     </div>
   );
 }

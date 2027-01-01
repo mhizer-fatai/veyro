@@ -3,6 +3,9 @@
 # Set these in Netlify → Site configuration → Environment variables (Vite bakes them in at build time):
 #   VITE_API_URL      = https://<your-render-service>.onrender.com
 #   VITE_BSC_RPC_URL  = https://bsc-testnet-rpc.publicnode.com   (optional, this is the default)
+#   VITE_PRIVY_APP_ID = <privy app id>                          (optional: email or wallet sign-in)
+#   VITE_PIMLICO_API_KEY = <pimlico api key>                    (optional: Pimlico sponsors network fees)
+#   VITE_PIMLICO_SPONSORSHIP_POLICY_ID = <policy id>            (optional: caps what is sponsored)
 
 [build]
   command = "npm --workspace @veyro/web run build"

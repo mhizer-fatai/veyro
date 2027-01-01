@@ -1,10 +1,11 @@
 import { ArrowUpRight, FileCode2, FileText, Fuel, LogOut, Network, UserRound, Wallet as WalletIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { formatEther } from "viem";
-import { useBalance, useConnection, useDisconnect } from "wagmi";
+import { useBalance, useConnection } from "wagmi";
 import { CHAIN_ID } from "../lib/chain";
 import { useAccount, useChange, useSignIn, type Company } from "../lib/account";
 import { codeOf } from "../lib/api";
+import { useLeaveWallet } from "../lib/gasless";
 import { BNB_FAUCET_URL, VEYRO_VAULTS } from "../lib/links";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
@@ -17,7 +18,7 @@ import { VaultSetup } from "./Vaults";
 
 export function Settings() {
   const { address, chainId } = useConnection();
-  const { mutate: disconnect } = useDisconnect();
+  const leave = useLeaveWallet();
   const { signOut } = useSignIn();
   const { side, company, jobs } = useAccount();
   const { payroll, bills } = useVaults();
@@ -39,7 +40,7 @@ export function Settings() {
         </dl>
       </Group>
       {side === "business" && company && (!payroll || !bills) && <div className="mt-5"><VaultSetup /></div>}
-      <Button kind="quiet" className="mt-4" onClick={() => { signOut(); disconnect(); }}><LogOut aria-hidden="true" />Sign out</Button>
+      <Button kind="quiet" className="mt-4" onClick={() => { signOut(); leave(); }}><LogOut aria-hidden="true" />Sign out</Button>
     </Page>
   );
 }

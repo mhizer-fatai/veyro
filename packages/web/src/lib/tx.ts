@@ -3,13 +3,16 @@ import { useState } from "react";
 import { BaseError, InsufficientFundsError, UserRejectedRequestError, type Hex } from "viem";
 import { usePublicClient, useConnection, useSwitchChain, useWriteContract } from "wagmi";
 import { CHAIN_ID } from "./chain";
+import { useSponsoredGas, type ContractCall } from "./gasless";
 
 const NO_FEE = "This wallet needs test BNB for the network fee. You can claim some from the BNB Chain faucet in Settings.";
+const NO_SPONSOR = "Veyro could not cover the network fee this time. Nothing was sent. Try again in a moment.";
 
 export function explain(error: unknown): string {
   if (error instanceof BaseError) {
     if (error.walk((e) => e instanceof UserRejectedRequestError)) return "You cancelled this in your wallet. Nothing was sent.";
     if (error.walk((e) => e instanceof InsufficientFundsError) || /insufficient funds/i.test(error.message)) return NO_FEE;
+    if (/sponsor|paymaster|policy/i.test(`${error.shortMessage} ${error.details ?? ""}`)) return NO_SPONSOR;
     return error.shortMessage;
   }
   if (error instanceof Error && error.message === "Encryption failed") return "Could not encrypt the amounts. Nothing was sent. Try again in a moment.";
@@ -23,15 +26,20 @@ export type Confirm = (hash: Hex) => Promise<void>;
 
 /**
  * Sends a contract call with room in the gas limit. Encrypted calls cost a different amount
- * each time, and a wallet's own estimate can run out part way.
+ * each time, and a wallet's own estimate can run out part way. A Privy embedded wallet sends
+ * the call as a sponsored EIP-7702 user operation, so the person needs no test BNB; every
+ * other wallet pays the network fee itself.
  */
 export function useSend() {
   const client = usePublicClient({ chainId: CHAIN_ID });
   const { address } = useConnection();
   const { mutateAsync } = useWriteContract();
+  const sponsored = useSponsoredGas();
   return (async (call: Parameters<typeof mutateAsync>[0]) => {
     const gas = await client!.estimateContractGas({ ...call, account: address } as Parameters<NonNullable<typeof client>["estimateContractGas"]>[0]);
-    return mutateAsync({ ...call, gas: (gas * 13n) / 10n } as typeof call);
+    const limit = (gas * 13n) / 10n;
+    if (sponsored) return sponsored.send(call as unknown as ContractCall, limit);
+    return mutateAsync({ ...call, gas: limit } as typeof call);
   }) as typeof mutateAsync;
 }
 
