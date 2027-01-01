@@ -418,6 +418,11 @@ main:has(> .blank) { flex: 1; }
 /* A section's heading, and what it means under it. */
 .lead { display: grid; justify-items: center; gap: 1rem; margin-bottom: clamp(2rem, 5vw, 4rem); text-align: center; }
 .lead p { max-width: 32rem; font-size: 1.0625rem; color: var(--color-muted); text-wrap: balance; }
+/* Scroll reveal: a block rises and fades in whenever it enters the window, then resets once it
+   has left so scrolling back up or down animates it again. `--d` staggers siblings. */
+.landing [data-reveal] { opacity: 0; transform: translateY(1.5rem); transition: opacity 640ms var(--ease-out), transform 640ms var(--ease-out); transition-delay: calc(var(--d, 0) * 70ms); }
+.landing [data-reveal][data-shown] { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .landing [data-reveal] { opacity: 1; transform: none; transition: none; } }
 
 /* Logo, sections, way in. On a phone the logo stands on the right, like in the app. */
 .landing-bar { position: sticky; z-index: 10; top: 0; display: flex; align-items: center; justify-content: space-between; height: calc(4.5rem + var(--above)); padding: var(--above) max(var(--side), env(safe-area-inset-right, 0px), 50% - 37.5rem) 0 max(var(--side), env(safe-area-inset-left, 0px), 50% - 37.5rem); background: #fff; box-shadow: 0 1px var(--color-line); }

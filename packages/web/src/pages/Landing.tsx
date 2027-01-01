@@ -21,6 +21,19 @@ export function Landing() {
     return () => watch.disconnect();
   }, []);
 
+  // Every block fades and rises in each time it enters the window, and resets once it leaves, so
+  // scrolling back up or down animates it again.
+  useEffect(() => {
+    const items = Array.from(document.querySelectorAll<HTMLElement>(".landing [data-reveal]"));
+    if (!("IntersectionObserver" in window) || calm()) { items.forEach((el) => el.setAttribute("data-shown", "")); return; }
+    const watch = new IntersectionObserver(
+      (entries) => entries.forEach((entry) => entry.isIntersecting ? entry.target.setAttribute("data-shown", "") : entry.target.removeAttribute("data-shown")),
+      { rootMargin: "-6% 0px -8% 0px", threshold: 0.08 },
+    );
+    items.forEach((el) => watch.observe(el));
+    return () => watch.disconnect();
+  }, []);
+
   /** From the first screen the camera rushes into the dunes, and the app opens out of them. */
   const enter = async (e: MouseEvent, to = "/app") => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -54,9 +67,9 @@ export function Landing() {
         <Questions />
         <section className="ending" id="start" data-spy>
           <Dunes />
-          <h2>How will you use Veyro?</h2>
-          <p className="mt-4 mb-7 max-w-md text-muted">A passkey is your wallet, and Veyro pays the network fee. The test money is free and has no value.</p>
-          <Choices onPick={(to, event) => void enter(event, to)} />
+          <h2 data-reveal>How will you use Veyro?</h2>
+          <p className="mt-4 mb-7 max-w-md text-muted" data-reveal style={{ "--d": 1 } as CSSProperties}>A passkey is your wallet, and Veyro pays the network fee. The test money is free and has no value.</p>
+          <div className="flex w-full justify-center" data-reveal style={{ "--d": 2 } as CSSProperties}><Choices onPick={(to, event) => void enter(event, to)} /></div>
           <span className="ending-mark" aria-hidden="true" />
         </section>
       </main>
@@ -87,7 +100,7 @@ function Opening({ children }: { children: ReactNode }) {
           <picture className="contents"><source media="(max-width: 47.99rem)" srcSet="/shots/run-phone.webp" /><img src="/shots/dashboard.webp" alt="The Veyro dashboard, unlocked by the business: what is available, what is open to pay, the two accounts and the months paid." /></picture>
         </div>
       </div>
-      <div className="parts"><p>Built with</p><ul>{parts.map(([name, mark]) => <li key={name}><img src={mark} alt={name === "Zama" ? name : ""} />{name !== "Zama" && name}</li>)}</ul></div>
+      <div className="parts" data-reveal><p>Built with</p><ul>{parts.map(([name, mark]) => <li key={name}><img src={mark} alt={name === "Zama" ? name : ""} />{name !== "Zama" && name}</li>)}</ul></div>
     </section>
   );
 }
@@ -112,10 +125,10 @@ const features: Feature[] = [
 function Features() {
   return (
     <section id="features" data-spy className="band features" aria-labelledby="features-title">
-      <div className="lead"><h2 id="features-title">Everything a private finance team needs.</h2><p>Payroll, bills and getting paid — with a passkey instead of a browser wallet, and network fees Veyro covers.</p></div>
+      <div className="lead" data-reveal><h2 id="features-title">Everything a private finance team needs.</h2><p>Payroll, bills and getting paid — with a passkey instead of a browser wallet, and network fees Veyro covers.</p></div>
       <ul className="features-grid">
-        {features.map(({ icon: Icon, title, text, kind }) => (
-          <li key={title} className="feature" data-kind={kind}>
+        {features.map(({ icon: Icon, title, text, kind }, i) => (
+          <li key={title} className="feature" data-kind={kind} data-reveal style={{ "--d": i % 4 } as CSSProperties}>
             <Icon aria-hidden="true" />
             <h3>{title}</h3>
             <p>{text}</p>
@@ -160,27 +173,27 @@ const switches = [
 function Why() {
   return (
     <section id="why" data-spy className="band why" aria-labelledby="why-title">
-      <div className="lead">
+      <div className="lead" data-reveal>
         <h2 id="why-title">Africa already pays on chain.<br />Everyone can read it.</h2>
         <p>Stablecoins are how African businesses hold dollars, pay staff and make B2B payments. On a public chain, every one of those amounts is on show.</p>
       </div>
       <ul className="figures">
-        {figures.map((figure) => (
-          <li key={figure.value}>
+        {figures.map((figure, i) => (
+          <li key={figure.value} data-reveal style={{ "--d": i } as CSSProperties}>
             <p className="figure num">{figure.value}</p>
             <p className="note">{figure.note}</p>
             <a className="from" href={figure.href} target="_blank" rel="noreferrer">{figure.from}<span aria-hidden="true"> ↗</span></a>
           </li>
         ))}
-        <li className="us">
+        <li className="us" data-reveal style={{ "--d": 3 } as CSSProperties}>
           <p className="figure num">$0</p>
           <p className="note">of your salaries, tax or B2B bills is visible on chain. Veyro encrypts every amount in the browser before it is sent.</p>
           <p className="from">With Veyro</p>
         </li>
       </ul>
       <div className="switches">
-        {switches.map(({ problem, exposed, answer, fix }) => (
-          <div key={problem} className="switch-row">
+        {switches.map(({ problem, exposed, answer, fix }, i) => (
+          <div key={problem} className="switch-row" data-reveal style={{ "--d": i % 2 } as CSSProperties}>
             <div className="switch-side" data-side="problem">
               <p className="switch-tag">The problem</p>
               <h3>{problem}</h3>
@@ -217,9 +230,9 @@ function TryIt() {
   const net = valid ? pay - tax : 0n;
   return (
     <section id="try" data-spy className="band">
-      <div className="lead"><h2>Type a salary.<br />See who can read it.</h2><p>On chain, a payslip is public and its amounts are not. Who can open them depends on who is asking.</p></div>
+      <div className="lead" data-reveal><h2>Type a salary.<br />See who can read it.</h2><p>On chain, a payslip is public and its amounts are not. Who can open them depends on who is asking.</p></div>
       <div className="try">
-        <div>
+        <div data-reveal>
           <div className="grid max-w-md grid-cols-[1fr_7rem] gap-3">
             <div><label htmlFor="try-gross" className="text-sm font-medium">Your gross pay, cUSDC</label><input id="try-gross" className={`${field} mt-1 h-13 text-lg`} value={gross} inputMode="decimal" autoComplete="off" aria-invalid={pay === null} aria-describedby={pay === null ? "try-gross-error" : undefined} onChange={(e) => setGross(e.target.value)} />{pay === null && <FieldError id="try-gross-error">Enter an amount</FieldError>}</div>
             <div><label htmlFor="try-rate" className="text-sm font-medium">Tax rate, %</label><input id="try-rate" className={`${field} mt-1 h-13 text-lg`} value={rate} inputMode="decimal" autoComplete="off" aria-invalid={bps === null} aria-describedby={bps === null ? "try-rate-error" : undefined} onChange={(e) => setRate(e.target.value)} />{bps === null && <FieldError id="try-rate-error">Enter 0 to 100</FieldError>}</div>
@@ -234,7 +247,7 @@ function TryIt() {
             <p className="min-h-18 text-[1.0625rem]" aria-live="polite">{viewers[viewer]!.sees}</p>
           </div>
         </div>
-        <div className="scene">
+        <div className="scene" data-reveal style={{ "--d": 1 } as CSSProperties}>
           <Dunes />
           <div className="screen payslip">
             <p className="font-medium">Your net pay, cUSDC</p>
@@ -267,9 +280,9 @@ function How() {
   const { name, shot } = stages[at]!;
   return (
     <section id="how" data-spy className="band">
-      <div className="lead"><h2>From typed salary<br />to private payslip</h2><p>{stages.length} steps, with what the public sees and what stays private at each one.</p></div>
+      <div className="lead" data-reveal><h2>From typed salary<br />to private payslip</h2><p>{stages.length} steps, with what the public sees and what stays private at each one.</p></div>
       <div className="how">
-        <ol className="stages">
+        <ol className="stages" data-reveal>
           {stages.map((stage, i) => (
             <li key={stage.name} data-open={i === at ? "" : undefined}>
               <h3><button type="button" aria-expanded={i === at} onClick={() => setAt(i)}>{stage.name}</button></h3>
@@ -277,7 +290,7 @@ function How() {
             </li>
           ))}
         </ol>
-        <div className="scene"><Dunes /><img key={shot} src={`/shots/${shot}.webp`} alt={`The ${name.toLowerCase()} step in the app. Test data.`} className="screen" loading="lazy" /></div>
+        <div className="scene" data-reveal style={{ "--d": 1 } as CSSProperties}><Dunes /><img key={shot} src={`/shots/${shot}.webp`} alt={`The ${name.toLowerCase()} step in the app. Test data.`} className="screen" loading="lazy" /></div>
       </div>
     </section>
   );
@@ -292,8 +305,8 @@ const contracts = [
 function Contracts() {
   return (
     <section className="band contracts">
-      <div className="lead"><h2>Read it on chain</h2><p>Veyro runs on BNB Smart Chain testnet. Zama's encryption lets the contract do the math on amounts it cannot read.</p></div>
-      <ul>{contracts.map(([name, does, address]) => <li key={name}><a href={addressUrl(address)} target="_blank" rel="noreferrer"><span><span className="block font-semibold">{name}</span><span className="block text-muted">{does}</span></span><span className="num whitespace-nowrap underline decoration-field underline-offset-4">{shorten(address)}</span></a></li>)}</ul>
+      <div className="lead" data-reveal><h2>Read it on chain</h2><p>Veyro runs on BNB Smart Chain testnet. Zama's encryption lets the contract do the math on amounts it cannot read.</p></div>
+      <ul>{contracts.map(([name, does, address], i) => <li key={name} data-reveal style={{ "--d": i } as CSSProperties}><a href={addressUrl(address)} target="_blank" rel="noreferrer"><span><span className="block font-semibold">{name}</span><span className="block text-muted">{does}</span></span><span className="num whitespace-nowrap underline decoration-field underline-offset-4">{shorten(address)}</span></a></li>)}</ul>
     </section>
   );
 }
@@ -313,8 +326,8 @@ const questions = [
 function Questions() {
   return (
     <section id="questions" data-spy className="band questions">
-      <h2>Questions</h2>
-      <div>{questions.map(([ask, answer]) => <details key={ask} className="group"><summary>{ask}<More /></summary><p>{answer}</p></details>)}</div>
+      <h2 data-reveal>Questions</h2>
+      <div>{questions.map(([ask, answer], i) => <details key={ask} className="group" data-reveal style={{ "--d": i % 3 } as CSSProperties}><summary>{ask}<More /></summary><p>{answer}</p></details>)}</div>
     </section>
   );
 }
