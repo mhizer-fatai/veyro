@@ -62,7 +62,7 @@ export function useLeaveWallet() {
  * Mounted only when a Privy app ID is configured, inside PrivyProvider and the wagmi provider.
  */
 export function PrivyWalletProvider({ children }: { children: ReactNode }) {
-  const { user, logout } = usePrivy();
+  const { user, logout, ready } = usePrivy();
   const { signupWithPasskey, state: signupState } = useSignupWithPasskey();
   const { loginWithPasskey, state: loginState } = useLoginWithPasskey();
   const { createWallet } = useCreateWallet();
@@ -75,6 +75,16 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
   const [failure, setFailure] = useState<Error | null>(null);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
+  // A click before Privy has finished loading is remembered and runs as soon as it is ready.
+  const [intent, setIntent] = useState<"signup" | "login" | null>(null);
+
+  useEffect(() => {
+    if (!ready || !intent) return;
+    setIntent(null);
+    setFailure(null);
+    const run = intent === "signup" ? signupWithPasskey : loginWithPasskey;
+    void run().catch((error: unknown) => setFailure(error instanceof Error ? error : new Error(String(error))));
+  }, [ready, intent, signupWithPasskey, loginWithPasskey]);
 
   // Passkey sign-up signs the user in; the embedded wallet is then created for them (once).
   const hasEmbedded = !!user?.linkedAccounts.some((account) => account.type === "wallet" && (account as { walletClientType?: string }).walletClientType === "privy");
@@ -95,16 +105,16 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
   const actions = useMemo<WalletActions>(() => ({
     signup: () => {
       setFailure(null);
-      void signupWithPasskey().catch((error: unknown) => setFailure(error instanceof Error ? error : new Error(String(error))));
+      setIntent("signup");
     },
     login: () => {
       setFailure(null);
-      void loginWithPasskey().catch((error: unknown) => setFailure(error instanceof Error ? error : new Error(String(error))));
+      setIntent("login");
     },
     logout: () => { void logout(); },
-    busy: inFlight(signupState.status) || inFlight(loginState.status) || creating,
+    busy: intent !== null || inFlight(signupState.status) || inFlight(loginState.status) || creating,
     error: failure ?? passkeyError,
-  }), [signupWithPasskey, loginWithPasskey, logout, signupState.status, loginState.status, creating, failure, passkeyError]);
+  }), [intent, logout, signupState.status, loginState.status, creating, failure, passkeyError]);
 
   const embedded = wallets.find((wallet) => wallet.walletClientType === "privy");
   const active = !!embedded && !!address && embedded.address.toLowerCase() === address.toLowerCase();
