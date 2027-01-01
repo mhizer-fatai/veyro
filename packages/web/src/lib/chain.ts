@@ -110,8 +110,9 @@ const chainTransports = () => ({
   ),
 });
 
-// With a Privy app ID, Privy drives wagmi's connections (email or wallet login, one embedded
-// wallet per person). Without one, the app connects browser wallets directly as before.
+// With a Privy app ID, Privy drives wagmi's connections (passkey or wallet login; a passkey
+// creates an embedded wallet whose fees are sponsored). Without one, the app connects browser
+// wallets directly as before.
 export const wagmiConfig = PRIVY_LOGIN
   ? createPrivyWagmiConfig({ chains: [bscTestnet], transports: chainTransports() })
   : createConfig({ chains: [bscTestnet], connectors: [injected()], transports: chainTransports() });

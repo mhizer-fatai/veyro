@@ -15,14 +15,13 @@ describe("query cache persistence", () => {
     expect(isPersistedQuery(["readContracts", { contracts: [] }])).toBe(true);
   });
 
-  it("never keeps decrypted amounts, log scans, catch-up posts or gas status", () => {
+  it("never keeps decrypted amounts, log scans or catch-up posts", () => {
     expect(isPersistedQuery(["zama.decryption", { encryptedValue: "0x1" }])).toBe(false);
     expect(isPersistedQuery(["zama.confidentialBalance", { tokenAddress: "0x1" }])).toBe(false);
     expect(isPersistedQuery(["zama.hasPermit", { contractAddresses: [] }])).toBe(false);
     expect(isPersistedQuery(["activity", "payroll", "0xVault"])).toBe(false);
     expect(isPersistedQuery(["activity", "invoices", "0xBills"])).toBe(false);
     expect(isPersistedQuery(["company", "org-1", "catch-up", "runs", "CERTIFIED:true:", ["run-1/certify"]])).toBe(false);
-    expect(isPersistedQuery(["company", "gas", "user-1"])).toBe(false);
     expect(isPersistedQuery([42])).toBe(false);
   });
 
@@ -48,7 +47,6 @@ describe("query cache persistence", () => {
     client.setQueryData(["readContract", { address: "0x1", functionName: "getBudgetCap" }], 10n ** 21n);
     client.setQueryData(["zama.decryption", { encryptedValue: "0x1" }], { "0x1": 46500n });
     client.setQueryData(["activity", "payroll", "0xVault"], { runs: [], txs: new Map() });
-    client.setQueryData(["company", "gas", "user-1"], { enabled: true });
 
     const saved = dehydrate(client, { shouldDehydrateQuery: shouldPersistQuery });
     expect(saved.queries.map((query) => query.queryKey[0])).toEqual(["company", "company", "readContract"]);

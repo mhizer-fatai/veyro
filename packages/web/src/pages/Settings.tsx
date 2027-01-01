@@ -5,7 +5,7 @@ import { useBalance, useConnection } from "wagmi";
 import { CHAIN_ID } from "../lib/chain";
 import { useAccount, useChange, useSignIn, type Company } from "../lib/account";
 import { codeOf } from "../lib/api";
-import { useLeaveWallet } from "../lib/gasless";
+import { useLeaveWallet, useSponsoredGas } from "../lib/gasless";
 import { BNB_FAUCET_URL, VEYRO_VAULTS } from "../lib/links";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
@@ -69,9 +69,11 @@ function Profile({ company }: { company: Company }) {
   );
 }
 
-/** Every transaction costs a little test BNB. The official BNB Chain faucet hands it out. */
+/** A passkey wallet's network fees are paid by Veyro (Pimlico); other wallets pay in test BNB. */
 function Fees({ address }: { address: `0x${string}` }) {
+  const sponsored = useSponsoredGas();
   const balance = useBalance({ address, chainId: CHAIN_ID });
+  if (sponsored) return <Line icon={Fuel} name="Network fees"><span>Paid by Veyro</span></Line>;
   if (!balance.data) return null;
   const low = balance.data.value < 5_000_000_000_000_000n;
   return (

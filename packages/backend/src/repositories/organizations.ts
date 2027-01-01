@@ -199,7 +199,3 @@ export async function findUserById(db: DbExecutor, userId: string): Promise<User
     : null;
 }
 
-/** Row-locks the user row for the duration of a transaction (used to serialise relayer drips per wallet). */
-export async function lockUserRow(db: DbExecutor, userId: string): Promise<void> {
-  await db.query("SELECT id FROM users WHERE id = $1 FOR UPDATE", [userId]);
-}

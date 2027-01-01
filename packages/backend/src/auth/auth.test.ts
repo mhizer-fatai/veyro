@@ -5,7 +5,6 @@ import { privateKeyToAccount } from "viem/accounts";
 process.env.NODE_ENV = "test";
 process.env.DATABASE_URL ??= "postgresql://veyro:veyro@localhost:5432/veyro_test";
 process.env.JWT_SECRET ??= "test-secret-that-is-definitely-at-least-32-chars";
-process.env.RELAYER_PRIVATE_KEY = "";
 process.env.BSC_TESTNET_RPC_URL = "";
 
 const account = privateKeyToAccount(

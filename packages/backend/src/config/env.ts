@@ -4,8 +4,8 @@ import { RPC_URL } from "./deployment.js";
 
 /**
  * Environment variables are for secrets only (plus what the host itself sets: PORT, HOST, NODE_ENV).
- * Everything about the deployment — chain, contract addresses, relayer limits, indexer, session
- * lengths and the website origin — is written in config/deployment.ts.
+ * Everything about the deployment — chain, contract addresses, indexer, session lengths and the
+ * website origin — is written in config/deployment.ts.
  */
 const envSchema = z
   .object({
@@ -19,19 +19,10 @@ const envSchema = z
     JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
     /** Fallback RPC (for example an Alchemy URL). Tried when the public RPC fails. Empty = public RPC only. */
     BSC_TESTNET_RPC_URL: z.string().optional().default(""),
-    /** Gas Station relayer wallet (testnet tBNB only, never user funds). The relayer runs when this is set. */
-    RELAYER_PRIVATE_KEY: z.string().optional().default(""),
   })
   .superRefine((value, ctx) => {
     if (value.BSC_TESTNET_RPC_URL !== "" && !z.string().url().safeParse(value.BSC_TESTNET_RPC_URL).success) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["BSC_TESTNET_RPC_URL"], message: "BSC_TESTNET_RPC_URL must be a URL when set" });
-    }
-    if (value.RELAYER_PRIVATE_KEY !== "" && !/^0x[0-9a-fA-F]{64}$/.test(value.RELAYER_PRIVATE_KEY)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["RELAYER_PRIVATE_KEY"],
-        message: "RELAYER_PRIVATE_KEY must be a 32-byte hex private key when set",
-      });
     }
   });
 
@@ -47,6 +38,3 @@ export function loadEnv(raw: NodeJS.ProcessEnv = process.env): Env {
 }
 
 export const env: Env = loadEnv();
-
-/** True when a relayer wallet key is configured (Gas Station on). */
-export const relayerEnabled: boolean = env.RELAYER_PRIVATE_KEY !== "";

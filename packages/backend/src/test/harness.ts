@@ -5,7 +5,6 @@ import type { Hex } from "viem";
 import { createTestDb, type TestDb } from "./pglite.js";
 import { buildApp } from "../app.js";
 import { PgAuthStore } from "../auth/store.js";
-import type { RelayerChain, RelayerConfig } from "../services/relayer.js";
 import { createPermissiveChainVerifier, type ChainVerifier } from "../services/chain-verifier.js";
 
 /** Deterministic Anvil/Hardhat accounts — test-only keys, never used on-chain. */
@@ -22,52 +21,8 @@ export const TEST_KEYS = {
 
 export type TestRole = keyof typeof TEST_KEYS;
 
-export const RELAYER_ADDRESS = "0x9999999999999999999999999999999999999999";
-
-export class FakeRelayerChain implements RelayerChain {
-  readonly relayerAddress = RELAYER_ADDRESS;
-  readonly balances = new Map<string, bigint>();
-  readonly sent: Array<{ to: string; amountWei: bigint }> = [];
-  failNext = false;
-  private txCounter = 0;
-
-  getBalanceCalls = 0;
-  sendCalls = 0;
-
-  setBalance(address: string, wei: bigint): void {
-    this.balances.set(address.toLowerCase(), wei);
-  }
-
-  async getBalance(address: string): Promise<bigint> {
-    this.getBalanceCalls += 1;
-    return this.balances.get(address.toLowerCase()) ?? 0n;
-  }
-
-  async sendDrip(to: string, amountWei: bigint): Promise<string> {
-    this.sendCalls += 1;
-    if (this.failNext) {
-      this.failNext = false;
-      throw new Error("fake rpc failure");
-    }
-    this.sent.push({ to: to.toLowerCase(), amountWei });
-    this.txCounter += 1;
-    return `0x${this.txCounter.toString(16).padStart(64, "0")}`;
-  }
-}
-
-export const DEFAULT_RELAYER_CONFIG: RelayerConfig = {
-  enabled: true,
-  chainId: 97,
-  dripWei: 20_000_000_000_000_000n, // 0.02 tBNB
-  minBalanceWei: 5_000_000_000_000_000n, // 0.005 tBNB
-  dailyBudgetWei: 200_000_000_000_000_000n, // 0.2 tBNB
-  cooldownSeconds: 86_400,
-};
-
 export interface HarnessOptions {
-  relayerChain?: FakeRelayerChain | null;
-  relayerConfig?: Partial<RelayerConfig>;
-  rateLimits?: { authNonceMax?: number; relayerGasMax?: number; timeWindow?: number | string };
+  rateLimits?: { authNonceMax?: number; timeWindow?: number | string };
   /** Scripted verifier for tests that exercise on-chain transaction verification. Defaults to permissive. */
   chainVerifier?: ChainVerifier;
 }
@@ -88,7 +43,6 @@ export interface ApiResponse<T = any> {
 export interface Harness {
   app: FastifyInstance;
   db: TestDb;
-  chain: FakeRelayerChain | null;
   signIn(role: TestRole): Promise<SignedIn>;
   signInKey(key: Hex): Promise<SignedIn>;
   call<T = any>(method: string, url: string, opts?: { token?: string; payload?: unknown }): Promise<ApiResponse<T>>;
@@ -107,15 +61,11 @@ export function bytes32(n: number): string {
 
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const db = await createTestDb();
-  const chain = options.relayerChain === undefined ? new FakeRelayerChain() : options.relayerChain;
-  const relayerConfig: RelayerConfig = { ...DEFAULT_RELAYER_CONFIG, ...options.relayerConfig };
 
   const app = await buildApp({
     db,
     authStore: new PgAuthStore(db),
-    relayerChain: chain,
-    relayerConfig,
-    rateLimits: { authNonceMax: 10_000, relayerGasMax: 10_000, ...options.rateLimits },
+    rateLimits: { authNonceMax: 10_000, ...options.rateLimits },
     chainVerifier: options.chainVerifier ?? createPermissiveChainVerifier(),
   });
 
@@ -178,7 +128,6 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   return {
     app,
     db,
-    chain,
     signIn: (role) => signInKey(TEST_KEYS[role]),
     signInKey,
     call,

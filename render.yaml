@@ -2,7 +2,7 @@
 # In Render: New → Blueprint → pick this repository. Render reads this file and asks once for
 # every `sync: false` value below (secrets are never stored in git).
 #
-# The environment holds secrets only. Chain, contract addresses, relayer limits, indexer and the
+# The environment holds secrets only. Chain, contract addresses, indexer and the
 # website origin live in packages/backend/src/config/deployment.ts.
 services:
   - type: web
@@ -33,5 +33,5 @@ services:
       # - key: BSC_TESTNET_RPC_URL
       #   sync: false
 #
-# Test BNB: the website links to the official BNB Chain testnet faucet, so no relayer key is
-# needed here. (The backend's optional Gas Station — RELAYER_PRIVATE_KEY — stays off.)
+# Network fees: the website sponsors passkey (Privy embedded) wallets' fees through Pimlico's
+# paymaster. The backend holds no gas key and sends no tBNB.

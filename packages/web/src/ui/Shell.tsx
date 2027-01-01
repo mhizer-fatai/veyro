@@ -12,8 +12,8 @@ export function useConnectWallet() {
   const connect = useConnect();
   const [connector] = useConnectors();
   const actions = useWalletActions();
-  // With Privy, connecting opens its sign-in (email or a wallet). The new embedded wallet, or the
-  // wallet the person already uses, then becomes the connected account.
+  // With Privy, connecting opens its sign-in (a passkey, or an existing wallet). The passkey's
+  // embedded wallet, or the wallet the person already uses, then becomes the connected account.
   if (actions) return { connect: actions.login, hasWallet: true, isPending: false, error: null };
   const hasWallet = typeof window !== "undefined" && "ethereum" in window;
   return { connect: () => connector && connect.mutate({ connector }), hasWallet, isPending: connect.isPending, error: connect.error };

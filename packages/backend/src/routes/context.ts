@@ -8,7 +8,6 @@ export interface RateLimitSetting {
 
 export interface ResolvedRateLimits {
   authNonce: RateLimitSetting;
-  relayerGas: RateLimitSetting;
 }
 
 /** Shared dependencies handed to every route plugin. */

@@ -6,6 +6,7 @@ import { useBalance, useConnection } from "wagmi";
 import { useAccount, useGetPaid, useNames, usePeople, useRecords, useSuppliers } from "../lib/account";
 import { CHAIN_ID } from "../lib/chain";
 import { against, byMonth, inks, type Payment, type Task } from "../lib/dashboard";
+import { useSponsoredGas } from "../lib/gasless";
 import { INVOICE } from "../lib/invoices";
 import { BNB_FAUCET_URL } from "../lib/links";
 import { RUN, runSteps, shorten } from "../lib/payroll";
@@ -48,6 +49,7 @@ function NewBillLink() {
 
 function OwnerView({ address, runs, pays }: { address: Address; runs: RunListItem[]; pays: { payroll: boolean; bills: boolean } }) {
   const session = useSession();
+  const sponsored = useSponsoredGas();
   const { link } = useGo();
   const [picked, setPicked] = useState<Account["key"]>("payroll");
   const { vault, invoices: invoicePay } = useVaults();
@@ -81,7 +83,7 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
   const account = accounts.find((one) => one.key === picked) ?? accounts[0]!;
 
   return (
-    <Page head={<LockHead title="Dashboard" action={<div className="flex flex-wrap items-center gap-2"><FaucetLink quiet />{pays.bills && <NewBillLink />}{pays.payroll && <NewPayrollLink />}</div>} />}>
+    <Page head={<LockHead title="Dashboard" action={<div className="flex flex-wrap items-center gap-2">{!sponsored && <FaucetLink quiet />}{pays.bills && <NewBillLink />}{pays.payroll && <NewPayrollLink />}</div>} />}>
       {failed && <div className="mb-5"><ReadError error={failed.error} retry={failed.refetch} /></div>}
       <div className="dash">
         <SetUp pays={pays} funded={funds.count > 0} />
@@ -225,9 +227,11 @@ function SetUp({ pays, funded }: { pays: { payroll: boolean; bills: boolean }; f
   const cap = useBudgetCapSet();
   const { address } = useConnection();
   const balance = useBalance({ address, chainId: CHAIN_ID, query: { enabled: !!address } });
+  const sponsored = useSponsoredGas();
   const { link } = useGo();
-  // A wallet with less than 0.005 test BNB cannot pay network fees: point it at the official faucet.
-  const needsFee = !!balance.data && balance.data.value < 5_000_000_000_000_000n;
+  // A wallet that pays its own fee and holds less than 0.005 test BNB cannot pay network fees:
+  // point it at the official faucet. A sponsored (passkey) wallet never needs test BNB.
+  const needsFee = !sponsored && !!balance.data && balance.data.value < 5_000_000_000_000_000n;
   const steps: Task[] = [
     ...(pays.payroll && people.data?.length === 0 ? [{ key: "people", title: "Add an employee", note: "By username, no wallet needed", to: "/app/employees" }] : []),
     ...(pays.bills && suppliers.data?.length === 0 ? [{ key: "suppliers", title: "Add a business partner", note: "By their business username", to: "/app/suppliers" }] : []),

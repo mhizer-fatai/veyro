@@ -90,7 +90,7 @@ function SignIn({ children, quiet }: { children: string; quiet?: boolean }) {
 function Connect({ as, claiming }: { as: Side; claiming: string }) {
   return (
     <Card title="Connect your wallet">
-      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Use your email or a wallet. Veyro pays the network fee, so you need no test BNB." : "One free signature signs you in. It cannot move money."}</p>
+      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Use a passkey or a wallet. A passkey wallet pays no network fee — Veyro covers it, so you need no test BNB." : "One free signature signs you in. It cannot move money."}</p>
       <SignIn>Connect wallet</SignIn>
       <Change as={as} />
     </Card>

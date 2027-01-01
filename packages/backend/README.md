@@ -29,7 +29,7 @@ src/services/*      Business rules, guards, transactions; no HTTP objects
 src/repositories/*  All SQL, parameterized, tenant-scoped by org_id
 src/middleware/*    requireOrgOwner(db) — caller must be organizations.created_by
 src/schemas/*       Zod request schemas (single source of input validation)
-migrations/*        001_init → 002_relayer → 003_workflow → 004_simplify_accounts
+migrations/*        001_init, 003_workflow, 004_simplify_accounts, 005_vault_registry (applied in filename order)
 ```
 
 Hard rules kept throughout: no plaintext monetary amounts anywhere (ciphertext handles only, `CHAR(66)` `0x…` lowercase bytes32); every privileged action writes `audit_log` in the same transaction with metadata only; SIWE wallet authentication; wallet-only ownership checks; additive SQL migrations that also run under PGlite in tests.
@@ -128,9 +128,9 @@ Each incoming item is the invoice plus `buyerOrgName`, `buyerOrgUsername`, `buye
 | `GET` | `/me/payslips` | Executed (`EXECUTED`) payslips addressed to the wallet; `{ items }` with run summary (`orgName`, label, period, executedAt) |
 | `GET` | `/me/employee` | Employments linked to the wallet `{ items: [{ employeeId, orgId, orgName, username, fullName, status, claimedAt, payrollVaultAddress, payrollVaultCreatedBlock }] }`; `payrollVaultAddress` is the employer's own payroll vault (null until the employer creates its vaults) and `payrollVaultCreatedBlock` its creation block from `vault_registry` |
 
-### Relayer / Gas Station, health, docs
+### Health and docs
 
-Unchanged: `GET /health`, `GET /health/db`, `GET /relayer/status`, `POST /relayer/gas`, Swagger UI at `/docs`.
+Unchanged: `GET /health`, `GET /health/db`, Swagger UI at `/docs`.
 
 ### Public (no account)
 
@@ -140,7 +140,7 @@ Unchanged: `GET /health`, `GET /health/db`, `GET /relayer/status`, `POST /relaye
 
 ### Error envelope
 
-`{ error, message, details? }`. Existing codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `rate_limited` 429, `service_unavailable` / `relayer_underfunded` 503, `upstream_error` 502, `internal_error` 500. New v2 codes: `username_taken` 409, `claim_not_found` 404, `claim_wrong_type` 409 (`details.accountType`), `claim_already_claimed` 409, `business_not_found` 404.
+`{ error, message, details? }`. Existing codes: `bad_request` 400, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409, `rate_limited` 429, `service_unavailable` 503, `upstream_error` 502, `internal_error` 500. New v2 codes: `username_taken` 409, `claim_not_found` 404, `claim_wrong_type` 409 (`details.accountType`), `claim_already_claimed` 409, `business_not_found` 404.
 
 ### On-chain verification (always on)
 
@@ -174,10 +174,10 @@ Vault events are applied only to records of the business that owns the vault: a 
 ## Local development
 
 ```bash
-cp .env.example .env    # secrets only: DATABASE_URL, JWT_SECRET (+ optional relayer key, RPC)
+cp .env.example .env    # secrets only: DATABASE_URL, JWT_SECRET (+ optional RPC)
 npm run migrate         # applies 001 → 005
 npm run dev             # http://localhost:4000 · Swagger /docs  (indexer and verifier always run)
-npm test                # 8 Vitest suites, 56 tests (PGlite in-memory, no DB needed)
+npm test                # 7 Vitest suites, 49 tests (PGlite in-memory, no DB needed)
 npm run typecheck
 npm run build
 npm run start:deploy    # production start: applies pending migrations, then runs dist/index.js
@@ -187,7 +187,7 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ### Production (Render)
 
-`render.yaml` at the repo root describes the Render web service: `npm ci --include=dev && npm run backend:build`, then `npm --workspace @veyro/backend run start:deploy`, health check `/api/v1/health`. **Environment variables are secrets only:** `DATABASE_URL`, `JWT_SECRET`, and `BSC_TESTNET_RPC_URL` (optional — fallback RPC such as Alchemy, tried automatically when the public RPC fails). The optional `RELAYER_PRIVATE_KEY` (Gas Station) is still read when set, but the hosted website does not use it: test BNB is claimed from the official BNB Chain faucet linked in the app. Everything else lives in `src/config/deployment.ts`: chain id, RPC default, VeyroVaults address + start block, token addresses, `WEB_ORIGIN` (the only website allowed to call the API from a browser and the origin SIWE messages are written for — Render sets `RENDER_EXTERNAL_URL`, which switches the backend to that public origin; locally `http://localhost:5173`, `127.0.0.1` and LAN addresses are used), relayer drip limits, JWT/nonce lifetimes and indexer poll interval. Fastify always trusts the host's proxy header (`trustProxy`) so the per-address rate limits on sign-in and the Gas Station see the real client address. The full walkthrough (Neon, Render, Netlify, relayer funding, troubleshooting) is in [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md).
+`render.yaml` at the repo root describes the Render web service: `npm ci --include=dev && npm run backend:build`, then `npm --workspace @veyro/backend run start:deploy`, health check `/api/v1/health`. **Environment variables are secrets only:** `DATABASE_URL`, `JWT_SECRET`, and `BSC_TESTNET_RPC_URL` (optional — fallback RPC such as Alchemy, tried automatically when the public RPC fails). Everything else lives in `src/config/deployment.ts`: chain id, RPC default, VeyroVaults address + start block, token addresses, `WEB_ORIGIN` (the only website allowed to call the API from a browser and the origin SIWE messages are written for — Render sets `RENDER_EXTERNAL_URL`, which switches the backend to that public origin; locally `http://localhost:5173`, `127.0.0.1` and LAN addresses are used), JWT/nonce lifetimes and indexer poll interval. Fastify always trusts the host's proxy header (`trustProxy`) so the per-address rate limits on sign-in see the real client address. The full walkthrough (Neon, Render, Netlify, Privy + Pimlico, troubleshooting) is in [`../../DEPLOYMENT.md`](../../DEPLOYMENT.md).
 
 ### Test coverage after v2
 
@@ -196,12 +196,12 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 - `invoices.test.ts` — bill drafts & WHT defaults, E2EE attachment validation, confirm/pay, atomic batch settlement, cancellation rules, Get paid visibility/summary/isolation (incl. `buyerInvoicePayAddress` and its creation block), bidirectional B2B.
 - `chain-verification.test.ts` — scripted on-chain verifier: unverifiable hashes rejected without state change, verified events accepted, handles/timestamps taken from chain events, certify answer mismatch rejected, missing vault refused, batch atomicity, verified create/cancel.
 - `indexer.test.ts` — payroll + invoice log projection, idempotent replay, bounded chunks, polling/RPC-failure survival, **vault discovery** from `BusinessVaultsCreated` (registry rows + org sync + dynamic per-vault indexing + per-vault cursors), cross-business event isolation, and indexing events on both sides of a pruned block gap without stalling the cursor.
-- `relayer.test.ts`, `auth/auth.test.ts`, `app.test.ts` — unchanged and passing.
+- `auth/auth.test.ts`, `app.test.ts` — sign-in, CORS, health, docs and the error envelope.
 
 ## Notes / deferred
 
 - **Frontend:** `packages/web` now follows the two-account model and works with each business's own vaults issued by `VeyroVaults` on BSC Testnet (97). Links to a run or bill carry `?vault=` / `?bills=` so anyone they are shared with opens the right contracts. `GET /me/employee` also returns the employer's `payrollVaultAddress`, and `GET /orgs/:orgId/get-paid` returns `buyerInvoicePayAddress`, so employees and business partners can read and decrypt their own records on the right contracts.
 - **On-chain contracts:** v2 — `VeyroVaults` (factory-like issuer, no admin) plus per-business `VeyroPayrollVault` and `VeyroInvoicePay`; auditors, disclosures and operators are gone. See `packages/contracts/SPEC.md`.
 - **Hosting:** live on Neon (database), Render (backend) and Netlify (website) — see the root README and `DEPLOYMENT.md`. The demo video and X post remain for submission.
-- **Gas Station:** the backend still has an optional relayer (`RELAYER_PRIVATE_KEY`, rate-limited daily tBNB drips), but the web app no longer calls it — it links to the official BNB Chain testnet faucet instead, so no relayer funding is needed for the hosted demo.
+- **Network fees:** the web app signs in through Privy (passkey or wallet). A passkey creates a Privy embedded wallet whose transactions are EIP-7702 user operations sponsored by Pimlico on BNB testnet, so it needs no test BNB; an external wallet pays its own fee. The backend never sends tBNB and holds no gas key.
 - **PDF export** (accountant pack) is a future backend addition, not implemented.

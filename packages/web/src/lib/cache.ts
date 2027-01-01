@@ -18,13 +18,13 @@ const CHAIN_READS = new Set(["readContract", "readContracts", "balance"]);
  * Only public data: the business profile, directory and records (metadata and ciphertext handles,
  * never an amount) and plain contract reads. Everything else stays in memory: the Zama SDK's
  * queries (`zama.decryption` holds decrypted amounts), the log scans (they keep their own saved
- * cursor), the catch-up posts and the Gas Station status.
+ * cursor) and the catch-up posts.
  */
 export function isPersistedQuery(queryKey: readonly unknown[]): boolean {
-  const [first, second] = queryKey;
+  const [first] = queryKey;
   if (typeof first !== "string") return false;
   if (CHAIN_READS.has(first)) return true;
-  if (first === "company") return second !== "gas" && !queryKey.includes("catch-up");
+  if (first === "company") return !queryKey.includes("catch-up");
   return false;
 }
 

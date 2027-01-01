@@ -71,14 +71,6 @@ export function webOriginFor(origin: string | undefined): string {
   }
 }
 
-/** Gas Station: small testnet tBNB drips so a new wallet can pay fees. Enabled when RELAYER_PRIVATE_KEY is set. */
-export const RELAYER = {
-  dripWei: 20_000_000_000_000_000n, // 0.02 tBNB per request
-  minBalanceWei: 5_000_000_000_000_000n, // drip only while the wallet holds at least 0.005 tBNB
-  dailyBudgetWei: 200_000_000_000_000_000n, // at most 0.2 tBNB per day
-  cooldownSeconds: 86_400, // one drip per wallet per day
-} as const;
-
 /** Sign-in session length and nonce lifetime. */
 export const AUTH = {
   jwtTtlSeconds: 28_800, // 8 hours
