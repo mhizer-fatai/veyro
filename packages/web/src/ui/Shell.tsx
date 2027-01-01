@@ -12,11 +12,15 @@ export function useConnectWallet() {
   const connect = useConnect();
   const [connector] = useConnectors();
   const actions = useWalletActions();
-  // With Privy, connecting opens its sign-in: a passkey creates the embedded wallet and it
-  // becomes the connected account. Without Privy, the browser wallet connector is used as before.
-  if (actions) return { connect: actions.login, hasWallet: true, isPending: false, error: null };
+  // With Privy: `signup` creates a new passkey wallet, `signin` (and `connect`, for pages that
+  // only need an existing holder to unlock amounts) signs in with a passkey already on this device.
+  // Without Privy, every one of them connects the browser wallet as before.
+  if (actions) {
+    return { hasWallet: true, isPending: actions.busy, error: actions.error, signup: actions.signup, signin: actions.login, connect: actions.login };
+  }
   const hasWallet = typeof window !== "undefined" && "ethereum" in window;
-  return { connect: () => connector && connect.mutate({ connector }), hasWallet, isPending: connect.isPending, error: connect.error };
+  const injected = () => { if (connector) connect.mutate({ connector }); };
+  return { hasWallet, isPending: connect.isPending, error: connect.error, signup: injected, signin: injected, connect: injected };
 }
 
 const isRecord = (path: string) => /^\/app\/(run|bills)\/0x/i.test(path);

@@ -51,16 +51,16 @@ function WalletProvider({ children }: { children: ReactNode }) {
 /** The app, under /app. It brings the wallet and encryption code, so the landing page loads it separately. */
 export default function App() {
   return (
-    <WalletProvider>
-      <PersistQueryClientProvider
-        client={queryClient}
-        persistOptions={{
-          persister: cachePersister,
-          maxAge: CACHE_MAX_AGE,
-          buster: CACHE_VERSION,
-          dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
-        }}
-      >
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={{
+        persister: cachePersister,
+        maxAge: CACHE_MAX_AGE,
+        buster: CACHE_VERSION,
+        dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+      }}
+    >
+      <WalletProvider>
         <ZamaProvider config={zamaConfig}>
           <WalletActions>
             <SignInProvider>
@@ -99,8 +99,8 @@ export default function App() {
             </SignInProvider>
           </WalletActions>
         </ZamaProvider>
-      </PersistQueryClientProvider>
-    </WalletProvider>
+      </WalletProvider>
+    </PersistQueryClientProvider>
   );
 }
 

@@ -1,7 +1,7 @@
 import { Globe, KeyRound, LockOpen } from "lucide-react";
 import type { ReactNode } from "react";
 import { useConnection } from "wagmi";
-import { SPONSORED_GAS } from "../lib/privy";
+import { PRIVY_LOGIN } from "../lib/privy";
 import type { useAmounts } from "../lib/runs";
 import { useSession } from "../lib/session";
 import { explain } from "../lib/tx";
@@ -64,7 +64,7 @@ export function AccessNote({ view, checking, amounts: { readable, clear }, denie
   const session = useSession();
   const wallet = useConnectWallet();
   if (view === "public") return <p>What anyone can see on the blockchain. Amounts stay encrypted.</p>;
-  if (!address) return <div className="flex flex-wrap items-center gap-4">{wallet.hasWallet ? <><Button onClick={wallet.connect} disabled={wallet.isPending}>{SPONSORED_GAS ? "Continue with a passkey" : "Connect wallet"}</Button><p>{connect}</p></> : <p>Open this page in a browser with a crypto wallet to read amounts.</p>}</div>;
+  if (!address) return <div className="flex flex-wrap items-center gap-4">{wallet.hasWallet ? <><Button onClick={wallet.connect} disabled={wallet.isPending}>{PRIVY_LOGIN ? "Sign in with a passkey" : "Connect wallet"}</Button><p>{connect}</p></> : <p>Open this page in a browser with a crypto wallet to read amounts.</p>}</div>;
   if (checking) return <p role="status">Checking what this wallet can read</p>;
   if (readable.error) return <Problem>Could not check access. {explain(readable.error)}</Problem>;
   if (readable.handles.length === 0) return <p>This wallet has no access to these amounts. {denied}</p>;

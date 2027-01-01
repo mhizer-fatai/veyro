@@ -17,6 +17,8 @@ export function explain(error: unknown): string {
   }
   if (error instanceof Error && error.message === "Encryption failed") return "Could not encrypt the amounts. Nothing was sent. Try again in a moment.";
   const text = error instanceof Error ? error.message : String(error);
+  const name = error instanceof Error ? error.name : "";
+  if (/NotAllowedError|passkey request|timed out or was not allowed|credential/i.test(`${name} ${text}`)) return "The passkey request was cancelled or timed out. Try again.";
   return /user (rejected|denied|cancel)|rejected the request|SigningRejected/i.test(text) ? "You cancelled this in your wallet. Nothing was sent." : text;
 }
 

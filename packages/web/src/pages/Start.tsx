@@ -8,7 +8,7 @@ import { codeOf } from "../lib/api";
 import { countries } from "../lib/countries";
 import { useLeaveWallet } from "../lib/gasless";
 import { shorten } from "../lib/payroll";
-import { SPONSORED_GAS } from "../lib/privy";
+import { PRIVY_LOGIN, SPONSORED_GAS } from "../lib/privy";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
 import { Button, buttonLook, Field, Handle, Problem } from "../ui";
@@ -54,7 +54,7 @@ function Choose() {
     <>
       <h1>How will you use Veyro?</h1>
       <Choices onPick={(to, event) => link(to, "match")(event)} />
-      {!login && <div className="start-more"><SignIn quiet>I already have an account</SignIn></div>}
+      {!login && <div className="start-more"><SignIn quiet mode="signin">I already have an account</SignIn></div>}
     </>
   );
 }
@@ -63,8 +63,11 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
   return <section className="start-card glass"><h1>{title}</h1>{children}</section>;
 }
 
-/** Connects a wallet, then asks for the signature by itself. Someone who closes that request finds the button again. */
-function SignIn({ children, quiet }: { children: string; quiet?: boolean }) {
+/**
+ * Creates a passkey wallet (or signs in with one already on this device), then asks for the
+ * sign-in signature by itself. Someone who closes the passkey prompt finds the button again.
+ */
+function SignIn({ children, quiet, mode = "signup" }: { children: string; quiet?: boolean; mode?: "signup" | "signin" }) {
   const { address } = useConnection();
   const wallet = useConnectWallet();
   const { signIn, isPending, error } = useSignIn();
@@ -76,8 +79,13 @@ function SignIn({ children, quiet }: { children: string; quiet?: boolean }) {
   }, [next, address, signIn]);
   if (!wallet.hasWallet) return quiet ? null : <p className="font-medium">Open this page in a browser with a crypto wallet, like MetaMask.</p>;
   const problem = wallet.error ?? error;
-  const go = () => { if (address) return signIn(); setNext(true); wallet.connect(); };
-  const text = wallet.isPending ? "Check your wallet" : isPending ? "Sign in your wallet" : quiet ? children : address ? "Sign in" : children;
+  const go = () => {
+    if (address) return signIn();
+    setNext(true);
+    if (mode === "signin") wallet.signin(); else wallet.signup();
+  };
+  const waiting = PRIVY_LOGIN ? (mode === "signin" ? "Waiting for your passkey" : "Creating your passkey") : "Check your wallet";
+  const text = wallet.isPending ? waiting : isPending ? "Sign in your wallet" : quiet ? children : address ? "Sign in" : children;
   return (
     <>
       {quiet ? <button type="button" onClick={go} disabled={wallet.isPending || isPending} className={buttonLook("quiet")}><KeyRound aria-hidden="true" />{text}</button>
@@ -90,8 +98,9 @@ function SignIn({ children, quiet }: { children: string; quiet?: boolean }) {
 function Connect({ as, claiming }: { as: Side; claiming: string }) {
   return (
     <Card title="Connect your wallet">
-      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Your passkey creates the wallet — no app, no seed phrase. Veyro pays the network fee, so you need no test BNB." : "One free signature signs you in. It cannot move money."}</p>
-      <SignIn>{SPONSORED_GAS ? "Continue with a passkey" : "Connect wallet"}</SignIn>
+      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Your passkey creates the wallet — no app, no seed phrase. Veyro pays the network fee, so you need no test BNB." : PRIVY_LOGIN ? "Your passkey creates the wallet — no app, no seed phrase. One free signature signs you in." : "One free signature signs you in. It cannot move money."}</p>
+      <SignIn>{PRIVY_LOGIN ? "Continue with a passkey" : "Connect wallet"}</SignIn>
+      {PRIVY_LOGIN && <div className="mt-3 text-center"><SignIn quiet mode="signin">I already have a wallet on this device</SignIn></div>}
       <Change as={as} />
     </Card>
   );
