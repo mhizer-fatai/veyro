@@ -74,8 +74,8 @@ function Opening({ children }: { children: ReactNode }) {
   return (
     <section id="top" className="opening" data-spy>
       <div className="opening-words">
-        <h1><span className="block"><Words>Pay your team.</Words></span><span className="block"><Words from={3}>Pay suppliers.</Words></span><span className="block"><Words from={5}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 7 } as CSSProperties}>amounts.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
-        <p>Confidential payroll and supplier payments for African businesses on BNB Chain. Everyone can see that you paid. Only the two sides see how much.</p>
+        <h1><span className="block"><Words>Pay your team.</Words></span><span className="block"><Words from={3}>Pay businesses.</Words></span><span className="block"><Words from={5}>Hide the</Words><span className="covered"><span className="word" style={{ "--i": 7 } as CSSProperties}>amounts.</span><span className="cover" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map((i) => <i key={i} style={{ "--i": i } as CSSProperties} />)}</span></span></span></h1>
+        <p>Confidential payroll and B2B payments for African businesses on BNB Chain. Everyone can see that you paid. Only the two sides see how much.</p>
         {children}
       </div>
       <div className="scene" data-part="block">
@@ -104,21 +104,21 @@ const figures = [
 const switches = [
   {
     problem: "Your payroll is a public record.",
-    exposed: "On a transparent chain, anyone with the address can read each salary, each tax rate and the whole wage bill: your team, your competitors, your suppliers.",
+    exposed: "On a transparent chain, anyone with the address can read each salary, each tax rate and the whole wage bill: your team, your competitors, your business partners.",
     answer: "Salaries only the two sides can read.",
     fix: "Every gross, tax and net figure is encrypted in the browser before it reaches the chain. The contract checks your budget cap without opening either number. Only you and each employee can decrypt their own pay.",
   },
   {
-    problem: "A supplier bill shows your margins.",
-    exposed: "Paying a bill on-chain writes the amount, the withholding tax and the date into a public ledger. Anyone can see what you agreed to, what you kept back and what your suppliers charge.",
-    answer: "Bills that stay between you and the supplier.",
-    fix: "Bill totals and withholding tax are encrypted end to end. The supplier opens their own bill under Get paid with their wallet. Everyone else sees that it was paid, never how much.",
+    problem: "A B2B bill shows your margins.",
+    exposed: "Paying a bill on-chain writes the amount, the withholding tax and the date into a public ledger. Anyone can see what you agreed to, what you kept back and what your business partners charge.",
+    answer: "Bills that stay between you and your business partner.",
+    fix: "Bill totals and withholding tax are encrypted end to end. Your business partner opens their own bill under Get paid with their wallet. Everyone else sees that it was paid, never how much.",
   },
   {
     problem: "Moving money across Africa costs the most.",
-    exposed: "Sending $200 to Sub-Saharan Africa costs 8.46% on average, the highest of any region and nearly three times the UN's 3% target. That comes off every payslip and every supplier payment.",
+    exposed: "Sending $200 to Sub-Saharan Africa costs 8.46% on average, the highest of any region and nearly three times the UN's 3% target. That comes off every payslip and every B2B payment.",
     answer: "One transaction for the whole payroll.",
-    fix: "Up to 12 employees are paid in a single BNB Chain transaction, and a supplier bill is one transaction too. No bank in the middle and no percentage taken. On this test network, fees are paid in free test BNB.",
+    fix: "Up to 12 employees are paid in a single BNB Chain transaction, and a B2B bill is one transaction too. No bank in the middle and no percentage taken. On this test network, fees are paid in free test BNB.",
   },
 ] as const;
 
@@ -127,7 +127,7 @@ function Why() {
     <section id="why" data-spy className="band why" aria-labelledby="why-title">
       <div className="lead">
         <h2 id="why-title">Africa already pays on chain.<br />Everyone can read it.</h2>
-        <p>Stablecoins are how African businesses hold dollars, pay staff and settle with suppliers. On a public chain, every one of those amounts is on show.</p>
+        <p>Stablecoins are how African businesses hold dollars, pay staff and make B2B payments. On a public chain, every one of those amounts is on show.</p>
       </div>
       <ul className="figures">
         {figures.map((figure) => (
@@ -139,7 +139,7 @@ function Why() {
         ))}
         <li className="us">
           <p className="figure num">$0</p>
-          <p className="note">of your salaries, tax or supplier bills is visible on chain. Veyro encrypts every amount in the browser before it is sent.</p>
+          <p className="note">of your salaries, tax or B2B bills is visible on chain. Veyro encrypts every amount in the browser before it is sent.</p>
           <p className="from">With Veyro</p>
         </li>
       </ul>
@@ -224,7 +224,7 @@ const stages: Stage[] = [
   { name: "Confirm", shot: "confirm", does: "You unlock the amounts, check them and confirm. Nothing can be paid before that.", seen: "Nothing", hidden: "Your check, and every amount" },
   { name: "Check the budget", shot: "budget", does: "The contract compares the encrypted total with your encrypted cap, without opening either.", seen: "Yes or no", hidden: "The total and the cap" },
   { name: "Pay", shot: "pay", does: "One transaction sends net pay to everyone, up to 12 people, and books the tax.", seen: "Who was paid and when", hidden: "How much" },
-  { name: "Payslip", shot: "payslip", does: "Each employee opens their own payslip with a signature. A supplier opens their own bill the same way.", seen: "That it was sent", hidden: "The pay and the tax, from everyone else" },
+  { name: "Payslip", shot: "payslip", does: "Each employee opens their own payslip with a signature. A business partner opens their own bill the same way.", seen: "That it was sent", hidden: "The pay and the tax, from everyone else" },
 ];
 
 function How() {
@@ -267,8 +267,8 @@ const questions = [
   ["Can I pay real salaries with it today?", "No. Veyro runs on a test network, with test money that has no value. The contracts have not been audited."],
   ["What can the public see?", "The payroll's name, each wallet, each tax rate, whether the total was under the cap, and that people were paid. No amounts."],
   ["Who can read a salary?", "The person who earns it and the business that pays it. Each unlocks it with a signature in their own wallet."],
-  ["How do I pay another business?", "Add it as a supplier with its business username. It then sees your bills under Get paid, and reads the amounts with its own wallet."],
-  ["Can any business run payroll here?", "Not yet. This version has one shared pair of payment contracts, and only the wallet that owns them can pay. Every other business can set up its people and suppliers, and get paid."],
+  ["How do I pay another business?", "Add it as a business partner with its business username. It then sees your bills under Get paid, and reads the amounts with its own wallet."],
+  ["Can any business run payroll here?", "Not yet. This version has one shared pair of payment contracts, and only the wallet that owns them can pay. Every other business can set up its people and business partners, and get paid."],
   ["What if payroll is short of money?", "Veyro adds up what payroll holds before it offers to pay, and stops you if it is short. The token itself would send zero without an error."],
   ["Can I withdraw money from payroll?", "Not in this version. Money you send to the contract only leaves as pay, so send what you need."],
   ["What does your server know?", "Names, usernames, tax rates and due dates. It never receives an amount, only the encrypted reference the contract made."],

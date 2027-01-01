@@ -191,7 +191,7 @@ export function createDirectoriesService(db: Db) {
 
     async getVendor(orgId: string, vendorId: string): Promise<VendorRecord> {
       const vendor = await dirs.getVendor(db, orgId, vendorId);
-      if (!vendor) throw new NotFoundError("Supplier not found");
+      if (!vendor) throw new NotFoundError("Business partner not found");
       return vendor;
     },
 
@@ -202,10 +202,10 @@ export function createDirectoriesService(db: Db) {
           const supplier = await orgs.findOrganizationByUsername(tx, input.businessUsername);
           if (!supplier) throw new BusinessNotFoundError(input.businessUsername);
           if (supplier.id === orgId) {
-            throw new BadRequestError("You cannot add your own business as a supplier");
+            throw new BadRequestError("You cannot add your own business as a business partner");
           }
           const existing = await dirs.getVendorBySupplierOrg(tx, orgId, supplier.id);
-          if (existing) throw new ConflictError("This business is already one of your suppliers");
+          if (existing) throw new ConflictError("This business is already one of your business partners");
 
           const owner = supplier.createdBy ? await orgs.findUserById(tx, supplier.createdBy) : null;
           const vendor = await dirs.createVendor(tx, {
@@ -230,7 +230,7 @@ export function createDirectoriesService(db: Db) {
           return vendor;
         });
       } catch (err) {
-        if (isUniqueViolation(err)) throw new ConflictError("This business is already one of your suppliers");
+        if (isUniqueViolation(err)) throw new ConflictError("This business is already one of your business partners");
         throw err;
       }
     },
@@ -243,7 +243,7 @@ export function createDirectoriesService(db: Db) {
     ): Promise<VendorRecord> {
       return db.transaction(async (tx) => {
         const existing = await dirs.getVendor(tx, orgId, vendorId);
-        if (!existing) throw new NotFoundError("Supplier not found");
+        if (!existing) throw new NotFoundError("Business partner not found");
         const repoPatch: VendorPatch = {};
         if (patch.whtBps !== undefined) repoPatch.whtBps = patch.whtBps;
         if (patch.paymentTermsDays !== undefined) repoPatch.paymentTermsDays = patch.paymentTermsDays;
@@ -251,7 +251,7 @@ export function createDirectoriesService(db: Db) {
         if (patch.status !== undefined) repoPatch.status = patch.status;
 
         const updated = await dirs.updateVendor(tx, orgId, vendorId, repoPatch);
-        if (!updated) throw new NotFoundError("Supplier not found");
+        if (!updated) throw new NotFoundError("Business partner not found");
         await insertAuditLog(tx, {
           orgId,
           actorUserId: actor.userId,

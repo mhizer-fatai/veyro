@@ -52,8 +52,8 @@ export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier })
   return {
     async createInvoice(actor: AuthContext, membership: MembershipContext, input: CreateInvoiceInput): Promise<InvoiceRecord> {
       const vendor = await dirs.getVendor(db, membership.orgId, input.vendorId);
-      if (!vendor) throw new NotFoundError("Supplier not found");
-      if (vendor.status !== "ACTIVE") throw new BadRequestError("Supplier is not active");
+      if (!vendor) throw new NotFoundError("Business partner not found");
+      if (vendor.status !== "ACTIVE") throw new BadRequestError("Business partner is not active");
 
       let ciphertext: Buffer | null = null;
       let iv: Buffer | null = null;

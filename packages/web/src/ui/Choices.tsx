@@ -3,7 +3,7 @@ import type { MouseEvent } from "react";
 import { buttonLook, Step } from "./index";
 
 const choices = [
-  { side: "business", icon: Building2, name: "Business", line: "Run your business privately.", does: ["Run encrypted payroll", "Pay supplier bills", "Get paid by other businesses"], go: "Continue as a business" },
+  { side: "business", icon: Building2, name: "Business", line: "Run your business privately.", does: ["Run encrypted payroll", "Pay B2B bills", "Get paid by other businesses"], go: "Continue as a business" },
   { side: "employee", icon: UserRound, name: "Employee", line: "Get paid privately.", does: ["Claim your username", "See your payslips", "Keep your pay private"], go: "Continue as an employee" },
 ] as const;
 

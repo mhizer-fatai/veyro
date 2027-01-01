@@ -82,7 +82,7 @@ export class ClaimAlreadyClaimedError extends AppError {
   }
 }
 
-/** No business exists for a supplier lookup username. */
+/** No business exists for a business partner lookup username. */
 export class BusinessNotFoundError extends AppError {
   constructor(username: string) {
     super(404, "business_not_found", `No business on Veyro uses @${username}`, { username });

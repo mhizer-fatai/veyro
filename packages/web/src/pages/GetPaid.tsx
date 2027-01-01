@@ -71,7 +71,7 @@ export function GetPaid() {
           <p className="mt-2 mb-4 text-[1.75rem] leading-tight font-semibold tracking-[-0.03em] wrap-anywhere">@{company.username}</p>
         </Total>
         <div className="mt-3 grid gap-2 min-[22.5rem]:grid-cols-2"><Copy text={`@${company.username}`} look={`${buttonLook()} h-12 px-3!`}>Copy username</Copy><Copy text={payMeMessage(company.name, company.username)} look={`${buttonLook("quiet")} h-12 px-3!`}>Copy message</Copy></div>
-        <p className="mt-3 px-1 text-sm text-muted">A business adds you as a supplier with this username. Then its bills to you show up here.</p>
+        <p className="mt-3 px-1 text-sm text-muted">A business adds you as a business partner with this username. Then its bills to you show up here.</p>
       </>
     }>
       <div className="dash">

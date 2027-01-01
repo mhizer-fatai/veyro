@@ -20,8 +20,8 @@ npm --workspace @veyro/web run build
 | `/app/new` | Sets the first budget cap, then creates a payroll with pay encrypted in the browser. Only employees who claimed their username can be paid |
 | `/app/run/:id` | Public view, and a private view for the owner and each paid person. The owner confirms, checks the budget, pays or cancels here. Links each step to its transaction. Open to anyone, without an account |
 | `/app/bills` | The owner ticks confirmed bills and pays up to 10 in one transaction |
-| `/app/bills/new` | Creates a bill from a supplier, with its total encrypted in the browser |
-| `/app/bills/:id` | Public and private view. The owner confirms, pays or cancels here, and the supplier reads the amounts. Open to anyone, without an account |
+| `/app/bills/new` | Creates a bill from a business partner, with its total encrypted in the browser |
+| `/app/bills/:id` | Public and private view. The owner confirms, pays or cancels here, and the business partner reads the amounts. Open to anyone, without an account |
 | `/app/get-paid` | The bills other businesses pay to this one, and the username they need for it |
 | `/app/employees` | Adds people by username and name, never by wallet. Copies the invite, and releases a claim |
 | `/app/suppliers` | Adds other businesses by their username |
@@ -34,11 +34,11 @@ The host must answer every path with `index.html`.
 
 The app needs `packages/backend`. Set `VITE_API_URL` to its address, or leave it empty when it answers on the same host.
 
-- `src/lib/api.ts` sends the calls. `src/lib/account.tsx` holds sign-in, both kinds of account, people, suppliers and records. Never send it an amount.
+- `src/lib/api.ts` sends the calls. `src/lib/account.tsx` holds sign-in, both kinds of account, people, business partners and records. Never send it an amount.
 - Sign-in is one free signature. The token stays in this tab (`sessionStorage`) and only works for the wallet that signed.
 - One wallet can own a business and be an employee of another. `useAccount` says which one is on screen, and the foot of the navigation switches.
-- **Every business has its own payroll vault and bills vault, issued by `VeyroVaults`.** Creating a business asks the wallet for one confirmation that creates both (`createBusinessVaults`), then saves their addresses on the business's record. Only the owner of a vault can create, check and pay on it. A business without vaults yet sees **Create your vaults** on the dashboard (and in Settings); it can still set up people and suppliers, and get paid.
-- `src/lib/vaults.tsx` picks the contracts for whatever is on screen: a business's own vaults, an employee's employer payroll vault, or the vaults a shared link names (`?vault=0x…` for a payroll, `?bills=0x…` for a bill). Links to runs and bills carry those parameters, so an owner, a paid person or a supplier can open them.
+- **Every business has its own payroll vault and bills vault, issued by `VeyroVaults`.** Creating a business asks the wallet for one confirmation that creates both (`createBusinessVaults`), then saves their addresses on the business's record. Only the owner of a vault can create, check and pay on it. A business without vaults yet sees **Create your vaults** on the dashboard (and in Settings); it can still set up people and business partners, and get paid.
+- `src/lib/vaults.tsx` picks the contracts for whatever is on screen: a business's own vaults, an employee's employer payroll vault, or the vaults a shared link names (`?vault=0x…` for a payroll, `?bills=0x…` for a bill). Links to runs and bills carry those parameters, so an owner, a paid person or a business partner can open them.
 - After a payroll or a bill is created, the app reads its encrypted references back from the contract and records them. If that fails, its page offers it again.
 - The owner confirms every payroll before the budget check and every bill before the payment. **The contracts do not know about this step**, so an owner who calls them directly can skip it.
 - The chain is ahead of the records after every step. The app compares the two and sends what is missing (`missingPosts` in `src/lib/records.ts`, `missingInvoicePosts` in `src/lib/invoices.ts`), so a closed tab does no harm.
@@ -49,8 +49,8 @@ The app needs `packages/backend`. Set `VITE_API_URL` to its address, or leave it
 - `src/lib/dashboard.ts` and `invoiceTasks` in `src/lib/invoices.ts` decide what waits for the owner. Keep them in step with the next step on the page itself (`Next` in `src/pages/Run.tsx` and `src/pages/Bill.tsx`).
 - In the code and on the contract a bill is an invoice. On screen it is always a bill.
 - The bill contract reports no deposits. The app reads them from the token's transfers to it. That contract checks no budget and knows no confirmation.
-- A bill's id and reference on the chain are random. Its number and due date stay on the server, because a plain number could be guessed from its hash. The supplier's wallet and the tax rate are public.
-- There is no withdraw function. Money sent to payroll only leaves as pay, and money sent to bills only as payments to suppliers.
+- A bill's id and reference on the chain are random. Its number and due date stay on the server, because a plain number could be guessed from its hash. The business partner's wallet and the tax rate are public.
+- There is no withdraw function. Money sent to payroll only leaves as pay, and money sent to bills only as payments to business partners.
 - The app asks Zama's access list which amounts a wallet can read before it offers to unlock them.
 
 ## Caching & offline
@@ -69,7 +69,7 @@ To reset a user's caches: clear site data, or bump `CACHE_VERSION` (query cache)
 
 The app's navigation is one white panel, `src/ui/SideNav.tsx`, in groups: money and business. From 80rem it stands beside the page, and a white bar on top names the business, the page and the kind of account. On anything narrower the button at the top left opens the same panel over the page, in a native `<dialog>`, and Veyro's logo stands at the top right. Only add an entry when its page works. The public page has a plain white bar that comes in once its first screen is gone. App pages are pale, and everything that holds something is a white sheet with one thin edge. The public page is white. Each screen has at most one photo card for its main figure: a pane of frosted glass (`.glass`) over the sand, with dark text. On the dashboard the four figures stand on four such panes. Nothing else is glass. An empty screen (`Blank`) puts its words over the dunes (see Pictures). The logo's slanted strokes mean one thing: a locked amount. The start stands on the dunes, with its cards in the same glass. A list is a `Group`: its name on top, its rows below. Forms sit in a `Box`. Main buttons are orange, and an orange line marks the open page in the navigation. `WalletMark` draws the same strokes for the same address. Icons come from `lucide-react`. Geist sets headings and lead figures, Inter everything you read. A question before something final is `useAsk()` from `src/ui/Ask.tsx`. What unfolds uses `src/ui/Unfold.tsx`: one quick step, uncovered by an edge with the slant of the mark.
 
-Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bars by month orange is people, blue is suppliers and gold is tax. While amounts are locked those bars have no parts and the same length. "After payment" turns red when an account is short.
+Colors say something, and always the same thing. `toneOf` in `src/lib/payroll.ts` picks them, and the word is always there too: orange waits for a person, blue is ready to go on, green is done, red is a problem or cannot be undone, sand is closed or not started. In the bars by month orange is people, blue is business partners and gold is tax. While amounts are locked those bars have no parts and the same length. "After payment" turns red when an account is short.
 
 ## On a phone
 

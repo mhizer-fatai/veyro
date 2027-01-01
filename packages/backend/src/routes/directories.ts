@@ -133,7 +133,7 @@ export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteConte
       preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "List suppliers (owner only)",
+        summary: "List business partners (owner only)",
         security: bearerSecurity,
         params: orgParams,
         querystring: listDirectoryQuery,
@@ -152,7 +152,7 @@ export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteConte
       preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Add another Veyro business as a supplier by its business username (owner only)",
+        summary: "Add another Veyro business as a business partner by its business username (owner only)",
         security: bearerSecurity,
         params: orgParams,
         body: createVendorBody,
@@ -173,7 +173,7 @@ export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteConte
       preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Get a supplier",
+        summary: "Get a business partner",
         security: bearerSecurity,
         params: orgVendorParams,
       }),
@@ -190,7 +190,7 @@ export async function vendorRoutes(app: FastifyInstance, opts: { ctx: RouteConte
       preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Update supplier terms (WHT rate, payment terms, contact email, status)",
+        summary: "Update business partner terms (WHT rate, payment terms, contact email, status)",
         security: bearerSecurity,
         params: orgVendorParams,
         body: updateVendorBody,

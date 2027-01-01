@@ -69,12 +69,12 @@ function Loaded({ id }: { id: Hex }) {
   return (
     <Page head={<>{back}<Title part="title">{title}</Title>{invoice ? <Steps steps={invoiceSteps(status, review)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this bill from BNB testnet</p>}</>} aside={
       <>
-        <ViewSwitch view={view} setView={setView} name={isOwner ? "Business view" : isSupplier ? "Supplier view" : "Private view"} />
-        <div className="mt-3"><Total name={isSupplier ? "You receive" : "Supplier receives"} value={net} ink={inks.bills} news={justPaid ? "Payment sent" : undefined} parts={[{ name: "Tax withheld", amount: tax, less: true, ink: "var(--color-gold)" }, { name: "Bill total", amount }]} /></div>
+        <ViewSwitch view={view} setView={setView} name={isOwner ? "Business view" : isSupplier ? "Business partner view" : "Private view"} />
+        <div className="mt-3"><Total name={isSupplier ? "You receive" : "Business partner receives"} value={net} ink={inks.bills} news={justPaid ? "Payment sent" : undefined} parts={[{ name: "Tax withheld", amount: tax, less: true, ink: "var(--color-gold)" }, { name: "Bill total", amount }]} /></div>
         <div className="mt-4 grid min-h-12 content-start gap-2 text-sm text-muted">
           {adds !== undefined && (adds ? <p className="flex items-start gap-2 font-medium text-ink"><Check className="size-5 shrink-0 text-green" aria-hidden="true" />The total equals the payment plus tax.</p> : <Problem>The figures do not add up.</Problem>)}
           <AccessNote view={view} checking={!invoice || owner.isLoading || amounts.readable.isLoading} amounts={amounts} connect="Connect the wallet this bill pays, or the one that pays it." stepUnlocks={isOwner && isOpen && review === "confirmed"} quiet={isOwner && isOpen}
-            denied="Only the business that pays and the supplier can read them." />
+            denied="Only the business that pays and the business partner can read them." />
         </div>
         {invoice && isOpen && isOwner && <Next id={id} invoice={invoice} title={title} book={book} showAmounts={view === "private"} onUnlock={() => { setView("private"); void session.unlock(); }} />}
       </>
@@ -82,7 +82,7 @@ function Loaded({ id }: { id: Hex }) {
       {invoice && (
         <Group title="Details"><dl>
           {isSupplier && incoming && <Line icon={Store} name="Paid by">{incoming.buyerOrgName}</Line>}
-          <Line icon={Store} name={isSupplier ? "Paid to" : "Supplier"}><span className="inline-flex items-center gap-2.5"><WalletMark address={invoice.vendor} className="size-7" /><span className="min-w-0">{nameOf(invoice.vendor) && <span className="block">{nameOf(invoice.vendor)}</span>}<span className={nameOf(invoice.vendor) ? "block text-sm font-normal text-muted" : ""}><Wallet address={invoice.vendor} /></span></span></span></Line>
+          <Line icon={Store} name={isSupplier ? "Paid to" : "Business partner"}><span className="inline-flex items-center gap-2.5"><WalletMark address={invoice.vendor} className="size-7" /><span className="min-w-0">{nameOf(invoice.vendor) && <span className="block">{nameOf(invoice.vendor)}</span>}<span className={nameOf(invoice.vendor) ? "block text-sm font-normal text-muted" : ""}><Wallet address={invoice.vendor} /></span></span></span></Line>
           <Line icon={Percent} name="Withholding tax">{formatRate(invoice.whtBps)}</Line>
           {record?.dueDate && <Line icon={CalendarClock} name="Pay by">{formatDay(record.dueDate)}{due?.tone === "red" && <span className="text-red">, {due.text}</span>}</Line>}
           <Line icon={FileText} name="Created">{fullDate(Number(invoice.createdAt))}</Line>
@@ -121,14 +121,14 @@ function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; in
   const pay = () => run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoice", args: [id] }); });
   // The token pays zero without an error when the money is short, so check it before offering to pay.
   const payStep = (): Step => {
-    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that the money for bills covers this one. If it is short, the supplier receives nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
+    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that the money for bills covers this one. If it is short, the business partner receives nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
     if (funds.error) return { title: "Try again", note: "Could not check the money for bills. Nothing was sent.", go: funds.refetch };
     if (left === undefined || needed === undefined) return { title: "Checking funds", note: "Adding up the money for bills.", wait: true };
     const sums = showAmounts ? `You have ${formatAmount(left)} for bills. This one needs ${formatAmount(needed)}.` : "";
     if (left >= needed) return { title: "Pay bill", icon: <Send aria-hidden="true" />, note: `${sums || "There is enough money for this bill."} The tax stays in the contract.`, go: pay };
     const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Not enough money for this bill";
     if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, link: addFunds("bills") };
-    return { lead, title: "Pay bill", note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: async () => { if (await ask({ title: "Pay without a full funds check?", note: "If the money is short, the supplier receives nothing.", yes: "Pay anyway" })) void pay(); }, link: addFunds("bills") };
+    return { lead, title: "Pay bill", note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: async () => { if (await ask({ title: "Pay without a full funds check?", note: "If the money is short, the business partner receives nothing.", yes: "Pay anyway" })) void pay(); }, link: addFunds("bills") };
   };
   const next = review.step ?? payStep();
   const problem = error ?? (review.problem ? explain(review.problem) : null) ?? (ready && session.error ? explain(session.error) : null) ?? (ready && session.unlocked && funds.error ? explain(funds.error) : null);

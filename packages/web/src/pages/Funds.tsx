@@ -68,9 +68,9 @@ function OwnerFunds({ address }: { address: Address }) {
   return (
     <Page head={<LockHead title="Funds" />}>
       <div className="dash">
-      <Total name={`Left for ${pot}`} value={funds.left} ink={inks[pot]} parts={[{ name: pot === "payroll" ? "Paid to people" : "Paid to suppliers", amount: funds.spent, ink: "var(--color-muted)" }, { name: "Added", amount: funds.added }]} />
+      <Total name={`Left for ${pot}`} value={funds.left} ink={inks[pot]} parts={[{ name: pot === "payroll" ? "Paid to people" : "Paid to business partners", amount: funds.spent, ink: "var(--color-muted)" }, { name: "Added", amount: funds.added }]} />
       <Group bare title="Accounts"><div className="accounts" role="group" aria-label="Which money">
-        {(["payroll", "bills"] as const).map((one) => <AccountCard key={one} icon={one === "payroll" ? Users : FileText} name={one === "payroll" ? "Payroll" : "Bills"} note={one === "payroll" ? "Pays your people" : "Pays your suppliers"} picked={pot === one} disabled={busy} onClick={() => setParams(one === "bills" ? { for: one } : {}, { replace: true })} />)}
+        {(["payroll", "bills"] as const).map((one) => <AccountCard key={one} icon={one === "payroll" ? Users : FileText} name={one === "payroll" ? "Payroll" : "Bills"} note={one === "payroll" ? "Pays your people" : "Pays your business partners"} picked={pot === one} disabled={busy} onClick={() => setParams(one === "bills" ? { for: one } : {}, { replace: true })} />)}
       </div></Group>
       {funds.error && <ReadError error={funds.error} retry={funds.refetch} />}
       {funds.hiddenDeposits > 0 && <p className="px-1 text-sm text-muted">{funds.hiddenDeposits} {funds.hiddenDeposits === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
@@ -80,7 +80,7 @@ function OwnerFunds({ address }: { address: Address }) {
         <AmountForm id="convert" label="Amount to convert" max={funds.usdc} unit="USDC" busy={busy} button={label("convert", "Convert")} quiet onSubmit={convert} />
         <button type="button" className="mt-2 h-11 text-sm font-semibold text-brand underline-offset-4 hover:underline disabled:opacity-55" disabled={busy} onClick={getTestUsdc}>{label("test", "Get 10,000 test USDC")}</button>
       </Step>
-      <Step icon={LockKeyhole} title={`2. Send cUSDC to ${pot}`} note={`This amount is encrypted. You cannot withdraw it later. It only leaves as ${pot === "payroll" ? "pay" : "payments to suppliers"}. Payroll and bills keep separate money.`}>
+      <Step icon={LockKeyhole} title={`2. Send cUSDC to ${pot}`} note={`This amount is encrypted. You cannot withdraw it later. It only leaves as ${pot === "payroll" ? "pay" : "payments to business partners"}. Payroll and bills keep separate money.`}>
         {session.unlocked ? <AmountForm id="send" label="Amount to send" max={funds.inWallet} shown={funds.inWalletSeen} unit="cUSDC" busy={busy} button={label("send", `Send to ${pot}`)} onSubmit={send} />
           : <p className="font-medium">Unlock amounts first, so Veyro can check your balance.</p>}
       </Step>

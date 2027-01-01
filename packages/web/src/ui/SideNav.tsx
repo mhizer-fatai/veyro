@@ -10,7 +10,7 @@ import { Step, WalletMark } from "./index";
 import { useGo } from "./motion";
 
 /** From top to bottom, so a page can come in from the side it stands on. A payroll belongs to payroll, a bill to the bills. */
-const pages = [["/app", "Dashboard"], ["/app/payroll", "Payroll"], ["/app/bills", "Bills"], ["/app/get-paid", "Get paid"], ["/app/funds", "Funds"], ["/app/employees", "Employees"], ["/app/suppliers", "Suppliers"], ["/app/settings", "Settings"]] as const;
+const pages = [["/app", "Dashboard"], ["/app/payroll", "Payroll"], ["/app/bills", "Bills"], ["/app/get-paid", "Get paid"], ["/app/funds", "Funds"], ["/app/employees", "Employees"], ["/app/suppliers", "Business partners"], ["/app/settings", "Settings"]] as const;
 const homeOf = (path: string) => (path === "/app/new" || path.startsWith("/app/run/") ? "/app/payroll" : path.startsWith("/app/bills/") ? "/app/bills" : path);
 const placeOf = (path: string) => pages.findIndex(([to]) => to === homeOf(path));
 
@@ -86,7 +86,7 @@ function Panel({ side, close }: { side: Side; close?: ReactNode }) {
             <h2 className="side-head">Business</h2>
             <ul>
               <li><Item to="/app/employees" icon={Users}>Employees</Item></li>
-              <li><Item to="/app/suppliers" icon={Store}>Suppliers</Item></li>
+              <li><Item to="/app/suppliers" icon={Store}>Business partners</Item></li>
               <li><Item to="/app/settings" icon={Settings2}>Settings</Item></li>
             </ul>
           </>

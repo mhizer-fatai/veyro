@@ -154,6 +154,6 @@ function InvoiceParts({ invoice }: { invoice: Invoice }) {
   const { unlocked } = useSession();
   const { invoices } = useVaults();
   const { read } = useAmounts([invoice.amount, invoice.wht, invoice.net], invoices, address, unlocked);
-  const parts = [["Bill amount", invoice.amount], [`Tax withheld, ${formatRate(invoice.whtBps)}`, invoice.wht], ["Net to supplier", invoice.net]] as const;
+  const parts = [["Bill amount", invoice.amount], [`Tax withheld, ${formatRate(invoice.whtBps)}`, invoice.wht], ["Net to business partner", invoice.net]] as const;
   return <dl className="more-parts">{parts.map(([name, handle]) => <div key={name}><dt>{name}</dt><dd><Amount value={read(handle)} /></dd></div>)}</dl>;
 }

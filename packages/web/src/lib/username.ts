@@ -12,4 +12,4 @@ export function usernameProblem(text: string): string | null {
 /** The page where an employee claims a username, with it filled in. */
 export const claimLink = (username: string, origin = location.origin) => `${origin}/app/start?as=employee&claim=${encodeURIComponent(username)}`;
 export const inviteMessage = (username: string, origin = location.origin) => `Sign up as an Employee on Veyro and claim @${username}: ${claimLink(username, origin)}`;
-export const payMeMessage = (name: string, username: string) => `Pay ${name} on Veyro. Add us as a supplier with our business username: @${username}`;
+export const payMeMessage = (name: string, username: string) => `Pay ${name} on Veyro. Add us as a business partner with our business username: @${username}`;

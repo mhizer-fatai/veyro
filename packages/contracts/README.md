@@ -1,6 +1,6 @@
 # Veyro Contracts (`@veyro/contracts`)
 
-Solidity contracts powering **Veyro** — private payroll and B2B supplier payments for African businesses on **BNB Smart Chain** (Zama FHEVM v0.14 + ERC-7984).
+Solidity contracts powering **Veyro** — confidential payroll and B2B payments for African businesses on **BNB Smart Chain** (Zama FHEVM v0.14 + ERC-7984).
 
 - **Model in one line:** one `VeyroVaults` contract; each business wallet issues its own **payroll vault** + **invoice vault** through it and is the sole owner of both. No roles, approvers, auditors or disclosures.
 - **Full behaviour spec, privacy model, ACL matrix and invariant register:** [`SPEC.md`](SPEC.md).
@@ -27,7 +27,7 @@ Token facts worth knowing (as of Dec 2026):
 |---|---|
 | `VeyroVaults.sol` | Holds the immutable token address. `createBusinessVaults()` deploys one `VeyroPayrollVault` and one `VeyroInvoicePay`, both owned by the calling business wallet; registry maps business → vaults; emits `BusinessVaultsCreated`. |
 | `VeyroPayrollVault.sol` | Per-business confidential payroll vault. Encrypted gross salaries (`externalEuint64` + ZK input proof) → homomorphic PAYE (`tax = floor(gross × bps / 10 000)`, `net = gross − tax`) → encrypted totals → encrypted budget cap and 1-bit KMS-certified `withinBudget` proof → confidential batch payouts through the ERC-7984 token → encrypted statutory tax escrow. Owner-only `pause` / `unpause` emergency stop. |
-| `VeyroInvoicePay.sol` | Per-business confidential accounts-payable vault. Encrypted supplier invoices → homomorphic WHT split → single or atomic batch settlement in the ERC-7984 token → encrypted WHT escrow. Owner-only `pause` / `unpause`. |
+| `VeyroInvoicePay.sol` | Per-business confidential accounts-payable vault. Encrypted B2B invoices → homomorphic WHT split → single or atomic batch settlement in the ERC-7984 token → encrypted WHT escrow. Owner-only `pause` / `unpause`. |
 | `interfaces/IConfidentialTokenWrappersRegistry.sol` | Minimal interface to Zama's Wrappers Registry used by the deploy script. |
 
 Removed in v2: `VeyroComplianceACL.sol`, auditor grants, selective disclosures, maker/checker operators.
@@ -57,7 +57,7 @@ VeyroVaults vaults = VeyroVaults(VEYRO_VAULTS_ADDRESS);
 
 A run can be cancelled from `CREATED` or `CERTIFIED`; `EXECUTED` is terminal. If the 1-bit proof returns `false`, the run can never execute or be re-certified — it can only be cancelled.
 
-### 3. Confidential supplier bills
+### 3. Confidential B2B bills
 
 1. Business converts USDC → cUSDCMock and sends an encrypted deposit to its invoice vault: `cUSDCMock.confidentialTransfer(invoicePay, encryptedAmount, inputProof)`.
 2. Browser encrypts the bill total; `invoicePay.createInvoice(invoiceId, referenceHash, vendor, whtBps, encryptedAmount, inputProof)` computes WHT and net homomorphically.

@@ -26,7 +26,7 @@ export async function invoiceRoutes(app: FastifyInstance, opts: { ctx: RouteCont
       preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Create a confidential bill draft for a supplier (handles + optional E2EE attachment blob)",
+        summary: "Create a confidential bill draft for a business partner (handles + optional E2EE attachment blob)",
         security: bearerSecurity,
         params: orgParams,
         body: createInvoiceBody,

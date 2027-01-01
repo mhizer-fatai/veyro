@@ -16,10 +16,10 @@ const terms = (days: number) => (days === 0 ? "due at once" : `due in ${days} ${
 export function Suppliers() {
   const { data: suppliers, error, refetch } = useSuppliers();
   return (
-    <Page head={<Title>Suppliers</Title>} aside={<Add list={suppliers ?? []} />}>
+    <Page head={<Title>Business partners</Title>} aside={<Add list={suppliers ?? []} />}>
       {error ? <ReadError error={error} retry={refetch} />
         : !suppliers ? <p className="text-muted" role="status">Reading your list</p>
-        : <Group title={suppliers.length === 0 ? "No suppliers yet" : `${suppliers.length} ${suppliers.length === 1 ? "supplier" : "suppliers"}`}>
+        : <Group title={suppliers.length === 0 ? "No business partners yet" : `${suppliers.length} ${suppliers.length === 1 ? "business partner" : "business partners"}`}>
           {suppliers.length === 0 ? <p className="py-5 text-muted">Ask a business you buy from for its Veyro username, then add it here. Your bills to them show up under their Get paid.</p>
             : <ul>{suppliers.map((one) => <li key={one.id} className="border-t border-line first:border-0"><Edit supplier={one} /></li>)}</ul>}
         </Group>}
@@ -64,13 +64,13 @@ function Add({ list }: { list: Supplier[] }) {
     });
   };
   return (
-    <Box data-part="block" title="Add a supplier">
+    <Box data-part="block" title="Add a business partner">
       <p className="text-muted">Use their business username. Veyro fills in their name and wallet.</p>
       <form onSubmit={submit} noValidate className="mt-5 grid grid-cols-2 items-start gap-3">
         <Field id="username" label="Business username" problem={show("username")} className="col-span-2">{(props) => <Handle {...props} value={draft.username} onChange={(e) => setDraft({ ...draft, username: e.target.value })} />}</Field>
         <Field id="rate" label="Withholding tax, %" problem={show("rate")}>{(props) => <input {...props} value={draft.rate} inputMode="decimal" autoComplete="off" onChange={(e) => setDraft({ ...draft, rate: e.target.value })} />}</Field>
         <Field id="days" label="Days to pay" problem={show("days")}>{(props) => <input {...props} value={draft.days} inputMode="numeric" autoComplete="off" onChange={(e) => setDraft({ ...draft, days: e.target.value })} />}</Field>
-        <Button type="submit" className="col-span-2 mt-1 h-12" disabled={add.isPending}>{!add.isPending && <Plus aria-hidden="true" />}{add.isPending ? "Saving" : "Add supplier"}</Button>
+        <Button type="submit" className="col-span-2 mt-1 h-12" disabled={add.isPending}>{!add.isPending && <Plus aria-hidden="true" />}{add.isPending ? "Saving" : "Add business partner"}</Button>
       </form>
       {add.error && codeOf(add.error) !== "business_not_found" && <div className="mt-4"><Problem>{explain(add.error)}</Problem></div>}
     </Box>

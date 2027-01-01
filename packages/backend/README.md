@@ -11,10 +11,10 @@ Zero-plaintext backend for **Veyro** — private payroll and B2B payments on BNB
 - **Two account types:** **Business** and **Employee**. There is no vendor, auditor or team-seat signup.
 - A **Business** belongs to the wallet that created it (`organizations.created_by`). That owner performs every business action — no roles, no second approver.
 - Every Business and Employee has a globally unique lowercase **`@username`** (3–30 chars, letters/digits/`.`/`_`/`-`, starts/ends alphanumeric) stored in the `usernames` registry.
-  - **Business username** is chosen when the workspace is created. Other businesses add it as a supplier by typing that username.
+  - **Business username** is chosen when the workspace is created. Other businesses add it as a business partner by typing that username.
   - **Employee username** is reserved by the business. The employee claims it with their wallet → wallet is bound to the employee record.
-- **Suppliers (vendors)** are other Veyro Businesses, added by business username (`vendors.supplier_org_id`). No wallet address typing.
-- **Bills** (`invoices`) are raised by the buyer business against a supplier record. Confirmed bills and their payment status also appear in the supplier's **Get paid** view (`/orgs/:orgId/get-paid`).
+- **Business partners (vendors)** are other Veyro Businesses, added by business username (`vendors.supplier_org_id`). No wallet address typing.
+- **Bills** (`invoices`) are raised by the buyer business against a business partner record. Confirmed bills and their payment status also appear in the business partner's **Get paid** view (`/orgs/:orgId/get-paid`).
 - **Single-owner Review & confirm:** no approvals table or approvals inbox.
   - Payroll: `DRAFT → confirm → PENDING_BUDGET_CHECK → certify(true) → CERTIFIED → execute → EXECUTED` (or `CANCEL` before execution).
   - Bill: `DRAFT → confirm → APPROVED ("Ready to pay") → pay → PAID` (or `CANCEL` while DRAFT/APPROVED).
@@ -41,7 +41,7 @@ Hard rules kept throughout: no plaintext monetary amounts anywhere (ciphertext h
 | `organizations.username` (unique, NOT NULL) | Business username; backfilled `biz-<12hex>` for legacy rows |
 | `employees.username` (unique, NOT NULL), `claimed_at`, `wallet_address` nullable | Add by username, bind wallet on claim; legacy rows backfilled `emp-<12hex>` |
 | `usernames` registry (`username PK, account_type, claimed_by, claimed_at, created_at`) | One global namespace for BUSINESS + EMPLOYEE usernames |
-| `vendors.supplier_org_id`, `wallet_address` nullable | Suppliers are other Veyro businesses; legacy rows best-effort backfilled |
+| `vendors.supplier_org_id`, `wallet_address` nullable | Business partners are other Veyro businesses; legacy rows best-effort backfilled |
 | `confirmed_by` (was `approved_by`) on `payroll_runs` and `invoices` | Owner's single confirmation |
 | Legacy `AWAITING_APPROVAL` / `PENDING_APPROVAL` rows reset to `DRAFT` | No second approver in the new flow |
 | Dropped: `approvals`, `auditor_access_grants`, `disclosure_grants`, `compliance_auditors`, `org_members` | Retired product surfaces |
@@ -59,7 +59,7 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 | `POST` | `/orgs` | `{ name, username, countryCode?, baseCurrency? }` → 201 `{ organization }`; reserves the business username |
 | `GET` | `/orgs` | Owned businesses `{ organizations }` |
 | `GET` | `/orgs/:orgId` | Owner only |
-| `PATCH` | `/orgs/:orgId` | Owner only: `name`, `username`, `countryCode`, `kybStatus`, `baseCurrency`, `payrollVaultAddress`, `invoicePayAddress`; renaming also updates the username registry and supplier display names |
+| `PATCH` | `/orgs/:orgId` | Owner only: `name`, `username`, `countryCode`, `kybStatus`, `baseCurrency`, `payrollVaultAddress`, `invoicePayAddress`; renaming also updates the username registry and business partner display names |
 
 ### Employees (by username)
 
@@ -77,7 +77,7 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 |---|---|---|
 | `POST` | `/claims/employee` | `{ username }` → `{ employee, organization }`. Errors: `404 claim_not_found`, `409 claim_wrong_type` (e.g. a business handle, with `details.accountType`), `409 claim_already_claimed`, `409 conflict` when the employee record is inactive. Idempotent for the same wallet. |
 
-### Suppliers (other Veyro businesses)
+### Business partners (other Veyro businesses)
 
 | Method | Path | Notes |
 |---|---|---|
@@ -100,11 +100,11 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/cancel` | `{ txHash? }` from DRAFT / PENDING_BUDGET_CHECK / CERTIFIED |
 | `GET` | `/orgs/:orgId/payroll-runs/:runId/payslips/:position` | Single payslip (handles only) |
 
-### Bills (outbound supplier invoices)
+### Bills (outbound B2B bills)
 
 | Method | Path | Notes |
 |---|---|---|
-| `POST` | `/orgs/:orgId/invoices` | `{ onchainInvoiceId, referenceHash, invoiceNumber, vendorId, poNumber?, dueDate?, whtBps?, amountHandle?, whtHandle?, netHandle?, txHashCreated?, attachment? }` → 201 DRAFT; active supplier required; WHT defaults from supplier |
+| `POST` | `/orgs/:orgId/invoices` | `{ onchainInvoiceId, referenceHash, invoiceNumber, vendorId, poNumber?, dueDate?, whtBps?, amountHandle?, whtHandle?, netHandle?, txHashCreated?, attachment? }` → 201 DRAFT; active business partner required; WHT defaults from business partner |
 | `GET` | `/orgs/:orgId/invoices` | Filter `status` = DRAFT / APPROVED / PAID / CANCELLED, `vendorId`; pagination |
 | `POST` | `/orgs/:orgId/invoices/batch-pay` | `{ invoiceIds, txHash }` — all must be APPROVED; atomic |
 | `GET` | `/orgs/:orgId/invoices/:invoiceId` | Includes E2EE `attachment` blob if present |
@@ -191,7 +191,7 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ### Test coverage after v2
 
-- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, **idempotent signup retry by the same owner** (returns the same business; another wallet still gets `username_taken`), owner-only guards, retired routes 404, employee add/claim/release, supplier lookup by business username, supplier rename sync, audit metadata assertions, employer `payrollVaultAddress` and vault creation blocks on `/me/employee`.
+- `orgs-directories.test.ts` — auth/error envelope, business username creation/uniqueness/rename, **idempotent signup retry by the same owner** (returns the same business; another wallet still gets `username_taken`), owner-only guards, retired routes 404, employee add/claim/release, business partner lookup by business username, business partner rename sync, audit metadata assertions, employer `payrollVaultAddress` and vault creation blocks on `/me/employee`.
 - `payroll.test.ts` — draft creation from handles + claimed employees, unclaimed/inactive/foreign employee rejection, single-owner lifecycle, failed 1-bit proof handling, cancellation, listing/pagination, executed-payslip portal visibility.
 - `invoices.test.ts` — bill drafts & WHT defaults, E2EE attachment validation, confirm/pay, atomic batch settlement, cancellation rules, Get paid visibility/summary/isolation (incl. `buyerInvoicePayAddress` and its creation block), bidirectional B2B.
 - `chain-verification.test.ts` — scripted on-chain verifier: unverifiable hashes rejected without state change, verified events accepted, handles/timestamps taken from chain events, certify answer mismatch rejected, missing vault refused, batch atomicity, verified create/cancel.
@@ -200,7 +200,7 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 ## Notes / deferred
 
-- **Frontend:** `packages/web` now follows the two-account model and works with each business's own vaults issued by `VeyroVaults` on BSC Testnet (97). Links to a run or bill carry `?vault=` / `?bills=` so anyone they are shared with opens the right contracts. `GET /me/employee` also returns the employer's `payrollVaultAddress`, and `GET /orgs/:orgId/get-paid` returns `buyerInvoicePayAddress`, so employees and suppliers can read and decrypt their own records on the right contracts.
+- **Frontend:** `packages/web` now follows the two-account model and works with each business's own vaults issued by `VeyroVaults` on BSC Testnet (97). Links to a run or bill carry `?vault=` / `?bills=` so anyone they are shared with opens the right contracts. `GET /me/employee` also returns the employer's `payrollVaultAddress`, and `GET /orgs/:orgId/get-paid` returns `buyerInvoicePayAddress`, so employees and business partners can read and decrypt their own records on the right contracts.
 - **On-chain contracts:** v2 — `VeyroVaults` (factory-like issuer, no admin) plus per-business `VeyroPayrollVault` and `VeyroInvoicePay`; auditors, disclosures and operators are gone. See `packages/contracts/SPEC.md`.
 - **Hosting:** live on Neon (database), Render (backend) and Netlify (website) — see the root README and `DEPLOYMENT.md`. The demo video and X post remain for submission.
 - **Gas Station:** the backend still has an optional relayer (`RELAYER_PRIVATE_KEY`, rate-limited daily tBNB drips), but the web app no longer calls it — it links to the official BNB Chain testnet faucet instead, so no relayer funding is needed for the hosted demo.

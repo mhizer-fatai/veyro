@@ -38,14 +38,14 @@ type ListProps = {
   picked?: ReadonlySet<Hex>; pick?: (id: Hex) => void;
 };
 
-/** Bills in one group. A business sees the supplier's name and the number. A supplier sees the number and who pays. */
+/** Bills in one group. A business sees the business partner's name and the number. A business partner sees the number and who pays. */
 export function InvoiceList({ title, invoices, action, footer, recordOf, reviewOf, net, query = net ? "?view=private" : "", href, picked, pick, incoming }: ListProps) {
   const nameOf = useNames();
   const { link } = useGo();
   const cols = { "--cols": `10.5rem ${net ? "6.5rem" : "1.25rem"}` } as CSSProperties;
   return (
     <Group title={title} action={action}>
-      <div className="cols cols-head" style={cols} aria-hidden="true"><span className={pick ? "pl-9" : ""}>{incoming ? "Bill" : "Supplier"}</span><span>Status</span>{net && <span className="text-right">Net, cUSDC</span>}</div>
+      <div className="cols cols-head" style={cols} aria-hidden="true"><span className={pick ? "pl-9" : ""}>{incoming ? "Bill" : "Business partner"}</span><span>Status</span>{net && <span className="text-right">Net, cUSDC</span>}</div>
       <ul>
         {invoices.map((invoice) => {
           const from = incoming?.get(invoice.id), record = from ?? recordOf?.(invoice.id), to = href ? href(invoice) : `/app/bills/${invoice.id}${query}`;
@@ -101,7 +101,7 @@ export function Bills() {
       <div className="dash">
         <Money funds={funds} owed={amounts.sum(open.map((invoice) => invoice.net))} />
         {problem && <ReadError error={problem} retry={() => { book.refetch(); amounts.refetch(); funds.refetch(); }} />}
-        {invoices.length === 0 && <Group title="No bills yet"><p className="py-5 text-muted">Add a supplier, then create the bill they sent you. The amount is encrypted on your device.</p></Group>}
+        {invoices.length === 0 && <Group title="No bills yet"><p className="py-5 text-muted">Add a business partner, then create the bill they sent you. The amount is encrypted on your device.</p></Group>}
         {ready.length > 0 && <Payable invoices={ready} list={list} left={funds.left} hidden={funds.hiddenDeposits} />}
         {waiting.length > 0 && <InvoiceList title="Awaiting confirmation" invoices={waiting} {...list} />}
         {closed.length > 0 && <Closed invoices={closed} list={list} />}
@@ -139,7 +139,7 @@ function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: 
   const total = chosen.reduce<bigint | undefined>((sum, { net }) => { const value = list.net!(net); return sum === undefined || value === undefined ? undefined : sum + value; }, 0n);
   const short = left !== undefined && total !== undefined && total > left ? total - left : 0n;
   const pay = async () => {
-    if (short && !await ask({ title: "Pay without a full funds check?", note: "If the money for bills is short, some suppliers receive nothing.", yes: "Pay anyway" })) return;
+    if (short && !await ask({ title: "Pay without a full funds check?", note: "If the money for bills is short, some business partners receive nothing.", yes: "Pay anyway" })) return;
     void run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoiceBatch", args: [chosen.map(({ id }) => id)] }); });
   };
   // The token pays zero without an error when the money is short, so the total has to be known first.

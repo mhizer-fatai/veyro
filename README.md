@@ -1,12 +1,12 @@
 # Veyro
 
-**Confidential payroll and B2B supplier payments for African businesses — on BNB Smart Chain with Zama FHEVM (ERC-7984).**
+**Confidential payroll and B2B payments for African businesses — on BNB Smart Chain with Zama FHEVM (ERC-7984).**
 
 Built for the **BNB Chain Privacy Hackathon** — **Zama Track ($10,000)**.
 Submission deadline: **Jan 15, 2027 23:59 UTC** · Repository: [`mhizer-fatai/veyro`](https://github.com/mhizer-fatai/veyro)
 
 > Counterparty wallets, timestamps and settlement events are **public and verifiable** on BNB Smart Chain.
-> Salaries, invoice totals, vault balances, budgets and withheld tax stay **encrypted end-to-end** with Zama FHEVM — readable only by the business that owns the vault and the individual employee or supplier paid from it.
+> Salaries, invoice totals, vault balances, budgets and withheld tax stay **encrypted end-to-end** with Zama FHEVM — readable only by the business that owns the vault and the individual employee or business partner paid from it.
 
 ---
 
@@ -15,7 +15,7 @@ Submission deadline: **Jan 15, 2027 23:59 UTC** · Repository: [`mhizer-fatai/ve
 Veyro gives a business two private money pots of its own on-chain:
 
 - a **payroll vault** — pay employees without publishing what anyone earns;
-- a **bills vault** — pay suppliers without publishing what anything costs.
+- a **bills vault** — pay business partners without publishing what anything costs.
 
 The maths happens on encrypted numbers. The business types salaries and invoice amounts in the browser; the Zama SDK encrypts them on the device before anything is sent. The smart contracts compute withholding tax, net pay, totals, budget checks and settlements **homomorphically** — they never see the amounts. The server never receives an amount either; it keeps only names, usernames, dates and ciphertext references.
 
@@ -23,10 +23,10 @@ There are exactly **two account types**:
 
 | Account | What it does |
 |---|---|
-| **Business** | Creates its own payroll vault + bills vault in one wallet confirmation, adds people by `@username`, runs encrypted payroll (review & confirm → encrypted budget check → pay), records and pays supplier bills (single or batch), and gets paid by other businesses through its business `@username`. |
+| **Business** | Creates its own payroll vault + bills vault in one wallet confirmation, adds people by `@username`, runs encrypted payroll (review & confirm → encrypted budget check → pay), records and pays B2B bills (single or batch), and gets paid by other businesses through its business `@username`. |
 | **Employee** | Claims the `@username` their employer reserved, with their own wallet, and unlocks only their own payslips. |
 
-A business pays suppliers by **business `@username`** — a supplier is another Veyro business, so the same app is both accounts-payable and "Get paid" for the other side. One wallet can be a Business and an Employee of another business.
+A business pays business partners by **business `@username`** — a business partner is another Veyro business, so the same app is both accounts-payable and "Get paid" for the other side. One wallet can be a Business and an Employee of another business.
 
 ---
 
@@ -51,14 +51,14 @@ A business pays suppliers by **business `@username`** — a supplier is another 
 | Payroll vault | [`0x992fe400609b985f10599f4b1843a464d3c07406`](https://testnet.bscscan.com/address/0x992fe400609b985f10599f4b1843a464d3c07406) |
 | Bills vault | [`0x5672f7be85df5ce529674a2d56f92b823cd531c3`](https://testnet.bscscan.com/address/0x5672f7be85df5ce529674a2d56f92b823cd531c3) |
 
-Its directory holds two employees — `@ada` (Ada Obi) and `@bob` (Bob Eze) — and one supplier business, `@lagoscloud` (Lagos Cloud Hosting Ltd, 5% withholding).
+Its directory holds two employees — `@ada` (Ada Obi) and `@bob` (Bob Eze) — and one business partner, `@lagoscloud` (Lagos Cloud Hosting Ltd, 5% withholding).
 
 A complete flow has run on this business through the real web app (headless browser + injected wallet, real signatures and transactions, no failed requests in the run log):
 
 - new wallet → SIWE → **Create business** → one wallet confirmation deployed both vaults → minted test USDC → wrapped to cUSDCMock → unlocked amounts (Zama permit) → sent encrypted deposits to both vaults (900.00 payroll, 150.00 bills);
 - set an encrypted budget cap → created a **2-person payroll with encrypted gross salaries** (`Payroll 3523w`: Ada 500.00, Bob 300.00) → review & confirm → `requestBudgetCheck` → public decryption of the 1-bit proof → `certifyBudget` → `executePayrollRun` ([tx `0xe369…b2d8`](https://testnet.bscscan.com/tx/0xe36916459425f40242078dca669ac60ad56fb66d1f67ae74a468e6898497b2d8)) → both employees paid, tax held in the encrypted escrow;
-- created a **supplier bill with an encrypted total** (`INV-3523w`, 150.00) → confirmed → paid from the bills vault ([tx `0x2d37…d5d8`](https://testnet.bscscan.com/tx/0x2d375b7ea15d7bf5d1423fb040f28058dbcb1ba2b339123251fb096dee14d5d8)) → `@lagoscloud` saw it as **PAID** under Get paid and decrypted its own net amount;
-- `@ada` signed in with her own wallet and **unlocked her payslip on the employer's vault** (gross 500.00 − tax 35.00 = net 465.00); Bob's net 279.00 (tax 21.00); the supplier's net was 142.50 with 7.50 withheld.
+- created a **B2B bill with an encrypted total** (`INV-3523w`, 150.00) → confirmed → paid from the bills vault ([tx `0x2d37…d5d8`](https://testnet.bscscan.com/tx/0x2d375b7ea15d7bf5d1423fb040f28058dbcb1ba2b339123251fb096dee14d5d8)) → `@lagoscloud` saw it as **PAID** under Get paid and decrypted its own net amount;
+- `@ada` signed in with her own wallet and **unlocked her payslip on the employer's vault** (gross 500.00 − tax 35.00 = net 465.00); Bob's net 279.00 (tax 21.00); the business partner's net was 142.50 with 7.50 withheld.
 
 The backend's indexer discovered the business's vaults from `BusinessVaultsCreated` on its next poll, registered them, synced the business record and projected all 8 vault events (6 payroll, 2 bills); the backend's verifier checks submitted transaction hashes against the chain before any state advances.
 
@@ -82,11 +82,11 @@ The backend's indexer discovered the business's vaults from `BusinessVaultsCreat
 7. Employees sign in, unlock with one permit signature and decrypt only their own payslips. Nobody else (not even other employees) can read them.
 
 ### 3. Confidential bills + Get paid
-1. The business adds another Veyro business as a supplier by its **business `@username`**.
+1. The business adds another Veyro business as a business partner by its **business `@username`**.
 2. It sends an encrypted deposit to its bills vault (`confidentialTransfer`).
 3. The bill total is encrypted in the browser; `createInvoice(invoiceId, referenceHash, vendorWallet, whtBps, encryptedAmount, inputProof)` splits amount → WHT + net homomorphically.
 4. The owner reviews & confirms the bill in the app, then pays one (`payInvoice`) or up to 10 at once (`payInvoiceBatch`, atomic — any failure reverts the whole batch).
-5. WHT accrues in the encrypted escrow; the supplier decrypts its own invoice from the buyer's bills vault. The bill appears under the supplier's **Get paid** as soon as it is confirmed, with its status (awaiting payment / paid / cancelled).
+5. WHT accrues in the encrypted escrow; the business partner decrypts its own invoice from the buyer's bills vault. The bill appears under the business partner's **Get paid** as soon as it is confirmed, with its status (awaiting payment / paid / cancelled).
 
 ### 4. Emergency stop
 Each vault has owner-only `pause()` / `unpause()`: pausing blocks creating runs/bills and payouts, while cancelling and the budget-proof steps stay available.
@@ -97,12 +97,12 @@ Each vault has owner-only `pause()` / `unpause()`: pausing blocks creating runs/
 |---|---|
 | Business wallet, vault addresses, ERC-7984 token | — |
 | Run: id, label, creator, timestamps, status, payslip count, employee wallets, tax rates | every gross, tax, net, total, budget cap, `withinBudget`, tax escrow |
-| Bill: id, reference hash, vendor wallet, WHT rate, timestamps, status | amount, WHT, net, tax escrow |
+| Bill: id, reference hash, business partner wallet, WHT rate, timestamps, status | amount, WHT, net, tax escrow |
 | The single 1-bit budget answer after request + KMS certificate | everything else about the run |
 | Encrypted-transfer events | balances and transfer amounts |
 | **Backend:** names, usernames, emails, dates, invoice numbers, records, ciphertext handles, audit metadata | **never** an amount in plaintext |
 
-Handles are ACL-scoped: a payslip's gross/tax/net is decryptable by the vault owner and that payslip's employee; an invoice's amount/WHT/net by the vault owner and that supplier; the escrow by the vault owner. The only public decryption is the 1-bit budget result.
+Handles are ACL-scoped: a payslip's gross/tax/net is decryptable by the vault owner and that payslip's employee; an invoice's amount/WHT/net by the vault owner and that business partner; the escrow by the vault owner. The only public decryption is the 1-bit budget result.
 
 ---
 
@@ -222,7 +222,7 @@ The repo ships with the configuration for the free hosting setup: **Neon** (Post
 Full API reference: [`packages/backend/README.md`](packages/backend/README.md).
 
 - **Auth:** wallet-only SIWE → HS256 JWT. Org routes require the authenticated wallet to be the business owner (`organizations.created_by`).
-- **Accounts:** `POST /api/v1/orgs {name, username}` creates a business and reserves its business `@username`; employees are added by `@username` and claim it with their wallet (`POST /claims/employee`); suppliers are other businesses looked up by business `@username`.
+- **Accounts:** `POST /api/v1/orgs {name, username}` creates a business and reserves its business `@username`; employees are added by `@username` and claim it with their wallet (`POST /claims/employee`); business partners are other businesses looked up by business `@username`.
 - **Verification (always on):** `execute` requires the business's vault to have emitted `RunExecuted` for that run — and the server takes the executed handles and time from that event, not from the client. The same applies to `RunCreated`, `BudgetCheckRequested`, `BudgetCertified` (the answer must match), `RunCancelled`, `InvoiceCreated`, `InvoicePaid` and `InvoiceCancelled`. A transaction that is missing, reverted, addressed elsewhere, or for a different id is a `400`.
 - **Indexer (always on):** watches `VeyroVaults` for `BusinessVaultsCreated`, registers each business's two vaults in `vault_registry`, syncs the business record, then indexes each vault's own events (scoped to its owner business) with per-vault cursors. The registry is also the authority for which vault a business's transactions must touch.
 - **Never stores amounts.** Handles only, plus metadata and directories. Audit log is metadata-only.
@@ -239,7 +239,7 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 | Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
 | Backend (`vitest run`) | **57 / 57** across 8 suites - incl. chain verification (8), indexer vault discovery/isolation/pruned-gap handling/event-block hints (8), origin-aware SIWE + CORS (2) |
 | Web (`vitest run`) | **116 / 116** across 11 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip) and in-memory decrypted figures (last value kept, cleared on lock) |
-| Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → supplier Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
+| Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → business partner Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
 Not done yet: third-party security audit; demo video and X post. (Optional later: BscScan source verification — steps are in `packages/contracts/VERIFY.md`.)
@@ -264,7 +264,7 @@ Not done yet: third-party security audit; demo video and X post. (Optional later
 ## Roadmap
 
 - [x] Zama FHEVM v0.14 contracts with ERC-7984 token, per-business vaults, pause, invariant tests
-- [x] Two-account backend (Business + Employee), usernames & claims, suppliers by business username, Get paid
+- [x] Two-account backend (Business + Employee), usernames & claims, business partners by business username, Get paid
 - [x] Web app with in-browser Zama encryption/decryption, per-business vaults and live testnet E2E
 - [x] Backend on-chain verification of submitted transactions + indexer for `VeyroVaults` and every business vault
 - [x] Deploy on Render + Netlify + Neon — live at [veyro-payroll.netlify.app](https://veyro-payroll.netlify.app) / [veyro-0o0p.onrender.com](https://veyro-0o0p.onrender.com)
@@ -273,4 +273,4 @@ Not done yet: third-party security audit; demo video and X post. (Optional later
 
 ---
 
-*Veyro — private payroll and bills on BNB Chain. Amounts stay encrypted; everything else stays verifiable.*
+*Veyro — confidential payroll and B2B payments on BNB Chain. Amounts stay encrypted; everything else stays verifiable.*

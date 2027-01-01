@@ -128,7 +128,7 @@ const monthShort = new Intl.DateTimeFormat("en-GB", { month: "short" });
 const monthLong = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
 const BLOCKS = 10;
 
-/** The last six months of an account in blocks: what people or suppliers received, with the tax kept back on top. Picking a month shows its figures. */
+/** The last six months of an account in blocks: what people or business partners received, with the tax kept back on top. Picking a month shows its figures. */
 function Months({ payments }: { payments: Payment[] }) {
   const paid = new Map(byMonth(payments).map((month) => [month.key, month]));
   const now = new Date();
@@ -187,7 +187,7 @@ function NextPayroll({ runs, query }: { runs: RunListItem[]; query: string }) {
   );
 }
 
-/** What each supplier is still owed, over all its open bills. */
+/** What each business partner is still owed, over all its open bills. */
 function Owed({ bills, read }: { bills: Invoice[]; read: (handle: Hex) => bigint | undefined }) {
   const nameOf = useNames();
   const { link } = useGo();
@@ -199,11 +199,11 @@ function Owed({ bills, read }: { bills: Invoice[]; read: (handle: Hex) => bigint
   const list = [...owed], shown = list.slice(0, 4);
   return (
     <div className="next">
-      <h3>Owed to suppliers</h3>
+      <h3>Owed to business partners</h3>
       {list.length === 0 ? <p className="mt-1 text-muted">No open bills.</p> : (
         <dl className="owed">{shown.map(([vendor, one]) => <div key={vendor}><dt><span className="block truncate font-medium">{nameOf(vendor) ?? shorten(vendor)}</span><span className="block text-sm text-muted">{one.count} {one.count === 1 ? "bill" : "bills"}</span></dt><dd><Amount value={one.net} /></dd></div>)}</dl>
       )}
-      <p className="next-foot"><Link to="/app/bills" onClick={link("/app/bills", "next")} className={linkLook}>Open bills</Link>{list.length > shown.length && `, ${list.length - shown.length} more ${list.length - shown.length === 1 ? "supplier" : "suppliers"}`}</p>
+      <p className="next-foot"><Link to="/app/bills" onClick={link("/app/bills", "next")} className={linkLook}>Open bills</Link>{list.length > shown.length && `, ${list.length - shown.length} more ${list.length - shown.length === 1 ? "business partner" : "business partners"}`}</p>
     </div>
   );
 }
@@ -230,7 +230,7 @@ function SetUp({ pays, funded }: { pays: { payroll: boolean; bills: boolean }; f
   const needsFee = !!balance.data && balance.data.value < 5_000_000_000_000_000n;
   const steps: Task[] = [
     ...(pays.payroll && people.data?.length === 0 ? [{ key: "people", title: "Add an employee", note: "By username, no wallet needed", to: "/app/employees" }] : []),
-    ...(pays.bills && suppliers.data?.length === 0 ? [{ key: "suppliers", title: "Add a supplier", note: "By their business username", to: "/app/suppliers" }] : []),
+    ...(pays.bills && suppliers.data?.length === 0 ? [{ key: "suppliers", title: "Add a business partner", note: "By their business username", to: "/app/suppliers" }] : []),
     ...(!funded ? [{ key: "funds", title: "Add funds", note: "Test money, free", to: "/app/funds" }] : []),
     ...(pays.payroll && cap.isSet === false ? [{ key: "cap", title: "Set a budget cap", note: "Payroll needs one before the first run", to: "/app/new" }] : []),
   ];

@@ -26,11 +26,11 @@ export function NewBill() {
   return (
     <Page head={head}>
       {suppliers.error ? <ReadError error={suppliers.error} retry={suppliers.refetch} />
-        : !known || !address ? <p className="text-muted" role="status">Reading your suppliers</p>
+        : !known || !address ? <p className="text-muted" role="status">Reading your business partners</p>
         : known.length > 0 ? <Form address={address} suppliers={known} />
-        : <Box title="Add the supplier first" className="max-w-xl">
+        : <Box title="Add the business partner first" className="max-w-xl">
           <p className="text-muted">Ask them for their business username on Veyro. It gives you the wallet to pay.</p>
-          <Link to="/app/suppliers" onClick={link("/app/suppliers", "match")} className={`${buttonLook()} mt-5`}><UserPlus aria-hidden="true" />Add a supplier</Link>
+          <Link to="/app/suppliers" onClick={link("/app/suppliers", "match")} className={`${buttonLook()} mt-5`}><UserPlus aria-hidden="true" />Add a business partner</Link>
         </Box>}
     </Page>
   );
@@ -54,7 +54,7 @@ function Form({ address, suppliers }: { address: Address; suppliers: Supplier[] 
   const tax = taxOf(amount ?? 0n, rate ?? 0);
   const taken = [...(records.data?.values() ?? [])].some((record) => record.invoiceNumber === draft.number.trim());
   const problems = {
-    supplier: supplier ? null : "Choose a supplier",
+    supplier: supplier ? null : "Choose a business partner",
     number: numberProblem(draft.number, taken),
     amount: amount === null ? "Enter an amount, like 1200" : null,
     rate: rate === null ? "Enter 0 to 100" : null,
@@ -81,10 +81,10 @@ function Form({ address, suppliers }: { address: Address; suppliers: Supplier[] 
     <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20.5rem] lg:gap-6">
       <fieldset disabled={busy} className="min-w-0">
         <Box title="Details"><div className="grid gap-4 sm:grid-cols-2">
-          <Field id="supplier" label="Supplier" problem={show("supplier")} className="sm:col-span-2">
+          <Field id="supplier" label="Business partner" problem={show("supplier")} className="sm:col-span-2">
             {(props) => (
               <select {...props} value={draft.vendorId} onChange={(e) => { const next = suppliers.find((one) => one.id === e.target.value); set({ vendorId: e.target.value, ...(next && { rate: String(next.whtBps / 100), due: inDays(next.paymentTermsDays) }) }); }}>
-                <option value="" disabled>Choose a supplier</option>
+                <option value="" disabled>Choose a business partner</option>
                 {suppliers.map((one) => <option key={one.id} value={one.id}>{one.legalName}, @{one.businessUsername}</option>)}
               </select>
             )}
@@ -97,10 +97,10 @@ function Form({ address, suppliers }: { address: Address; suppliers: Supplier[] 
       </fieldset>
       {/* On a phone the card opens the page and the button ends it, like on New payroll. */}
       <div className="contents lg:sticky lg:top-6 lg:grid lg:gap-4">
-        <div className="order-first lg:order-none"><Total name="Supplier receives" value={(amount ?? 0n) - tax} ink={inks.bills} parts={[{ name: "Tax withheld", amount: tax, less: true, ink: "var(--color-gold)" }, { name: "Bill total", amount: amount ?? 0n }]} /></div>
+        <div className="order-first lg:order-none"><Total name="Business partner receives" value={(amount ?? 0n) - tax} ink={inks.bills} parts={[{ name: "Tax withheld", amount: tax, less: true, ink: "var(--color-gold)" }, { name: "Bill total", amount: amount ?? 0n }]} /></div>
         <div>
           <Button type="submit" className="h-12 w-full" disabled={busy}>{!busy && <LockKeyhole aria-hidden="true" />}{step ?? "Encrypt and create bill"}</Button>
-          <p className="mt-3 text-sm text-muted">The total is encrypted on this device before it is sent. The supplier's wallet and the tax rate are public. The name, number and date are not.</p>
+          <p className="mt-3 text-sm text-muted">The total is encrypted on this device before it is sent. The business partner's wallet and the tax rate are public. The name, number and date are not.</p>
           {error && <div className="mt-4"><Problem>{error}</Problem></div>}
         </div>
       </div>
@@ -119,7 +119,7 @@ export function MissingDetails({ id, vendor, tx }: { id: `0x${string}`; vendor: 
   const known = suppliers.data?.find((one) => one.walletAddress === vendor.toLowerCase());
   const problem = numberProblem(number, [...(records.data?.values() ?? [])].some((record) => record.invoiceNumber === number.trim()));
   if (suppliers.isPending) return null;
-  if (!known) return <p className="text-sm text-muted">This supplier is not on your list. <Link to="/app/suppliers" className="font-medium text-brand underline-offset-4 hover:underline">Add them</Link>, then come back to this bill.</p>;
+  if (!known) return <p className="text-sm text-muted">This business partner is not on your list. <Link to="/app/suppliers" className="font-medium text-brand underline-offset-4 hover:underline">Add them</Link>, then come back to this bill.</p>;
   const submit = (e: FormEvent) => { e.preventDefault(); setTried(true); if (!problem && due) add.mutate({ id, tx, vendorId: known.id, invoiceNumber: number.trim(), dueDate: due }); };
   return (
     <form onSubmit={submit} noValidate className="mt-6 grid grid-cols-2 gap-3">

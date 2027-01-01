@@ -40,7 +40,7 @@ export function useReview({ thing, book, add, confirm, summary }: Props): { step
     if (book.error) return { title: "Try again", note: `Your records are not up to date with this ${thing}.`, go: book.refetch };
     if (book.review === "none") return { ...add.step, wait: add.isPending };
     if (book.review === "confirmed") return null;
-    const review = async () => { if (await ask({ title: `Confirm this ${thing}?`, note: <>{summary}<p className="mt-3">{thing === "payroll" ? "This is your final check before the encrypted budget check and the payment." : "This is your final check before the payment. Your supplier then sees it under Get paid."}</p></>, yes: "Confirm", no: "Back" })) confirm.go(); };
+    const review = async () => { if (await ask({ title: `Confirm this ${thing}?`, note: <>{summary}<p className="mt-3">{thing === "payroll" ? "This is your final check before the encrypted budget check and the payment." : "This is your final check before the payment. Your business partner then sees it under Get paid."}</p></>, yes: "Confirm", no: "Back" })) confirm.go(); };
     return { lead: "Awaiting your confirmation", title: confirm.isPending ? "Saving" : "Review and confirm", icon: <ClipboardCheck aria-hidden="true" />, note: "Unlock the amounts and check them first. If something is wrong, cancel it and create a new one.", go: review, wait: confirm.isPending };
   };
   return { step: step(), problem: signInError ?? mine.error ?? book.error ?? add.error ?? confirm.error };

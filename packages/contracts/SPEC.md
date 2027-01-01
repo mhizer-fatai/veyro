@@ -15,7 +15,7 @@ This file is the Spec-IR for the `spec-to-code-compliance` audit: every behaviou
 | **`VeyroVaults`** | Holds the immutable token address; deploys one payroll vault + one invoice vault per business wallet; public registry. No owner, no admin functions. |
 | **Business wallet (owner)** | Sole admin of its own two vaults. Encrypts inputs client-side with the Zama relayer SDK, signs transactions, pays gas. |
 | **Employee wallet** | Recipient of payroll. Can decrypt only its own payslip rows. |
-| **Supplier wallet (vendor)** | Recipient of invoice settlement. Can decrypt its own invoice amounts. |
+| **Business partner wallet (vendor)** | Recipient of invoice settlement. Can decrypt its own invoice amounts. |
 | **Public** | Reads metadata, events, handles; reads the 1-bit `withinBudget` boolean once the owner makes it publicly decryptable. |
 
 There are no operator, approver, auditor, compliance or disclosure roles. The legacy `VeyroComplianceACL` contract and all auditor/disclosure/operator code were removed.
