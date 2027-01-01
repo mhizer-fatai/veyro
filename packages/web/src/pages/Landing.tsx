@@ -108,8 +108,8 @@ function Opening({ children }: { children: ReactNode }) {
 /** Everything the app does: passkey sign-in and sponsored fees first, then the money features. */
 type Feature = { icon: LucideIcon; title: string; text: string; kind?: "lead" | "wide" };
 const features: Feature[] = [
-  { icon: ScanFace, kind: "lead", title: "Sign in with a passkey", text: "No browser wallet, no seed phrase, no extension. Your fingerprint, Face ID or device PIN creates a wallet in the browser through Privy, and one free signature signs you in." },
-  { icon: Zap, kind: "lead", title: "Veyro pays the network fee", text: "Your wallet never needs test BNB. On the first payment it is upgraded in place with EIP-7702, and Pimlico's paymaster covers every network fee after that." },
+  { icon: ScanFace, kind: "lead", title: "Sign in with a passkey", text: "No browser wallet, no seed phrase, no extension. Your fingerprint, Face ID or device PIN creates a secure wallet right in the browser, and one free signature signs you in." },
+  { icon: Zap, kind: "lead", title: "Veyro pays the network fee", text: "Your wallet never needs test BNB. On the first payment it is upgraded in place to a smart account, and Veyro covers every network fee after that." },
   { icon: Lock, title: "Encrypted payroll", text: "Type each gross salary; the browser encrypts it before anything is sent. Tax, net pay and totals are worked out on encrypted numbers, and each employee decrypts only their own payslip." },
   { icon: ShieldCheck, title: "A budget check that reveals one bit", text: "Set an encrypted cap per run. The contract answers only whether the run fits — yes or no — without opening the total or the cap." },
   { icon: ReceiptText, title: "B2B bills", text: "Invoice totals and withholding tax stay encrypted end to end. Pay one bill, or up to ten in a single atomic batch." },
