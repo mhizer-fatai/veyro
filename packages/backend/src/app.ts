@@ -30,6 +30,7 @@ import { relayerRoutes } from "./routes/relayer.js";
 export interface RateLimitOverrides {
   authNonceMax?: number;
   relayerGasMax?: number;
+  claimMax?: number;
   timeWindow?: number | string;
 }
 
@@ -87,6 +88,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       max: options.rateLimits?.relayerGasMax ?? 6,
       timeWindow: options.rateLimits?.timeWindow ?? "1 minute",
     },
+    claim: {
+      max: options.rateLimits?.claimMax ?? 10,
+      timeWindow: options.rateLimits?.timeWindow ?? "1 minute",
+    },
   };
   const ctx: RouteContext = { db, services, rateLimits };
 
@@ -114,7 +119,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         { name: "payroll", description: "Confidential payroll runs, owner Review & confirm, 1-bit budget proof" },
         { name: "invoices", description: "B2B bills, confirmation, payment and batch settlement" },
         { name: "get-paid", description: "Incoming bills other businesses have sent to this business" },
-        { name: "claims", description: "Employee @username claims (wallet binding)" },
+        { name: "claims", description: "Employee invite-token claims (wallet binding)" },
         { name: "me", description: "Wallet-scoped employee views (payslips, employments)" },
         { name: "relayer", description: "Gas Station tBNB relayer" },
       ],

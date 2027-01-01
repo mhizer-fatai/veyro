@@ -10,14 +10,16 @@ const TAGS = ["claims"];
 export async function claimRoutes(app: FastifyInstance, opts: { ctx: RouteContext }): Promise<void> {
   const { services } = opts.ctx;
   const claims = services.claims;
+  const { rateLimits } = opts.ctx;
 
   app.post(
     "/employee",
     {
       preHandler: [requireAuth],
+      config: { rateLimit: rateLimits.claim },
       schema: routeSchema({
         tags: TAGS,
-        summary: "Claim an employee @username with the authenticated wallet",
+        summary: "Claim an employee @username with the authenticated wallet and single-use invite token",
         security: bearerSecurity,
         body: claimEmployeeBody,
       }),

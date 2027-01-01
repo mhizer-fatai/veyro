@@ -19,6 +19,8 @@ import type {
 } from "../repositories/directories.js";
 import * as orgs from "../repositories/organizations.js";
 import * as usernames from "../repositories/usernames.js";
+import * as claimInvites from "../repositories/claim-invites.js";
+import { issueClaimInvite, type IssuedClaimInvite } from "./claim-invites.js";
 import { insertAuditLog } from "../repositories/audit.js";
 
 export interface CreateEmployeeInput {
@@ -78,7 +80,11 @@ export function createDirectoriesService(db: Db) {
       return dirs.listEmployeeProfilesByUser(db, userId);
     },
 
-    async createEmployee(actor: AuthContext, orgId: string, input: CreateEmployeeInput): Promise<EmployeeRecord> {
+    async createEmployee(
+      actor: AuthContext,
+      orgId: string,
+      input: CreateEmployeeInput,
+    ): Promise<{ employee: EmployeeRecord; invite: IssuedClaimInvite }> {
       try {
         return await db.transaction(async (tx) => {
           await usernames.createUsername(tx, { username: input.username, accountType: "EMPLOYEE" });
@@ -94,6 +100,7 @@ export function createDirectoriesService(db: Db) {
             taxBps: input.taxBps,
           };
           const employee = await dirs.createEmployee(tx, repoInput);
+          const invite = await issueClaimInvite(tx, { employeeId: employee.id, orgId, createdBy: actor.userId });
           await insertAuditLog(tx, {
             orgId,
             actorUserId: actor.userId,
@@ -103,7 +110,7 @@ export function createDirectoriesService(db: Db) {
             entityId: employee.id,
             metadata: { username: employee.username, taxTemplateCode: employee.taxTemplateCode },
           });
-          return employee;
+          return { employee, invite };
         });
       } catch (err) {
         if (isUniqueViolation(err)) throw new UsernameTakenError(input.username);
@@ -142,6 +149,9 @@ export function createDirectoriesService(db: Db) {
 
           const updated = await dirs.updateEmployee(tx, orgId, employeeId, repoPatch);
           if (!updated) throw new NotFoundError("Employee not found");
+          if (repoPatch.username !== undefined || (patch.status !== undefined && patch.status !== "ACTIVE")) {
+            await claimInvites.revokeActiveClaimInvites(tx, employeeId);
+          }
           await insertAuditLog(tx, {
             orgId,
             actorUserId: actor.userId,
@@ -168,6 +178,7 @@ export function createDirectoriesService(db: Db) {
         const updated = await dirs.releaseEmployeeClaim(tx, orgId, employeeId);
         if (!updated) throw new NotFoundError("Employee not found");
         await usernames.releaseUsernameClaim(tx, existing.username);
+        await claimInvites.revokeActiveClaimInvites(tx, employeeId);
         await insertAuditLog(tx, {
           orgId,
           actorUserId: actor.userId,
@@ -178,6 +189,33 @@ export function createDirectoriesService(db: Db) {
           metadata: { username: existing.username },
         });
         return updated;
+      });
+    },
+
+    /** Issues/reissues the single-use invite that lets an employee bind a wallet. */
+    async issueEmployeeClaimInvite(
+      actor: AuthContext,
+      orgId: string,
+      employeeId: string,
+    ): Promise<{ employee: EmployeeRecord; invite: IssuedClaimInvite }> {
+      return db.transaction(async (tx) => {
+        const employee = await dirs.getEmployee(tx, orgId, employeeId);
+        if (!employee) throw new NotFoundError("Employee not found");
+        if (employee.userId) throw new ConflictError("This employee has already claimed their username");
+        if (employee.status !== "ACTIVE") {
+          throw new ConflictError("This employee record is not active. Reactivate it before sending an invite.");
+        }
+        const invite = await issueClaimInvite(tx, { employeeId, orgId, createdBy: actor.userId });
+        await insertAuditLog(tx, {
+          orgId,
+          actorUserId: actor.userId,
+          actorWallet: actor.walletAddress,
+          action: "EMPLOYEE_CLAIM_INVITE_ISSUED",
+          entityType: "EMPLOYEE",
+          entityId: employeeId,
+          metadata: { username: employee.username, expiresAt: invite.expiresAt },
+        });
+        return { employee, invite };
       });
     },
 

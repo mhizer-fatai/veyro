@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { claimLink, cleanUsername, inviteMessage, usernameProblem } from "../src/lib/username";
+import { claimLink, cleanUsername, inviteMessage, inviteTokenFromHash, usernameProblem } from "../src/lib/username";
 
 it("takes a username the way people type it", () => {
   expect(cleanUsername(" @Ada.Obi ")).toBe("ada.obi");
@@ -11,7 +11,11 @@ it("refuses what the server refuses", () => {
   expect(usernameProblem("a".repeat(30))).toBeNull();
 });
 
-it("invites someone with a link that fills in the username", () => {
-  expect(claimLink("ada", "https://x.test")).toBe("https://x.test/app/start?as=employee&claim=ada");
-  expect(inviteMessage("ada", "https://x.test")).toContain("claim @ada");
+it("invites someone with a private single-use link that fills in the username", () => {
+  const token = "A".repeat(43);
+  expect(claimLink("ada", token, "https://x.test")).toBe(`https://x.test/app/start?as=employee&claim=ada#invite=${token}`);
+  expect(inviteMessage("ada", token, "https://x.test")).toContain("claim @ada");
+  expect(inviteMessage("ada", token, "https://x.test")).toContain("works once");
+  expect(inviteTokenFromHash(`#invite=${token}`)).toBe(token);
+  expect(inviteTokenFromHash("")).toBe("");
 });

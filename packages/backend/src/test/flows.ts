@@ -64,7 +64,7 @@ export async function setupOrg(h: Harness): Promise<OrgFixture> {
     throw new Error(`setupOrg: create employee failed (${empRes.status}): ${JSON.stringify(empRes.body)}`);
   }
 
-  const claimRes = await h.post("/api/v1/claims/employee", employee.token, { username: "ada.ng" });
+  const claimRes = await h.post("/api/v1/claims/employee", employee.token, { username: "ada.ng", inviteToken: empRes.body.invite.token });
   if (claimRes.status !== 200) {
     throw new Error(`setupOrg: claim employee failed (${claimRes.status}): ${JSON.stringify(claimRes.body)}`);
   }

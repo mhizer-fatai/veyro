@@ -7,7 +7,7 @@ import { invoicePayAbi } from "../generated/abi";
 import { CHAIN_ID } from "../lib/chain";
 import { useInvoiceBook, useNames } from "../lib/account";
 import { against, inks } from "../lib/dashboard";
-import { dueNote, INVOICE, invoiceReview, invoiceStatus, MAX_BATCH, type IncomingRecord, type InvoiceRecord } from "../lib/invoices";
+import { batchSelection, dueNote, INVOICE, invoiceReview, invoiceStatus, MAX_BATCH, toggleBatchSelection, type IncomingRecord, type InvoiceRecord } from "../lib/invoices";
 import { formatAmount, shorten, toneOf, type Review } from "../lib/payroll";
 import { useAmounts, useFunds, useInvoices, type Invoice } from "../lib/runs";
 import { useSession } from "../lib/session";
@@ -35,11 +35,11 @@ type ListProps = {
   /** Adds the money column. */
   net?: (handle: Hex) => bigint | undefined;
   /** Boxes to tick, for paying several together. */
-  picked?: ReadonlySet<Hex>; pick?: (id: Hex) => void;
+  picked?: ReadonlySet<Hex>; pick?: (id: Hex) => void; pickLimit?: number;
 };
 
 /** Bills in one group. A business sees the business partner's name and the number. A business partner sees the number and who pays. */
-export function InvoiceList({ title, invoices, action, footer, recordOf, reviewOf, net, query = net ? "?view=private" : "", href, picked, pick, incoming }: ListProps) {
+export function InvoiceList({ title, invoices, action, footer, recordOf, reviewOf, net, query = net ? "?view=private" : "", href, picked, pick, pickLimit, incoming }: ListProps) {
   const nameOf = useNames();
   const { link } = useGo();
   const cols = { "--cols": `10.5rem ${net ? "6.5rem" : "1.25rem"}` } as CSSProperties;
@@ -56,7 +56,7 @@ export function InvoiceList({ title, invoices, action, footer, recordOf, reviewO
           const state = <Chip tone={toneOf(status)}>{status}</Chip>;
           return (
             <li key={invoice.id} data-run={invoice.id} className="flex items-center border-t border-line first:border-0">
-              {pick && <label className="-ml-3 grid size-11 shrink-0 cursor-pointer place-items-center"><input type="checkbox" className="size-4.5 accent-brand" checked={picked!.has(invoice.id)} onChange={() => pick(invoice.id)} aria-label={`Pay ${name}${record ? `, ${record.invoiceNumber}` : ""}`} /></label>}
+              {pick && <label className="-ml-3 grid size-11 shrink-0 cursor-pointer place-items-center"><input type="checkbox" className="size-4.5 accent-brand" checked={picked!.has(invoice.id)} disabled={!picked!.has(invoice.id) && pickLimit !== undefined && picked!.size >= pickLimit} onChange={() => pick(invoice.id)} aria-label={`Pay ${name}${record ? `, ${record.invoiceNumber}` : ""}`} /></label>}
               <Link to={to} onClick={link(to, "match")} className="cols group min-h-18 min-w-0 flex-1 py-3" style={cols}>
                 <span data-part="block" className="overflow-hidden rounded-full"><WalletMark address={invoice.vendor} /></span>
                 <span className="min-w-0">
@@ -84,7 +84,7 @@ export function Bills() {
   const data = useInvoices();
   const { invoices } = data;
   const book = useInvoiceBook(invoices);
-  const amounts = useAmounts(invoices.map((invoice) => invoice.net), invoicePay, address, session.unlocked);
+  const amounts = useAmounts(invoices.flatMap((invoice) => [invoice.amount, invoice.net]), invoicePay, address, session.unlocked);
   const funds = useFunds(address, session.unlocked, "bills");
   const query = `?view=private${invoicePay ? `&bills=${invoicePay}` : ""}`;
   if (data.error) return <Page head={<Title>Bills</Title>}><ReadError error={data.error} retry={data.refetch} /></Page>;
@@ -93,13 +93,13 @@ export function Bills() {
   const reviewOf = (id: Hex): Review => { const review = invoiceReview(book.recordOf(id)); return review === "none" && !book.isLoading ? "draft" : review; };
   const byDue = (a: Invoice, b: Invoice) => (book.recordOf(a.id)?.dueDate ?? "9").localeCompare(book.recordOf(b.id)?.dueDate ?? "9");
   const open = invoices.filter((invoice) => invoice.status === INVOICE.CREATED).sort(byDue);
-  const list = { recordOf: book.recordOf, reviewOf, net: amounts.read, query };
+  const list = { recordOf: book.recordOf, reviewOf, net: amounts.read, gross: amounts.read, query };
   const ready = open.filter((one) => reviewOf(one.id) === "confirmed"), waiting = open.filter((one) => reviewOf(one.id) !== "confirmed"), closed = invoices.filter((one) => one.status !== INVOICE.CREATED);
   const problem = book.error ?? amounts.error ?? funds.error;
   return (
     <Page head={<LockHead title="Bills" action={<NewBillLink />} />}>
       <div className="dash">
-        <Money funds={funds} owed={amounts.sum(open.map((invoice) => invoice.net))} />
+        <Money funds={funds} owed={amounts.sum(open.map((invoice) => invoice.amount))} />
         {problem && <ReadError error={problem} retry={() => { book.refetch(); amounts.refetch(); funds.refetch(); }} />}
         {invoices.length === 0 && <Group title="No bills yet"><p className="py-5 text-muted">Add a business partner, then create the bill they sent you. The amount is encrypted on your device.</p></Group>}
         {ready.length > 0 && <Payable invoices={ready} list={list} left={funds.left} hidden={funds.hiddenDeposits} />}
@@ -123,20 +123,18 @@ function Money({ funds, owed }: { funds: ReturnType<typeof useFunds>; owed?: big
 }
 
 /** Confirmed bills. The owner ticks the ones to pay and sends them in one transaction. */
-function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: Pick<ListProps, "recordOf" | "reviewOf" | "net" | "query">; left?: bigint; hidden: number }) {
+function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: Pick<ListProps, "recordOf" | "reviewOf" | "net" | "query"> & { gross: (handle: Hex) => bigint | undefined }; left?: bigint; hidden: number }) {
   const session = useSession();
   const { invoices: invoicePay } = useVaults();
   const { run, step, error, busy } = useAction();
   const write = useSend();
   const ask = useAsk();
-  const [skipped, setSkipped] = useState<ReadonlySet<Hex>>(new Set());
-  const picked = new Set(invoices.filter(({ id }) => !skipped.has(id)).slice(0, MAX_BATCH).map(({ id }) => id));
-  const pick = (id: Hex) => {
-    const next = new Set(invoices.map((invoice) => invoice.id).filter((one) => (one === id ? picked.has(id) : !picked.has(one))));
-    setSkipped(next);
-  };
+  const [selected, setSelected] = useState<ReadonlySet<Hex> | null>(null);
+  const ids = invoices.map((invoice) => invoice.id);
+  const picked = batchSelection(ids, selected, MAX_BATCH);
+  const pick = (id: Hex) => setSelected(toggleBatchSelection(ids, selected, id, MAX_BATCH));
   const chosen = invoices.filter(({ id }) => picked.has(id));
-  const total = chosen.reduce<bigint | undefined>((sum, { net }) => { const value = list.net!(net); return sum === undefined || value === undefined ? undefined : sum + value; }, 0n);
+  const total = chosen.reduce<bigint | undefined>((sum, { amount }) => { const value = list.gross(amount); return sum === undefined || value === undefined ? undefined : sum + value; }, 0n);
   const short = left !== undefined && total !== undefined && total > left ? total - left : 0n;
   const pay = async () => {
     if (short && !await ask({ title: "Pay without a full funds check?", note: "If the money for bills is short, some business partners receive nothing.", yes: "Pay anyway" })) return;
@@ -145,14 +143,14 @@ function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: 
   // The token pays zero without an error when the money is short, so the total has to be known first.
   const blocked = short > 0n && hidden === 0;
   return (
-    <InvoiceList title="Ready to pay" invoices={invoices} {...list} picked={picked} pick={pick} footer={
+    <InvoiceList title="Ready to pay" invoices={invoices} {...list} picked={picked} pick={pick} pickLimit={MAX_BATCH} footer={
       <div className="border-t border-line py-4">
         <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
           <p className="min-w-0 text-sm text-muted">{!session.unlocked ? "Unlock first, so Veyro can check that the money is there."
             : chosen.length === 0 ? "Tick what you want to pay."
             : total === undefined || left === undefined ? <span role="status">Adding up what you picked</span>
             : short ? <span className="font-medium text-red">Short by {formatAmount(short)} cUSDC</span>
-            : <>Total <span className="num font-medium text-ink">{formatAmount(total)}</span> cUSDC, in one transaction</>}</p>
+            : <>Total <span className="num font-medium text-ink">{formatAmount(total)}</span> cUSDC gross, including tax to reserve, in one transaction</>}</p>
           {session.unlocked ? <Button onClick={pay} disabled={busy || chosen.length === 0 || total === undefined || left === undefined || blocked}>{!busy && <Send aria-hidden="true" />}{step ?? (chosen.length === 1 ? "Pay 1 bill" : `Pay ${chosen.length} bills`)}</Button>
             : <Button className="max-sm:w-full" onClick={session.unlock} disabled={session.isUnlocking}><LockOpen aria-hidden="true" />Unlock to pay</Button>}
         </div>

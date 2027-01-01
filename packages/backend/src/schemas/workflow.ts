@@ -104,4 +104,9 @@ export const batchPayInvoicesBody = z.object({
 // Username claim (Employee)
 // ---------------------------------------------------------------------------
 
-export const claimEmployeeBody = z.object({ username: usernameSchema });
+export const claimEmployeeBody = z.object({
+  username: usernameSchema,
+  // Required for a pending claim. Optional in the schema only so the already-claimed
+  // same wallet can retry idempotently after its single-use invite was consumed.
+  inviteToken: z.string().min(32).max(128).regex(/^[A-Za-z0-9_-]+$/).optional(),
+});

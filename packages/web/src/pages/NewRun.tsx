@@ -11,11 +11,10 @@ import { useAddRecord, usePeople, type Employee } from "../lib/account";
 import { checkDraft, MAX_PEOPLE, newRunId, parseAmount, taxOf } from "../lib/payroll";
 import { useBudgetCapSet } from "../lib/runs";
 import { useAction, useSend } from "../lib/tx";
-import { inviteMessage } from "../lib/username";
 import { useVaults } from "../lib/vaults";
 import { Back, Box, Button, buttonLook, Chip, field, Field, FieldError, Group, Page, Problem, Title, Total, WalletMark } from "../ui";
-import { Copy, copyLink } from "../ui/Copy";
 import { useGo } from "../ui/motion";
+import { InviteCopy } from "./Employees";
 import { ReadError } from "./Runs";
 
 const head = <><Back to="/app/payroll">Payroll</Back><Title>New payroll</Title></>;
@@ -34,7 +33,7 @@ export function NewRun() {
         : !cap.isSet ? <BudgetCap address={address} />
         : ready.length > 0 ? <RunForm address={address} team={ready} waiting={waiting} />
         : <Box title={waiting.length ? "Nobody has claimed yet" : "Add an employee first"} className="max-w-xl">
-          <p className="text-muted">{waiting.length ? "You can pay people once they link their own wallet to the username you gave them. Send them the message." : "Give them a username. They link their own wallet to it, and then you can pay them."}</p>
+          <p className="text-muted">{waiting.length ? "You can pay people once they link their own wallet to the username you gave them. Send them a private invite link." : "Give them a username. They link their own wallet to it, and then you can pay them."}</p>
           {waiting.length ? <div className="mt-4"><Waiting people={waiting} /></div> : <Link to="/app/employees" onClick={link("/app/employees", "match")} className={`${buttonLook()} mt-5`}><UserPlus aria-hidden="true" />Add an employee</Link>}
         </Box>}
     </Page>
@@ -45,7 +44,7 @@ const Waiting = ({ people }: { people: Employee[] }) => (
   <ul>{people.map((one) => (
     <li key={one.id} className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line py-2.5">
       <span className="flex min-w-0 flex-1 items-center gap-3"><span className="no-wallet" aria-hidden="true" /><span className="min-w-0"><span className="block truncate font-medium">{one.fullName}</span><span className="block truncate text-sm text-muted">Awaiting @{one.username}</span></span></span>
-      <span className="flex items-center gap-4"><span className="max-sm:hidden"><Chip tone="orange">Pending claim</Chip></span><Copy text={inviteMessage(one.username)} look={copyLink}>Copy message</Copy></span>
+      <span className="flex items-center gap-4"><span className="max-sm:hidden"><Chip tone="orange">Pending claim</Chip></span><InviteCopy person={one} /></span>
     </li>
   ))}</ul>
 );

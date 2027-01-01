@@ -221,7 +221,7 @@ const Row = ({ name, value }: { name: string; value?: bigint }) => <div classNam
 type Stage = { name: string; shot: string; does: string; seen: string; hidden: string };
 const stages: Stage[] = [
   { name: "Create", shot: "create", does: "Type what each employee earns. Your browser encrypts them before anything is sent.", seen: "Payroll name, wallets, tax rates", hidden: "Every amount" },
-  { name: "Confirm", shot: "confirm", does: "You unlock the amounts, check them and confirm. Nothing can be paid before that.", seen: "Nothing", hidden: "Your check, and every amount" },
+  { name: "Confirm", shot: "confirm", does: "You unlock the amounts, check them and confirm in Veyro before the app offers payment. Confirmation is an app-level review step.", seen: "Payroll name, wallets, tax rates", hidden: "Your check, and every amount" },
   { name: "Check the budget", shot: "budget", does: "The contract compares the encrypted total with your encrypted cap, without opening either.", seen: "Yes or no", hidden: "The total and the cap" },
   { name: "Pay", shot: "pay", does: "One transaction sends net pay to everyone, up to 12 people, and books the tax.", seen: "Who was paid and when", hidden: "How much" },
   { name: "Payslip", shot: "payslip", does: "Each employee opens their own payslip with a signature. A business partner opens their own bill the same way.", seen: "That it was sent", hidden: "The pay and the tax, from everyone else" },
@@ -268,8 +268,8 @@ const questions = [
   ["What can the public see?", "The payroll's name, each wallet, each tax rate, whether the total was under the cap, and that people were paid. No amounts."],
   ["Who can read a salary?", "The person who earns it and the business that pays it. Each unlocks it with a signature in their own wallet."],
   ["How do I pay another business?", "Add it as a business partner with its business username. It then sees your bills under Get paid, and reads the amounts with its own wallet."],
-  ["Can any business run payroll here?", "Not yet. This version has one shared pair of payment contracts, and only the wallet that owns them can pay. Every other business can set up its people and business partners, and get paid."],
-  ["What if payroll is short of money?", "Veyro adds up what payroll holds before it offers to pay, and stops you if it is short. The token itself would send zero without an error."],
+  ["Can any business run payroll here?", "Yes. Each business creates its own payroll vault and bills vault, and only that business wallet can pay from them."],
+  ["What if payroll is short of money?", "Veyro checks the gross amount, including tax that must stay reserved, before it offers to pay. The token itself would send zero without an error, so do not bypass the app check."],
   ["Can I withdraw money from payroll?", "Not in this version. Money you send to the contract only leaves as pay, so send what you need."],
   ["What does your server know?", "Names, usernames, tax rates and due dates. It never receives an amount, only the encrypted reference the contract made."],
 ] as const;

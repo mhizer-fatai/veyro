@@ -40,3 +40,19 @@ export function against(left?: bigint, owed?: bigint) {
   if (left === undefined || owed === undefined) return { covered: undefined, free: undefined, short: undefined };
   return owed > left ? { covered: left, free: 0n, short: owed - left } : { covered: owed, free: left - owed, short: 0n };
 }
+
+/**
+ * Free money after paid obligations. A paid obligation consumes its gross:
+ * net leaves the vault and withheld tax stays reserved inside it, so neither
+ * part is available for the next payroll or bill.
+ */
+export function freeAfterPaidObligations(added?: bigint, paidGross?: bigint): bigint | undefined {
+  if (added === undefined || paidGross === undefined) return undefined;
+  return added > paidGross ? added - paidGross : 0n;
+}
+
+/** Shortfall for a gross obligation against free money. */
+export function obligationShortfall(left?: bigint, grossNeed?: bigint): bigint | undefined {
+  if (left === undefined || grossNeed === undefined) return undefined;
+  return grossNeed > left ? grossNeed - left : 0n;
+}

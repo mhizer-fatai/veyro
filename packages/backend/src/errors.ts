@@ -82,6 +82,17 @@ export class ClaimAlreadyClaimedError extends AppError {
   }
 }
 
+/** The employee invite is missing, expired, revoked, consumed, or for another employee. */
+export class ClaimInviteInvalidError extends AppError {
+  constructor() {
+    super(
+      403,
+      "claim_invite_invalid",
+      "This invite link is invalid or has expired. Ask your employer to send a new invite link.",
+    );
+  }
+}
+
 /** No business exists for a business partner lookup username. */
 export class BusinessNotFoundError extends AppError {
   constructor(username: string) {

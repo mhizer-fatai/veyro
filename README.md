@@ -24,7 +24,7 @@ There are exactly **two account types**:
 | Account | What it does |
 |---|---|
 | **Business** | Creates its own payroll vault + bills vault in one wallet confirmation, adds people by `@username`, runs encrypted payroll (review & confirm → encrypted budget check → pay), records and pays B2B bills (single or batch), and gets paid by other businesses through its business `@username`. |
-| **Employee** | Claims the `@username` their employer reserved, with their own wallet, and unlocks only their own payslips. |
+| **Employee** | Claims the `@username` their employer reserved using a private, single-use invite link (7-day expiry), binds their own wallet, and unlocks only their own payslips. A username alone is not enough to claim. |
 
 A business pays business partners by **business `@username`** — a business partner is another Veyro business, so the same app is both accounts-payable and "Get paid" for the other side. One wallet can be a Business and an Employee of another business.
 
@@ -85,7 +85,7 @@ The backend's indexer discovered the business's vaults from `BusinessVaultsCreat
 1. The business adds another Veyro business as a business partner by its **business `@username`**.
 2. It sends an encrypted deposit to its bills vault (`confidentialTransfer`).
 3. The bill total is encrypted in the browser; `createInvoice(invoiceId, referenceHash, vendorWallet, whtBps, encryptedAmount, inputProof)` splits amount → WHT + net homomorphically.
-4. The owner reviews & confirms the bill in the app, then pays one (`payInvoice`) or up to 10 at once (`payInvoiceBatch`, atomic — any failure reverts the whole batch).
+4. The owner reviews & confirms the bill in the app, then pays one (`payInvoice`) or up to 10 at once (`payInvoiceBatch`; status changes are atomic — any non-payable invoice reverts the whole batch).
 5. WHT accrues in the encrypted escrow; the business partner decrypts its own invoice from the buyer's bills vault. The bill appears under the business partner's **Get paid** as soon as it is confirmed, with its status (awaiting payment / paid / cancelled).
 
 ### 4. Emergency stop
@@ -102,7 +102,7 @@ Each vault has owner-only `pause()` / `unpause()`: pausing blocks creating runs/
 | Encrypted-transfer events | balances and transfer amounts |
 | **Backend:** names, usernames, emails, dates, invoice numbers, records, ciphertext handles, audit metadata | **never** an amount in plaintext |
 
-Handles are ACL-scoped: a payslip's gross/tax/net is decryptable by the vault owner and that payslip's employee; an invoice's amount/WHT/net by the vault owner and that business partner; the escrow by the vault owner. The only public decryption is the 1-bit budget result.
+Handles are ACL-scoped: a payslip's gross/tax/net is decryptable by the vault owner and that payslip's employee; an invoice's amount/WHT/net by the vault owner and that business partner; the escrow by the vault owner. The only public decryption is the 1-bit budget result. Public view in the app hides amounts and server/directory metadata (employee/business-partner names, buyer business, invoice number, due date), showing only chain-public fields such as wallets, tax rates, status and timestamps.
 
 ---
 
@@ -153,12 +153,12 @@ veyro/
 | **Contracts** | Solidity `^0.8.27`, `@fhevm/solidity 0.14.9`, `@openzeppelin/confidential-contracts 0.5.3` (ERC-7984), OpenZeppelin Contracts `^5.6.1`, `ZamaMultiChainConfig`, Foundry + `@fhevm/forge 0.14.2` |
 | **Backend** | Node.js ≥ 22, TypeScript, Fastify 5, Zod 3, `pg` (raw SQL), `jose` (HS256 JWT), viem 2, PostgreSQL (Neon), Vitest 3, tsx |
 | **Frontend** | React 19, TypeScript, Vite 8, Tailwind 4, wagmi 3, viem, TanStack Query (+ persisted cache), `@zama-fhe/react-sdk` + `@zama-fhe/sdk` 3.10 |
-| **Network** | BNB Smart Chain Testnet — Chain ID **97** (mainnet-ready through `ZamaMultiChainConfig`, Chain ID 56) |
+| **Network** | BNB Smart Chain Testnet — Chain ID **97**. `ZamaMultiChainConfig` also knows Chain ID 56, but Veyro is not mainnet-deployed or independently audited. |
 
 ### Caching (fast repeat visits, usable offline)
 
-- **Query cache in `localStorage`** (`packages/web/src/lib/cache.ts`, `PersistQueryClientProvider` in `App.tsx`): public data only — the business profile, directory, records (metadata and ciphertext handles) and plain contract reads (statuses, budget answer, permissions). Restored for up to 24 h; data counts as fresh for 30 s and refreshes in the background; any confirmed transaction invalidates it. `bigint` and `Map` results are serialized explicitly.
-- **Never written to disk:** decrypted amounts, the Zama SDK's queries (`zama.decryption`, `zama.confidentialBalance`, permits), the log-scan query results, catch-up posts, Gas Station status, and the SIWE token (tab-only `sessionStorage`). The allow-list lives in `isPersistedQuery`; cached Zama entries are excluded by prefix.
+- **Query cache in `localStorage`** (`packages/web/src/lib/cache.ts`, `PersistQueryClientProvider` in `App.tsx`): plain contract reads only (`readContract`, `readContracts`, `balance`). Business profile, directory and record queries stay in memory because they contain names, emails and invoice metadata. Restored for up to 24 h; data counts as fresh for 30 s and refreshes in the background; sign-out and wallet change clear the persisted cache and saved activity scans.
+- **Never written to disk:** decrypted amounts, company directory/record data, the Zama SDK's queries (`zama.decryption`, `zama.confidentialBalance`, permits), log-scan query results, catch-up posts, Gas Station status, and the SIWE token (tab-only `sessionStorage`). The allow-list lives in `isPersistedQuery`.
 - **Per-vault log scans** keep their own saved cursor (`veyro.activity.v1:…`) starting from the vault's creation block, so a reload reads only new blocks.
 - **Last decrypted figures stay on screen while they update** (`packages/web/src/lib/decrypted.ts`): while the session is unlocked, amounts already decrypted are remembered **in memory only**, so leaving and returning to a page shows them at once, and when a deposit or payment gives a balance a new encrypted handle the previous figure stays until the new one is decrypted and then changes in place — no flash back to lock marks. When the session locks, the wallet changes or the tab closes, they are gone. A balance screen that is open and unlocked re-checks chain reads and deposits every 15 s in the background; decryption runs again only if a handle actually changed. The send form and the pay button always decide on the fresh value, never on the remembered one.
 - **App shell service worker** (`packages/web/public/sw.js`, production only): hashed `/assets/*` cache-first; pages network-first with the cached page as offline fallback; other static files stale-while-revalidate. API and chain RPC calls are other origins and are never cached there.
@@ -196,8 +196,8 @@ Open the app in a wallet-enabled browser on chain 97, choose **Business** or **E
 
 ```bash
 npm run contracts:test                # Foundry: 51 tests
-npm run backend:test                  # Vitest: 56 tests, 8 suites (PGlite in-memory)
-npm --workspace @veyro/web run test   # Vitest: 116 tests
+npm run backend:test                  # Vitest: 57 tests, 8 suites (PGlite in-memory)
+npm --workspace @veyro/web run test   # Vitest: 119 tests
 ```
 
 ### Contracts
@@ -222,7 +222,7 @@ The repo ships with the configuration for the free hosting setup: **Neon** (Post
 Full API reference: [`packages/backend/README.md`](packages/backend/README.md).
 
 - **Auth:** wallet-only SIWE → HS256 JWT. Org routes require the authenticated wallet to be the business owner (`organizations.created_by`).
-- **Accounts:** `POST /api/v1/orgs {name, username}` creates a business and reserves its business `@username`; employees are added by `@username` and claim it with their wallet (`POST /claims/employee`); business partners are other businesses looked up by business `@username`.
+- **Accounts:** `POST /api/v1/orgs {name, username}` creates a business and reserves its business `@username`; employees are added by `@username`; creation returns a private single-use invite token once (only its SHA-256 hash is stored), the owner can reissue it (`POST /orgs/:orgId/employees/:employeeId/claim-invite`, revoking earlier unused invites), and the employee claims with `{username, inviteToken}` (`POST /claims/employee`); business partners are other businesses looked up by business `@username`.
 - **Verification (always on):** `execute` requires the business's vault to have emitted `RunExecuted` for that run — and the server takes the executed handles and time from that event, not from the client. The same applies to `RunCreated`, `BudgetCheckRequested`, `BudgetCertified` (the answer must match), `RunCancelled`, `InvoiceCreated`, `InvoicePaid` and `InvoiceCancelled`. A transaction that is missing, reverted, addressed elsewhere, or for a different id is a `400`.
 - **Indexer (always on):** watches `VeyroVaults` for `BusinessVaultsCreated`, registers each business's two vaults in `vault_registry`, syncs the business record, then indexes each vault's own events (scoped to its owner business) with per-vault cursors. The registry is also the authority for which vault a business's transactions must touch.
 - **Never stores amounts.** Handles only, plus metadata and directories. Audit log is metadata-only.
@@ -238,7 +238,7 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 |---|---|
 | Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
 | Backend (`vitest run`) | **57 / 57** across 8 suites - incl. chain verification (8), indexer vault discovery/isolation/pruned-gap handling/event-block hints (8), origin-aware SIWE + CORS (2) |
-| Web (`vitest run`) | **116 / 116** across 11 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip) and in-memory decrypted figures (last value kept, cleared on lock) |
+| Web (`vitest run`) | **119 / 119** across 11 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip) and in-memory decrypted figures (last value kept, cleared on lock) |
 | Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → business partner Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
@@ -251,12 +251,12 @@ Not done yet: third-party security audit; demo video and X post. (Optional later
 ## Security model & limits
 
 - **Owner-only vaults.** Every state-changing function on a payroll or bills vault is `onlyOwner`; the owner is the business wallet that created the vault pair. No operators, approvers, auditors, disclosures or admin keys exist.
-- **On-chain settlement is real.** `paymentToken.confidentialTransfer` transfers encrypted balances; ERC-7984 returns an encrypted 0 when the vault is short instead of reverting, so the app adds up the owner's deposits and subtracts paid amounts before enabling "Pay", and warns about deposits from other wallets it cannot read.
+- **On-chain settlement is real, with a staged solvency gap.** `paymentToken.confidentialTransfer` transfers encrypted balances; ERC-7984 transfers an encrypted 0 when the vault is short instead of reverting. The app therefore checks the **gross** obligation (net + tax that must stay reserved) against deposits minus gross already paid/reserved before enabling "Pay". That client check reduces risk but is not an on-chain guarantee: a direct contract call or a balance change after the check can still mark a run/invoice paid while a recipient receives zero. The staged contract fix is an encrypted solvency/reservation certificate (balance covers gross + escrow, bound to the obligation and a balance/reservation epoch) certified before execution. Withheld tax is an escrow **ledger** inside the same vault balance, not segregated custody; new contract source adds `remitTax` (ledger reduced only by the actual transferred amount), but already-deployed vaults keep their old bytecode until new vaults are created from a redeployed factory.
 - **Two-step budget proof.** `requestBudgetCheck` makes only the 1-bit `withinBudget` decryptable; `certifyBudget` verifies the KMS signature and is single-use per run.
 - **Bounded batches.** Up to 12 payslips per run and up to 10 bills per batch payment (sized to FHEVM HCU/gas limits on testnet).
 - **One pair per wallet.** `VeyroVaults` issues one payroll vault + one bills vault per business wallet; the app treats a wallet as owning one business.
 - **No upgradeability.** Vaults are immutable contracts; a logic change means redeploying `VeyroVaults`.
-- **Nothing decrypted touches disk.** Unlock keys live in tab memory for 15 minutes; decrypted values are held by the Zama SDK in memory only (`gcTime: 0`) plus a small in-memory "last figure" store (`lib/decrypted.ts`) that is cleared on lock or wallet change, and the persisted query cache is an allow-list of public directory/record queries and plain contract reads — verified by test and by browser checks after unlocking amounts (including a reload and a full lock/unlock cycle).
+- **Nothing decrypted touches disk.** Unlock keys live in tab memory for 15 minutes; decrypted values are held by the Zama SDK in memory only (`gcTime: 0`) plus a small in-memory "last figure" store (`lib/decrypted.ts`) that is cleared on lock or wallet change, and the persisted query cache is an allow-list of plain contract reads only (directory/record queries are memory-only and cleared on sign-out/wallet change) — verified by test and by browser checks after unlocking amounts (including a reload and a full lock/unlock cycle).
 - **Known operational notes.** The indexer starts at the `VeyroVaults` deployment block, so it only sees vaults created through it; it indexes in 10,000-block chunks and skips blocks whose history a public RPC has pruned (`getLogsSplittingGaps`), so gaps neither stop it nor make it re-read. The web app starts each vault scan at the vault's creation block (from the backend registry), reads logs in batches of six with a small pause between log reads, waits out `429`/`5xx` answers and retries, and keeps each vault's scan in the browser so a reload only reads new blocks. Public testnet RPCs prune receipts/logs after roughly a day: a block whose logs are gone is read from its receipts on the official BNB Chain RPC (`eth_getBlockReceipts`) and decoded for the same events, so older runs, bills and deposits still appear. Very dense bursts from one IP can still get throttled by free public RPCs: the backend then falls back to `BSC_TESTNET_RPC_URL` (e.g. Alchemy), and the browser prefers `VITE_ALCHEMY_RPC_URL` when it is set (falling back to the public RPC), which also keeps log scans and decryption permits off the public RPC; otherwise only the public RPC is used.
 
 ---

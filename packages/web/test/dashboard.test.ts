@@ -1,6 +1,6 @@
 import type { Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { against, byMonth, runTask } from "../src/lib/dashboard";
+import { against, byMonth, freeAfterPaidObligations, obligationShortfall, runTask } from "../src/lib/dashboard";
 import { RUN, type RunState } from "../src/lib/payroll";
 
 const run = { id: `0x${"ab".repeat(32)}` as Hex, label: "December payroll", people: 4 };
@@ -47,4 +47,17 @@ describe("against", () => {
   it("splits what is there into owed and left", () => expect(against(100n, 30n)).toEqual({ covered: 30n, free: 70n, short: 0n }));
   it("says what is missing", () => expect(against(100n, 130n)).toEqual({ covered: 100n, free: 0n, short: 30n }));
   it("stays locked while one side is", () => expect(against(undefined, 1n).short).toBeUndefined());
+});
+
+describe("gross funds accounting", () => {
+  it("reserves withheld tax instead of treating it as free money", () => {
+    // Deposit 100, pay gross 100 (80 net + 20 tax): nothing is free for a next need of 1.
+    const left = freeAfterPaidObligations(100n, 100n);
+    expect(left).toBe(0n);
+    expect(obligationShortfall(left, 1n)).toBe(1n);
+    expect(freeAfterPaidObligations(120n, 100n)).toBe(20n);
+    expect(obligationShortfall(20n, 20n)).toBe(0n);
+    expect(freeAfterPaidObligations(undefined, 100n)).toBeUndefined();
+    expect(obligationShortfall(20n, undefined)).toBeUndefined();
+  });
 });

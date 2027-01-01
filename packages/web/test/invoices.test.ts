@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dueNote, formatDay, inDays, INVOICE, invoiceStatus, invoiceSteps, invoiceTasks, missingInvoicePosts, type InvoiceRecord } from "../src/lib/invoices";
+import { batchSelection, dueNote, formatDay, inDays, INVOICE, invoiceStatus, invoiceSteps, invoiceTasks, MAX_BATCH, missingInvoicePosts, toggleBatchSelection, type InvoiceRecord } from "../src/lib/invoices";
 import { toneOf } from "../src/lib/payroll";
 
 const id = (n: number) => `0x${String(n).repeat(64)}` as const;
@@ -37,7 +37,7 @@ it("reports only the steps the records miss", () => {
   expect(missingInvoicePosts(INVOICE.CREATED, record("APPROVED"), {})).toEqual([]);
 });
 
-const item = (n: number, more: object = {}) => ({ id: id(n), name: `INV-${n}`, status: INVOICE.CREATED as number, net: 100_000_000n, review: "confirmed" as const, ...more });
+const item = (n: number, more: object = {}) => ({ id: id(n), name: `INV-${n}`, status: INVOICE.CREATED as number, gross: 100_000_000n, review: "confirmed" as const, ...more });
 const titles = (...args: Parameters<typeof invoiceTasks>) => invoiceTasks(...args).map((task) => task.title);
 
 it("makes one task of the bills that can be paid together, and asks for money first", () => {
@@ -49,4 +49,17 @@ it("makes one task of the bills that can be paid together, and asks for money fi
 it("never offers payment before the owner confirmed the bill", () => {
   expect(titles([item(1, { review: "draft" }), item(2, { review: "none" })])).toEqual(["Review INV-1", "Review INV-2"]);
   expect(titles([item(1, { status: INVOICE.PAID })])).toEqual([]);
+});
+
+it("never selects more than the batch cap and does not auto-select on uncheck", () => {
+  const ids = Array.from({ length: 12 }, (_, i) => id(i + 1));
+  const first = batchSelection(ids, null);
+  expect(first.size).toBe(MAX_BATCH);
+  expect(toggleBatchSelection(ids, null, ids[10]!).size).toBe(MAX_BATCH);
+  const unchecked = toggleBatchSelection(ids, null, ids[0]!);
+  expect(unchecked.size).toBe(MAX_BATCH - 1);
+  expect(unchecked.has(ids[10]!)).toBe(false);
+  const checked = toggleBatchSelection(ids, unchecked, ids[10]!);
+  expect(checked.size).toBe(MAX_BATCH);
+  expect(toggleBatchSelection(ids, checked, ids[11]!).size).toBe(MAX_BATCH);
 });

@@ -37,7 +37,7 @@ describe("payroll run drafts", () => {
     });
     expect(tundeRes.status).toBe(201);
     const tunde = tundeRes.body.employee;
-    expect((await h.post("/api/v1/claims/employee", ops.token, { username: "tunde.ng" })).status).toBe(200);
+    expect((await h.post("/api/v1/claims/employee", ops.token, { username: "tunde.ng", inviteToken: tundeRes.body.invite.token })).status).toBe(200);
 
     const slips = [payslipInput(h, fx.employeeRec.id), payslipInput(h, tunde.id)];
     const totals = {

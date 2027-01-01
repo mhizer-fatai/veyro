@@ -68,7 +68,7 @@ function OwnerFunds({ address }: { address: Address }) {
   return (
     <Page head={<LockHead title="Funds" />}>
       <div className="dash">
-      <Total name={`Left for ${pot}`} value={funds.left} ink={inks[pot]} parts={[{ name: pot === "payroll" ? "Paid to people" : "Paid to business partners", amount: funds.spent, ink: "var(--color-muted)" }, { name: "Added", amount: funds.added }]} />
+      <Total name={`Left for ${pot}`} value={funds.left} ink={inks[pot]} parts={[{ name: pot === "payroll" ? "Paid to people" : "Paid to business partners", amount: funds.paidNet, ink: "var(--color-muted)" }, { name: "Tax reserved", amount: funds.reservedTax, ink: "var(--color-gold)" }, { name: "Added", amount: funds.added }]} />
       <Group bare title="Accounts"><div className="accounts" role="group" aria-label="Which money">
         {(["payroll", "bills"] as const).map((one) => <AccountCard key={one} icon={one === "payroll" ? Users : FileText} name={one === "payroll" ? "Payroll" : "Bills"} note={one === "payroll" ? "Pays your people" : "Pays your business partners"} picked={pot === one} disabled={busy} onClick={() => setParams(one === "bills" ? { for: one } : {}, { replace: true })} />)}
       </div></Group>

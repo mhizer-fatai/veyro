@@ -32,8 +32,6 @@ contract VeyroPayrollVaultTest is TestFhevm {
 
     bytes32 internal constant RUN_ID = keccak256("veyro-payroll-dec-2026");
 
-    /// @dev Largest gross whose `gross * 10_000` still fits in a euint64.
-    uint64 internal constant MAX_GROSS = type(uint64).max / 10_000;
 
     function setUp() public override {
         super.setUp();
@@ -258,6 +256,8 @@ contract VeyroPayrollVaultTest is TestFhevm {
         vm.expectRevert(expected);
         vault.executePayrollRun(RUN_ID);
         vm.expectRevert(expected);
+        vault.remitTax(attacker);
+        vm.expectRevert(expected);
         vault.cancelRun(RUN_ID);
         vm.expectRevert(expected);
         vault.pause();
@@ -477,7 +477,7 @@ contract VeyroPayrollVaultTest is TestFhevm {
     }
 
     function testFuzz_taxMath_matchesFloor(uint64 gross, uint16 bps) public {
-        gross = uint64(bound(gross, 0, MAX_GROSS));
+        // Full euint64 range: tax math must not overflow before division.
         bps = uint16(bound(bps, 0, 10_000));
 
         _setBudget(type(uint64).max);
@@ -578,6 +578,73 @@ contract VeyroPayrollVaultTest is TestFhevm {
         vm.prank(attacker);
         vm.expectRevert(VeyroPayrollVault.NotPaymentToken.selector);
         vault.onConfidentialTransferReceived(address(0), attacker, euint64.wrap(bytes32(0)), "");
+    }
+
+    function test_createPayrollRun_rejectsZeroRunIdAndDuplicateEmployee() public {
+        _setBudget(10_000e6);
+        address[] memory emps = new address[](2);
+        emps[0] = alice;
+        emps[1] = alice;
+        uint16[] memory bps = new uint16[](2);
+        externalEuint64[] memory dummy = new externalEuint64[](2);
+
+        vm.prank(employer);
+        vm.expectRevert(VeyroPayrollVault.ZeroRunId.selector);
+        vault.createPayrollRun(bytes32(0), "Zero", emps, dummy, bps, "");
+
+        vm.prank(employer);
+        vm.expectRevert(abi.encodeWithSelector(VeyroPayrollVault.DuplicateEmployee.selector, alice));
+        vault.createPayrollRun(keccak256("duplicate-employee"), "Duplicate", emps, dummy, bps, "");
+    }
+
+    function test_remitTax_transfersEscrowAndClearsLedger() public {
+        _setBudget(10_000e6);
+        _createDefaultRun();
+        assertTrue(_requestAndCertify(RUN_ID));
+        vm.prank(employer);
+        vault.executePayrollRun(RUN_ID);
+        assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 560e6);
+
+        address taxAuthority = makeAddr("taxAuthority");
+        vm.prank(employer);
+        vault.remitTax(taxAuthority);
+
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(taxAuthority), address(cUSDC), "taxAuthority"), 560e6);
+        assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 0);
+    }
+
+    function test_remitTax_shortVaultLeavesEscrowIntact() public {
+        _setBudget(type(uint64).max);
+
+        // Drain the 100,000 vault balance with a 0%-tax run.
+        address[] memory emps = new address[](1);
+        emps[0] = alice;
+        uint16[] memory bps = new uint16[](1);
+        uint64[] memory grosses = new uint64[](1);
+        grosses[0] = 100_000e6;
+        bytes32 drainRun = keccak256("drain");
+        _createRun(drainRun, "Drain", emps, bps, grosses);
+        assertTrue(_requestAndCertify(drainRun));
+        vm.prank(employer);
+        vault.executePayrollRun(drainRun);
+
+        // A 100%-tax run books escrow without needing net funds.
+        bps[0] = 10_000;
+        grosses[0] = 10_000e6;
+        bytes32 taxRun = keccak256("tax-only");
+        _createRun(taxRun, "Tax only", emps, bps, grosses);
+        assertTrue(_requestAndCertify(taxRun));
+        vm.prank(employer);
+        vault.executePayrollRun(taxRun);
+        assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 10_000e6);
+
+        address taxAuthority = makeAddr("taxAuthority");
+        vm.prank(employer);
+        vault.remitTax(taxAuthority);
+
+        // ERC-7984 transferred zero; the ledger must not falsely clear.
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(taxAuthority), address(cUSDC), "taxAuthority"), 0);
+        assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 10_000e6);
     }
 
     /// @dev External self-call wrapper so `vm.expectRevert` can catch SDK decryption reverts.

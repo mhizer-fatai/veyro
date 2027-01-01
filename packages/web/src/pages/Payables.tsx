@@ -23,6 +23,8 @@ type Props = {
   runs: readonly RunListItem[];
   invoices: readonly Invoice[];
   net: { run: (id: Hex) => bigint | undefined; invoice: (handle: Hex) => bigint | undefined };
+  /** Gross needed from free funds, including tax that will stay reserved. */
+  gross: { run: (id: Hex) => bigint | undefined; invoice: (handle: Hex) => bigint | undefined };
   /** What is left to pay from, so a payment that cannot go through asks for funds. */
   left: { payroll?: bigint; bills?: bigint };
   query: string;
@@ -31,7 +33,7 @@ type Props = {
 const FEW = 8;
 
 /** Payrolls and bills in one table: what is open with its next step, and what is closed. */
-export function Payables({ runs, invoices, net, left, query }: Props) {
+export function Payables({ runs, invoices, net, gross, left, query }: Props) {
   const records = useRecords();
   const states = useRunStates(runs.map((run) => run.id));
   const book = useInvoiceBook(invoices);
@@ -46,8 +48,8 @@ export function Payables({ runs, invoices, net, left, query }: Props) {
     ...runs.flatMap((run, i): Row[] => {
       const state = states?.[i];
       if (!state) return [];
-      const record = records.data?.get(run.id), pay = net.run(run.id);
-      const short = left.payroll !== undefined && pay !== undefined && pay > left.payroll ? pay - left.payroll : undefined;
+      const record = records.data?.get(run.id), pay = net.run(run.id), need = gross.run(run.id);
+      const short = left.payroll !== undefined && need !== undefined && need > left.payroll ? need - left.payroll : undefined;
       const open = state.status === RUN.CREATED || state.status === RUN.CERTIFIED;
       return [{
         id: run.id, kind: "payroll", to: `/app/run/${run.id}${query}`, name: run.label, note: `${run.people} ${run.people === 1 ? "person" : "people"}`, people: run.people, open, sort: "0", at: Number(state.executedAt) || run.createdAt,
@@ -58,7 +60,7 @@ export function Payables({ runs, invoices, net, left, query }: Props) {
     ...invoices.map((invoice): Row => {
       const record = book.recordOf(invoice.id), review = invoiceReview(record), pay = net.invoice(invoice.net), open = invoice.status === INVOICE.CREATED;
       const name = nameOf(invoice.vendor) ?? shorten(invoice.vendor);
-      const item = { id: invoice.id, name: record?.invoiceNumber ? `${record.invoiceNumber}, ${name}` : name, status: invoice.status, due: record?.dueDate, net: pay, review };
+      const item = { id: invoice.id, name: record?.invoiceNumber ? `${record.invoiceNumber}, ${name}` : name, status: invoice.status, due: record?.dueDate, gross: gross.invoice(invoice.amount), review };
       return {
         id: invoice.id, kind: "bill", to: `/app/bills/${invoice.id}${query}`, name, note: record?.invoiceNumber ?? "Bill", invoice, open, sort: `1${record?.dueDate ?? "9"}`, at: Number(invoice.paidAt || invoice.createdAt),
         date: open ? record?.dueDate ? formatDay(record.dueDate) : undefined : invoice.paidAt ? fullDate(Number(invoice.paidAt)) : undefined, late: dueNote(record?.dueDate, invoice.status)?.tone === "red",
