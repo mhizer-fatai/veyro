@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { ArrowRight, Lock } from "lucide-react";
+import { ArrowRight, AtSign, CircleCheck, CirclePause, EyeOff, FileText, HandCoins, Lock, ReceiptText, ScanFace, ShieldCheck, Vault, Zap, type LucideIcon } from "lucide-react";
 import { addressUrl, CUSDC, USDC, VEYRO_VAULTS } from "../lib/links";
 import { loadApp } from "../lib/load";
 import { parseAmount, parseRate, shorten, taxOf } from "../lib/payroll";
@@ -7,7 +7,7 @@ import { Amount, buttonLook, field, FieldError, More } from "../ui";
 import { Choices } from "../ui/Choices";
 import { calm, useGo } from "../ui/motion";
 
-const sections = [["top", "Home"], ["try", "Try it"], ["how", "How it works"], ["questions", "Questions"]] as const;
+const sections = [["top", "Home"], ["features", "Features"], ["try", "Try it"], ["how", "How it works"], ["questions", "Questions"]] as const;
 
 /** The public page. Every claim on it is something the contract or the app does today. */
 export function Landing() {
@@ -46,6 +46,7 @@ export function Landing() {
       </header>
       <main className="sheet">
         <Opening>{open("h-13! pr-1.75! pl-6! text-base!", <>Get started<span className="go"><ArrowRight aria-hidden="true" /></span></>)}</Opening>
+        <Features />
         <Why />
         <TryIt />
         <How />
@@ -54,7 +55,7 @@ export function Landing() {
         <section className="ending" id="start" data-spy>
           <Dunes />
           <h2>How will you use Veyro?</h2>
-          <p className="mt-4 mb-7 max-w-md text-muted">You need a browser wallet. The test money is free and has no value.</p>
+          <p className="mt-4 mb-7 max-w-md text-muted">A passkey is your wallet, and Veyro pays the network fee. The test money is free and has no value.</p>
           <Choices onPick={(to, event) => void enter(event, to)} />
           <span className="ending-mark" aria-hidden="true" />
         </section>
@@ -91,6 +92,40 @@ function Opening({ children }: { children: ReactNode }) {
   );
 }
 
+/** Everything the app does: passkey sign-in and sponsored fees first, then the money features. */
+type Feature = { icon: LucideIcon; title: string; text: string; kind?: "lead" | "wide" };
+const features: Feature[] = [
+  { icon: ScanFace, kind: "lead", title: "Sign in with a passkey", text: "No browser wallet, no seed phrase, no extension. Your fingerprint, Face ID or device PIN creates a wallet in the browser through Privy, and one free signature signs you in." },
+  { icon: Zap, kind: "lead", title: "Veyro pays the network fee", text: "Your wallet never needs test BNB. On the first payment it is upgraded in place with EIP-7702, and Pimlico's paymaster covers every network fee after that." },
+  { icon: Lock, title: "Encrypted payroll", text: "Type each gross salary; the browser encrypts it before anything is sent. Tax, net pay and totals are worked out on encrypted numbers, and each employee decrypts only their own payslip." },
+  { icon: ShieldCheck, title: "A budget check that reveals one bit", text: "Set an encrypted cap per run. The contract answers only whether the run fits — yes or no — without opening the total or the cap." },
+  { icon: ReceiptText, title: "B2B bills", text: "Invoice totals and withholding tax stay encrypted end to end. Pay one bill, or up to ten in a single atomic batch." },
+  { icon: AtSign, title: "Business partners by @username", text: "Add another Veyro business by its business username — no wallet addresses to copy or verify." },
+  { icon: HandCoins, title: "Get paid", text: "Bills other businesses send you appear under Get paid. See their status and decrypt only your own amounts." },
+  { icon: FileText, title: "Payslips for employees", text: "Each person claims their @username with a private, single-use invite link and unlocks only their own payslips." },
+  { icon: CircleCheck, title: "One owner reviews and confirms", text: "The owner checks each payroll run or bill in Veyro before it can be paid — no second approver to chase." },
+  { icon: CirclePause, title: "Emergency pause", text: "The owner can pause a vault at any time; cancelling and the budget-check steps stay available." },
+  { icon: Vault, kind: "wide", title: "A vault pair for every business", text: "VeyroVaults gives each business its own payroll vault and bills vault. Convert test USDC to cUSDC, then send an encrypted deposit to either one." },
+  { icon: EyeOff, kind: "wide", title: "Private amounts, public proof", text: "Everyone can see who was paid and when. How much stays encrypted — even the server never receives an amount." },
+];
+
+function Features() {
+  return (
+    <section id="features" data-spy className="band features" aria-labelledby="features-title">
+      <div className="lead"><h2 id="features-title">Everything a private finance team needs.</h2><p>Payroll, bills and getting paid — with a passkey instead of a browser wallet, and network fees Veyro covers.</p></div>
+      <ul className="features-grid">
+        {features.map(({ icon: Icon, title, text, kind }) => (
+          <li key={title} className="feature" data-kind={kind}>
+            <Icon aria-hidden="true" />
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The scale of on-chain payments in Africa, from the reports that measured it. */
 const CHAINALYSIS = "https://www.chainalysis.com/blog/sub-saharan-africa-crypto-adoption-2026/";
 const WORLD_BANK = "https://remittanceprices.worldbank.org/";
@@ -118,7 +153,7 @@ const switches = [
     problem: "Moving money across Africa costs the most.",
     exposed: "Sending $200 to Sub-Saharan Africa costs 8.46% on average, the highest of any region and nearly three times the UN's 3% target. That comes off every payslip and every B2B payment.",
     answer: "One transaction for the whole payroll.",
-    fix: "Up to 12 employees are paid in a single BNB Chain transaction, and a B2B bill is one transaction too. No bank in the middle and no percentage taken. On this test network, fees are paid in free test BNB.",
+    fix: "Up to 12 employees are paid in a single BNB Chain transaction, and a B2B bill is one transaction too. No bank in the middle and no percentage taken. On this test network, Veyro pays the network fee, so you can start with a passkey and no test BNB.",
   },
 ] as const;
 
@@ -265,6 +300,7 @@ function Contracts() {
 
 const questions = [
   ["Can I pay real salaries with it today?", "No. Veyro runs on a test network, with test money that has no value. The contracts have not been audited."],
+  ["Do I need a browser wallet or test BNB?", "No. Continue with a passkey (fingerprint, Face ID or your device PIN) and Veyro creates a wallet for you in the browser — nothing to install. Network fees on this test network are paid for you, so you never need test BNB."],
   ["What can the public see?", "The payroll's name, each wallet, each tax rate, whether the total was under the cap, and that people were paid. No amounts."],
   ["Who can read a salary?", "The person who earns it and the business that pays it. Each unlocks it with a signature in their own wallet."],
   ["How do I pay another business?", "Add it as a business partner with its business username. It then sees your bills under Get paid, and reads the amounts with its own wallet."],

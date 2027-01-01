@@ -2,8 +2,7 @@
 
 **Confidential payroll and B2B payments for African businesses — on BNB Smart Chain with Zama FHEVM (ERC-7984).**
 
-Built for the **BNB Chain Privacy Hackathon** — **Zama Track ($10,000)**.
-Submission deadline: **Jan 15, 2027 23:59 UTC** · Repository: [`mhizer-fatai/veyro`](https://github.com/mhizer-fatai/veyro)
+Repository: [`mhizer-fatai/veyro`](https://github.com/mhizer-fatai/veyro)
 
 > Counterparty wallets, timestamps and settlement events are **public and verifiable** on BNB Smart Chain.
 > Salaries, invoice totals, vault balances, budgets and withheld tax stay **encrypted end-to-end** with Zama FHEVM — readable only by the business that owns the vault and the individual employee or business partner paid from it.
@@ -18,6 +17,8 @@ Veyro gives a business two private money pots of its own on-chain:
 - a **bills vault** — pay business partners without publishing what anything costs.
 
 The maths happens on encrypted numbers. The business types salaries and invoice amounts in the browser; the Zama SDK encrypts them on the device before anything is sent. The smart contracts compute withholding tax, net pay, totals, budget checks and settlements **homomorphically** — they never see the amounts. The server never receives an amount either; it keeps only names, usernames, dates and ciphertext references.
+
+**Start with a passkey — no fees to worry about.** There is no extension to install and no seed phrase to write down. **Continue with a passkey** (fingerprint, Face ID or device PIN) signs the person in through **Privy**, which creates an embedded wallet in the browser. Network fees on BNB testnet are sponsored by **Pimlico**: the first write signs one EIP-7702 delegation, and every call after that is a user operation whose gas the paymaster pays. The passkey wallet never needs test BNB, while keeping one ordinary EVM address for sign-in (SIWE), decryption permits and payments.
 
 There are exactly **two account types**:
 
@@ -62,7 +63,7 @@ A complete flow has run on this business through the real web app (headless brow
 
 The backend's indexer discovered the business's vaults from `BusinessVaultsCreated` on its next poll, registered them, synced the business record and projected all 8 vault events (6 payroll, 2 bills); the backend's verifier checks submitted transaction hashes against the chain before any state advances.
 
-> Live since 30 Dec 2026: backend on Render, website on Netlify, database on Neon. Remaining submission steps: demo video and X post (see [Deployment](#deploying) and the [Roadmap](#roadmap)).
+> Live since 30 Dec 2026: backend on Render, website on Netlify, database on Neon.
 
 ---
 
@@ -116,15 +117,19 @@ Handles are ACL-scoped with **staged recipient access**: at creation only the va
 │ React 19 · Vite · Tailwind   │                 │ Fastify 5 · TypeScript · Zod  │
 │ wagmi · viem                 │                 │ SIWE + JWT · PostgreSQL       │
 │ @zama-fhe/react-sdk          │                 │ chain verifier + event indexer│
-│ (encrypt / decrypt in-browser)│                │ SIWE + verifier + indexer     │
+│ Privy passkey wallet         │                 │                               │
+│ Pimlico (sponsored fees)     │                 │                               │
 └──────────────┬───────────────┘                 └───────────────┬───────────────┘
                │ encrypted inputs + signed txs                   │ receipts, logs (viem)
+               │ (EIP-7702 user ops, gas paid by Pimlico)        │
                ▼                                                 ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ BNB Smart Chain Testnet (97) · Zama FHEVM host · cUSDCMock (ERC-7984)        │
 │ VeyroVaults → per-business VeyroPayrollVault + VeyroInvoicePay (owner-only)  │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Sign-in and fees.** A passkey signs the person in through Privy and creates an embedded wallet (an EOA in the browser). The wallet's writes go through Pimlico's bundler as EIP-7702 user operations on EntryPoint v0.8; Pimlico's paymaster sponsors them, so the wallet never holds tBNB. The EIP-7702 delegation keeps the same address, so SIWE, the vault owner checks, Zama decryption permits and FHE input proofs all see the same account as any other wallet. A build without `VITE_PRIVY_APP_ID` falls back to a directly connected browser wallet, which pays its own test BNB.
 
 ### Repository layout
 
@@ -133,7 +138,7 @@ veyro/
 ├─ packages/
 │  ├─ contracts/        Foundry project (Solidity 0.8.27)
 │  │  ├─ src/           VeyroVaults.sol · VeyroPayrollVault.sol · VeyroInvoicePay.sol
-│  │  ├─ test/          51 Forge tests (factory, payroll, invoices, token fixture)
+│  │  ├─ test/          60 Forge tests (factory, payroll, invoices, token fixture)
 │  │  ├─ script/        DeployVeyro.s.sol
 │  │  ├─ scripts/       deploy.mjs (viem fallback + manifest) · export-abis.mjs
 │  │  ├─ deployments/   97.json (live manifest)
@@ -154,7 +159,7 @@ veyro/
 |---|---|
 | **Contracts** | Solidity `^0.8.27`, `@fhevm/solidity 0.14.9`, `@openzeppelin/confidential-contracts 0.5.3` (ERC-7984), OpenZeppelin Contracts `^5.6.1`, `ZamaMultiChainConfig`, Foundry + `@fhevm/forge 0.14.2` |
 | **Backend** | Node.js ≥ 22, TypeScript, Fastify 5, Zod 3, `pg` (raw SQL), `jose` (HS256 JWT), viem 2, PostgreSQL (Neon), Vitest 3, tsx |
-| **Frontend** | React 19, TypeScript, Vite 8, Tailwind 4, wagmi 3, viem, TanStack Query (+ persisted cache), `@zama-fhe/react-sdk` + `@zama-fhe/sdk` 3.10 |
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind 4, wagmi 3, viem, TanStack Query (+ persisted cache), `@zama-fhe/react-sdk` + `@zama-fhe/sdk` 3.10, `@privy-io/react-auth` + `@privy-io/wagmi` (passkey sign-in, embedded wallet), `permissionless` + Pimlico (bundler/paymaster, EIP-7702) |
 | **Network** | BNB Smart Chain Testnet — Chain ID **97**. `ZamaMultiChainConfig` also knows Chain ID 56, but Veyro is not mainnet-deployed or independently audited. |
 
 ### Caching (fast repeat visits, usable offline)
@@ -169,7 +174,7 @@ veyro/
 
 ## Quick start
 
-Prerequisites: Node.js ≥ 22, PostgreSQL (Neon or local), [Foundry](https://getfoundry.sh/) for contracts, a browser with an injected wallet on BNB Smart Chain Testnet (e.g. MetaMask).
+Prerequisites: Node.js ≥ 22, PostgreSQL (Neon or local), [Foundry](https://getfoundry.sh/) for contracts, and a browser with passkey support (laptop PIN/biometrics or a phone) for sign-in. A browser wallet on BNB Smart Chain Testnet (e.g. MetaMask) is only needed for the no-Privy fallback build.
 
 ```bash
 git clone https://github.com/mhizer-fatai/veyro.git
@@ -181,7 +186,7 @@ npm install
 ```bash
 cd packages/backend
 cp .env.example .env      # set DATABASE_URL and JWT_SECRET (32+ chars)
-npm run migrate           # applies migrations 001 → 005
+npm run migrate           # applies migrations 001 → 007
 npm run dev               # http://localhost:4000 · Swagger at /docs
 ```
 Secrets only: `DATABASE_URL` and `JWT_SECRET` (required) and `BSC_TESTNET_RPC_URL` (optional — fallback RPC such as Alchemy, tried when the public RPC fails). Everything about the deployment itself is written in [`packages/backend/src/config/deployment.ts`](packages/backend/src/config/deployment.ts): chain 97, VeyroVaults address + start block, token addresses, the website origin (CORS + SIWE), session lengths and indexer poll interval. The backend holds no gas key and never sends tBNB: network fees are handled in the web app (Privy + Pimlico, below).
@@ -197,7 +202,7 @@ Open the app on chain 97, choose **Business** or **Employee**, and click **Conti
 ### 3. Tests
 
 ```bash
-npm run contracts:test                # Foundry: 51 tests
+npm run contracts:test                # Foundry: 60 tests
 npm run backend:test                  # Vitest: 53 tests, 8 suites (PGlite in-memory)
 npm --workspace @veyro/web run test   # Vitest: 120 tests
 ```
@@ -207,7 +212,7 @@ npm --workspace @veyro/web run test   # Vitest: 120 tests
 ```bash
 cd packages/contracts
 forge build
-forge test                # 51 tests
+forge test                # 60 tests
 npm run export-abis       # writes abis/ (VeyroVaults, VeyroPayrollVault, VeyroInvoicePay, registry)
 node scripts/deploy.mjs   # resolves cUSDCMock from Zama's registry, deploys VeyroVaults, writes deployments/97.json
 ```
@@ -238,15 +243,16 @@ Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, 
 
 | Suite | Result |
 |---|---|
-| Contracts (`forge test`) | **51 / 51** — VeyroVaults 6, payroll vault 21 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, pause rules), invoice vault 16, ERC-7984 fixture 8 |
-| Backend (`vitest run`) | **57 / 57** across 8 suites - incl. chain verification (8), indexer vault discovery/isolation/pruned-gap handling/event-block hints (8), origin-aware SIWE + CORS (2) |
-| Web (`vitest run`) | **119 / 119** across 11 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip) and in-memory decrypted figures (last value kept, cleared on lock) |
-| Live testnet E2E | Passed through the real UI on BSC Testnet 97 (showcase business `@acmelagos`): signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → business partner Get paid decrypt → employee payslip unlock (net 465.00); zero console errors or failed requests in the run log |
+| Contracts (`forge test`) | **60 / 60** — VeyroVaults 6, payroll vault 24 (incl. 256-run fuzz of tax maths, multi-run invariants, forged/over-budget proofs, remitTax, pause rules), invoice vault 22, ERC-7984 fixture 8 |
+| Backend (`vitest run`) | **53 / 53** across 8 suites — incl. chain verification (8), indexer vault discovery/isolation/pruned-gap handling/event-block hints (8), origin-aware SIWE + CORS, invite-only employee claims and privacy checks |
+| Web (`vitest run`) | **120 / 120** across 11 files — incl. cache persistence rules (what is saved, what never is, `bigint`/`Map` round-trip), in-memory decrypted figures (last value kept, cleared on lock), usernames and invoice commitments |
+| Live testnet E2E (showcase business `@acmelagos`) | Passed through the real UI on BSC Testnet 97: signup + vault creation → encrypted funding → encrypted budget cap → 2-person payroll through execution (tx `0xe369…b2d8`) → bill through payment (tx `0x2d37…d5d8`) → business partner Get paid decrypt → employee payslip unlock (net 465.00) |
+| Passkey + gasless E2E (BNB testnet 97) | New passkey → Privy embedded wallet with **0 tBNB** → SIWE → **Create business** → EIP-7702 delegation to the Simple7702 account (`0xef0100…`) → Pimlico paymaster sponsors the user operation on EntryPoint v0.8 → payroll and bills vaults deployed → Zama decryption permit signed and unlocked by the same wallet |
 | Live backend checks | Indexer registered `@acmelagos`'s vaults (block `151355006`) from `BusinessVaultsCreated` and projected all 8 vault events (6 payroll, 2 bills); verifier accepted the real execute tx `0xe369…b2d8` and rejected a fake hash and a wrong run id with 400 |
 
-Not done yet: third-party security audit; demo video and X post. (Optional later: BscScan source verification — steps are in `packages/contracts/VERIFY.md`.)
+Not done yet: third-party security audit. (Optional later: BscScan source verification — steps are in `packages/contracts/VERIFY.md`.)
 
-| Live hosting check (31 Dec 2026) | Website on Netlify serves the latest bundle with `sw.js` active; sign-in (SIWE) through the Render API; 10 pages render with 0 errors; unlock + Zama decryption on the live site work; public event-block hint endpoint answers. Render free cold start ≈ 30–60 s after 15 min idle |
+- **Live hosting check (31 Dec 2026):** Website on Netlify serves the latest bundle with `sw.js` active; sign-in (SIWE) through the Render API; 10 pages render with 0 errors; unlock + Zama decryption on the live site work; public event-block hint endpoint answers. Render free cold start ≈ 30–60 s after 15 min idle.
 
 ---
 
@@ -266,11 +272,12 @@ Not done yet: third-party security audit; demo video and X post. (Optional later
 ## Roadmap
 
 - [x] Zama FHEVM v0.14 contracts with ERC-7984 token, per-business vaults, pause, invariant tests
-- [x] Two-account backend (Business + Employee), usernames & claims, business partners by business username, Get paid
+- [x] Two-account backend (Business + Employee), usernames & invites, business partners by business username, Get paid
 - [x] Web app with in-browser Zama encryption/decryption, per-business vaults and live testnet E2E
+- [x] Passkey sign-in with a Privy embedded wallet and Pimlico-sponsored EIP-7702 network fees (no test BNB needed)
 - [x] Backend on-chain verification of submitted transactions + indexer for `VeyroVaults` and every business vault
 - [x] Deploy on Render + Netlify + Neon — live at [veyro-payroll.netlify.app](https://veyro-payroll.netlify.app) / [veyro-0o0p.onrender.com](https://veyro-0o0p.onrender.com)
-- [ ] Demo video + X post → submit on HackQuest (optional later: BscScan verification, steps in `packages/contracts/VERIFY.md`)
+- [ ] BscScan source verification (optional; steps in `packages/contracts/VERIFY.md`)
 - [ ] Future: PDF/accountant export, multi-business per wallet, mainnet (BSC 56) deployment with official cUSDC/cUSDT from Zama's registry
 
 ---

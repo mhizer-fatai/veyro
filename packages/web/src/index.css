@@ -512,6 +512,21 @@ main:has(> .blank) { flex: 1; }
 .stage dd { font-weight: 500; }
 @media (min-width: 64rem) { .how { grid-template-columns: 26rem minmax(0, 1fr); gap: 4rem; } .how .scene { height: 36rem; } .how .screen { width: 21.5rem; } }
 
+/* Features: everything the app does, passkey sign-in and sponsored fees first. */
+.features-grid { display: grid; gap: 0.875rem; }
+.feature { display: grid; gap: 0.5rem; align-content: start; padding: 1.375rem 1.375rem 1.5rem; border-radius: 1rem; background: #fff; box-shadow: var(--shadow-gold); }
+.feature > svg { width: 1.375rem; height: 1.375rem; color: var(--color-brand); }
+.feature h3 { font: 600 1.1875rem / 1.25 var(--font-display); letter-spacing: -0.025em; text-wrap: balance; }
+.feature p { font-size: 0.9375rem; line-height: 1.5; color: var(--color-muted); text-wrap: pretty; }
+.feature[data-kind="lead"] { background: var(--color-brand); color: #fff; }
+.feature[data-kind="lead"] > svg { color: #fff; }
+.feature[data-kind="lead"] p { color: #fff; opacity: 0.9; }
+@media (min-width: 48rem) { .features-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 64rem) {
+  .features-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .feature[data-kind="lead"], .feature[data-kind="wide"] { grid-column: span 2; }
+}
+
 /* Why: the numbers behind on-chain payments in Africa, and what Veyro keeps private. */
 .why .lead { margin-bottom: clamp(2rem, 4vw, 3rem); }
 .figures { display: grid; gap: 0.75rem; }

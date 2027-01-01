@@ -203,6 +203,6 @@ Root shortcuts: `npm run backend:dev`, `npm run backend:test`, `npm run backend:
 
 - **Frontend:** `packages/web` now follows the two-account model and works with each business's own vaults issued by `VeyroVaults` on BSC Testnet (97). Links to a run or bill carry `?vault=` / `?bills=` so anyone they are shared with opens the right contracts. `GET /me/employee` also returns the employer's `payrollVaultAddress`, and `GET /orgs/:orgId/get-paid` returns `buyerInvoicePayAddress`, so employees and business partners can read and decrypt their own records on the right contracts.
 - **On-chain contracts:** v2 — `VeyroVaults` (factory-like issuer, no admin) plus per-business `VeyroPayrollVault` and `VeyroInvoicePay`; auditors, disclosures and operators are gone. See `packages/contracts/SPEC.md`.
-- **Hosting:** live on Neon (database), Render (backend) and Netlify (website) — see the root README and `DEPLOYMENT.md`. The demo video and X post remain for submission.
+- **Hosting:** live on Neon (database), Render (backend) and Netlify (website) — see the root README and `DEPLOYMENT.md`.
 - **Network fees:** the web app signs in through Privy with a passkey only. The passkey creates a Privy embedded wallet whose transactions are EIP-7702 user operations sponsored by Pimlico on BNB testnet, so it needs no test BNB. The backend never sends tBNB and holds no gas key.
 - **PDF export** (accountant pack) is a future backend addition, not implemented.
