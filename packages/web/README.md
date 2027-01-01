@@ -26,7 +26,7 @@ npm --workspace @veyro/web run build
 | `/app/employees` | Adds people by username and name, never by wallet. Copies the invite, and releases a claim |
 | `/app/suppliers` | Adds other businesses by their username |
 | `/app/funds` | The owner gets test USDC, converts it to cUSDC (public) and sends it to payroll or to bills (encrypted). The two contracts keep separate money |
-| `/app/settings` | Business profile and username, wallet, network, network fees (sponsored for a passkey wallet; test BNB balance with a "Claim from faucet" link for external wallets), contracts and sign out |
+| `/app/settings` | Business profile and username, wallet, network, network fees (sponsored for the passkey wallet; the fallback browser-wallet build shows its test BNB balance with a "Claim from faucet" link), contracts and sign out |
 
 The host must answer every path with `index.html`.
 
@@ -34,7 +34,7 @@ The host must answer every path with `index.html`.
 
 The app needs `packages/backend`. Set `VITE_API_URL` to its address, or leave it empty when it answers on the same host.
 
-Wallet sign-in and network fees: with `VITE_PRIVY_APP_ID` set, the Connect wallet button opens Privy (passkey or wallet, no email). A passkey creates a Privy embedded wallet on BNB testnet; its writes go through `src/lib/gasless.tsx` as EIP-7702 user operations that Pimlico's paymaster sponsors (`VITE_PIMLICO_API_KEY`, `VITE_PIMLICO_SPONSORSHIP_POLICY_ID`), so the wallet needs no test BNB. An existing wallet connected through Privy signs in as itself and pays its own test BNB; the app points it at the official BNB Chain faucet. Without the env vars the app connects browser wallets directly.
+Wallet sign-in and network fees: with `VITE_PRIVY_APP_ID` set, the Connect button opens Privy with passkeys only (no email, socials or external wallets). The passkey creates a Privy embedded wallet on BNB testnet; its writes go through `src/lib/gasless.tsx` as EIP-7702 user operations that Pimlico's paymaster sponsors (`VITE_PIMLICO_API_KEY`, `VITE_PIMLICO_SPONSORSHIP_POLICY_ID`), so the wallet needs no test BNB. Without the env vars the app falls back to connecting browser wallets directly (they pay their own test BNB).
 
 - `src/lib/api.ts` sends the calls. `src/lib/account.tsx` holds sign-in, both kinds of account, people, business partners and records. Never send it an amount.
 - Sign-in is one free signature. The token stays in this tab (`sessionStorage`) and only works for the wallet that signed.

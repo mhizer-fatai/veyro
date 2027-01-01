@@ -16,7 +16,7 @@ The repo already contains the configuration these two hosts read: [`render.yaml`
 
 - Access to the GitHub repo (`mhizer-fatai/veyro`, branch `main`) from Render and Netlify.
 - **Neon URL** — already in `packages/backend/.env` as `DATABASE_URL`. Reuse it as is (migrations `001`–`005` are applied once; the start command applies any new ones). For a clean database, create a new Neon project and use its URL.
-- **Network fees for users** — nothing to run on the server: the web app signs in through Privy (passkey or wallet). A passkey creates a Privy embedded wallet whose network fees Pimlico's paymaster sponsors on BNB testnet, so it needs no test BNB; an external wallet pays its own test BNB and is pointed at the official BNB Chain faucet ([bnbchain.org/en/testnet-faucet](https://www.bnbchain.org/en/testnet-faucet)). The backend holds no gas key and never sends tBNB. The Privy app ID and Pimlico key are website build variables (Step 2).
+- **Network fees for users** — nothing to run on the server: the web app signs in through Privy with a passkey only. The passkey creates a Privy embedded wallet whose network fees Pimlico's paymaster sponsors on BNB testnet, so it needs no test BNB. The backend holds no gas key and never sends tBNB. The Privy app ID and Pimlico key are website build variables (Step 2).
 - The **website address** you will use on Netlify. It is written in code: `WEB_ORIGIN` in `packages/backend/src/config/deployment.ts`, set to `https://veyro-payroll.netlify.app`. If your Netlify site gets another name, change that one line and push.
 
 ---
@@ -60,7 +60,7 @@ The repo already contains the configuration these two hosts read: [`render.yaml`
    - `VITE_API_URL` = the Render URL from step 1 (e.g. `https://veyro-backend.onrender.com`) — the app needs its backend address at build time; it is public, not a secret
    - `VITE_BSC_RPC_URL` = `https://bsc-testnet-rpc.publicnode.com` (optional; this is the default)
    - `VITE_ALCHEMY_RPC_URL` = *(optional)* your Alchemy BSC Testnet URL. When set, the browser uses it first for reads, log scans and decryption permits, and falls back to the public RPC; without it only the public RPC is used. It is baked into the public JavaScript bundle, so restrict the key to your Netlify domain in Alchemy if you can; the backend copy (`BSC_TESTNET_RPC_URL`) stays private
-   - `VITE_PRIVY_APP_ID` = your Privy app ID (dashboard.privy.io). With it, people sign in through Privy with a **passkey** (creates a Privy embedded wallet) or an existing **wallet**; without it the app connects browser wallets directly, as before. In the Privy dashboard enable only Wallet + Passkeys (turn Email off), keep Ethereum embedded wallets on, and add the site's address and `http://localhost:5173` as allowed origins
+   - `VITE_PRIVY_APP_ID` = your Privy app ID (dashboard.privy.io). With it, people sign in through Privy with a **passkey** only, which creates a Privy embedded wallet on BNB testnet; without it the app connects browser wallets directly, as before. In the Privy dashboard enable only **Passkeys** (turn Email, Wallet and every social login off), keep Ethereum embedded wallets on, and add the site's address and `http://localhost:5173` as allowed origins
    - `VITE_PIMLICO_API_KEY` = your Pimlico API key (dashboard.pimlico.io). The passkey wallet's calls are sent as EIP-7702 user operations and Pimlico's paymaster sponsors their network fee on BNB testnet, so it needs no test BNB. Testnets are free; restrict the key to the site's domain in Pimlico
    - `VITE_PIMLICO_SPONSORSHIP_POLICY_ID` = the Pimlico sponsorship policy ID for BNB Smart Chain Testnet (97) that caps what the app sponsors
 3. Deploy. Netlify gives the site an address such as `https://veyro-payroll.netlify.app` (rename it in Site configuration → Change site name if needed).
@@ -80,13 +80,13 @@ export const WEB_ORIGIN = "https://veyro-payroll.netlify.app";
 
 ## Step 4 — Network fees through Privy + Pimlico
 
-There is no relayer key and no tBNB drip. Fees are sponsored in the browser:
+There is no relayer key and no tBNB drip. Fees are sponsored in the browser for every user:
 
-- **Passkey sign-in** → Privy creates an embedded wallet on BNB testnet (chain 97). On its first transaction the wallet signs an EIP-7702 delegation (through Privy) to Pimlico's simple smart account; from then on every call is a user operation whose fee Pimlico's paymaster pays. The wallet never holds tBNB. The same address is used for SIWE, FHE permits and encrypted inputs.
-- **Existing wallet sign-in** (e.g. MetaMask, through Privy's wallet option) keeps the wallet's own address and pays its own test BNB; the app points it at the official faucet: "Get test BNB" on the Dashboard and in Settings, and a link in the Create-your-vaults card. Those links are hidden for a sponsored passkey wallet (Settings shows "Network fees: Paid by Veyro" instead).
-- Site links to the faucet open <https://www.bnbchain.org/en/testnet-faucet> in a new tab.
+- **Passkey sign-in (the only way in when `VITE_PRIVY_APP_ID` is set)** → Privy creates an embedded wallet on BNB testnet (chain 97). On its first transaction the wallet signs an EIP-7702 delegation (through Privy) to Pimlico's simple smart account; from then on every call is a user operation whose fee Pimlico's paymaster pays. The wallet never holds tBNB. The same address is used for SIWE, FHE permits and encrypted inputs.
+- The faucet prompts (Dashboard "Get test BNB", Settings row, vault setup note) stay hidden for this sponsored wallet; Settings shows "Network fees: Paid by Veyro" instead.
+- A build **without** `VITE_PRIVY_APP_ID` falls back to the old direct browser-wallet connect (MetaMask etc.), which pays its own test BNB and shows the official faucet links (<https://www.bnbchain.org/en/testnet-faucet>) — useful only for local development.
 
-Dashboard setup required for the passkey wallet: a Privy app with **Wallet** and **Passkeys** login methods (Email off) and Ethereum embedded wallets on; a Pimlico API key and a sponsorship policy on BNB Smart Chain Testnet (97). Put the three values in Netlify's environment variables (Step 2) and locally in `packages/web/.env`:
+Dashboard setup required: a Privy app with **Passkeys** as the only login method (Wallet, Email and socials off) and Ethereum embedded wallets on; a Pimlico API key and a sponsorship policy on BNB Smart Chain Testnet (97). Put the three values in Netlify's environment variables (Step 2) and locally in `packages/web/.env`:
 
 ```bash
 VITE_PRIVY_APP_ID=cl...
@@ -99,8 +99,7 @@ If Pimlico's paymaster declines a chain-97 sponsorship, the fallback is Privy's 
 ## Step 5 — Check the live site
 
 - `https://<site>/` loads; browser DevTools → Application → Service workers shows `/sw.js` **activated** (HTTPS is required for this).
-- Connect with a **passkey** on BNB Smart Chain Testnet (chain 97): a Privy embedded wallet opens with 0 tBNB, sign in (SIWE), **Create business** (one confirmation creates both vaults), and check Settings shows "Network fees: Paid by Veyro". No faucet is needed.
-- Connect an existing wallet: it pays its own test BNB; Settings shows the test BNB balance with the faucet link, and the Dashboard has "Get test BNB".
+- Click **Continue with a passkey** on BNB Smart Chain Testnet (chain 97): a Privy embedded wallet is created with 0 tBNB, sign in (SIWE), **Create business** (one confirmation creates both vaults), and check Settings shows "Network fees: Paid by Veyro". No faucet, no browser extension and no test BNB are needed.
 - Run a short flow: Funds → unlock → convert → send → the balance updates in place.
 - After it works: put the two live links at the top of `README.md`.
 
@@ -112,7 +111,7 @@ If Pimlico's paymaster declines a chain-97 sponsorship, the fallback is Privy's 
 | Sign-in fails (400 "Malformed SIWE message", 401) | The page's address differs from `WEB_ORIGIN` | Same as above |
 | First request after a quiet period takes 30–60 s | Render **free** services sleep after 15 minutes without traffic | For judging, ping `https://<render-service>.onrender.com/api/v1/health` every 10 minutes with a free uptime monitor, or move to a paid always-on instance |
 | A passkey wallet's transaction fails with a sponsorship / paymaster error | `VITE_PIMLICO_API_KEY` or `VITE_PIMLICO_SPONSORSHIP_POLICY_ID` is missing, or the policy does not cover chain 97 | Set the Pimlico variables in Netlify and redeploy; recreate the policy on BNB Smart Chain Testnet (97). The app shows a "could not cover the network fee" message and sends nothing |
-| An external wallet has no test BNB for fees | External wallets pay their own network fee; only the passkey (Privy embedded) wallet is sponsored | Use "Get test BNB" on the Dashboard / Settings (official BNB Chain faucet; it usually asks for a tiny mainnet BNB balance) or sign in with a passkey |
+| The site shows "Connect wallet" and asks for a browser wallet instead of offering a passkey | `VITE_PRIVY_APP_ID` was missing from the Netlify build, so the app fell back to the old direct-wallet mode | Set `VITE_PRIVY_APP_ID` in Netlify and redeploy |
 | A request fails right after the backend was idle | Neon woke up slowly; the pool reconnects on the next query | Try again once; the app already retries and waits up to 45 s |
 | Verification slow, or `pruned history` / 429 in Render logs | free public RPC is throttled from Render's IP | Set `BSC_TESTNET_RPC_URL` (optional secret) to your Alchemy BSC Testnet URL — the code uses it automatically as a fallback when the public RPC fails |
 | Migrations fail at start | `DATABASE_URL` unset or wrong | Copy it from `packages/backend/.env`; check `/api/v1/health/db` |

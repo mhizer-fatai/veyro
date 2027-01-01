@@ -33,7 +33,7 @@ type Gasless = { send: (call: ContractCall, callGasLimit?: bigint) => Promise<He
 const WalletActionsContext = createContext<WalletActions | null>(null);
 const GaslessContext = createContext<Gasless | null>(null);
 
-/** Sign in with a passkey or a wallet (Privy). Null when the build has no Privy app ID. */
+/** Sign in with a passkey (Privy). Null when the build has no Privy app ID. */
 export const useWalletActions = () => useContext(WalletActionsContext);
 /** Present only while a Privy login is enabled and the active wallet is the Privy embedded wallet. */
 export const useSponsoredGas = () => useContext(GaslessContext);
