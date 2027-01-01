@@ -59,7 +59,7 @@ export function createOrganizationsService(db: Db) {
             action: "ORG_CREATED",
             entityType: "ORGANIZATION",
             entityId: org.id,
-            metadata: { name: org.name, username: org.username, countryCode: org.countryCode },
+            metadata: { countryCode: org.countryCode },
           });
           return org;
         });

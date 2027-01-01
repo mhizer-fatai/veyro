@@ -2,8 +2,43 @@ import type { DbExecutor } from "../db/types.js";
 import { iso } from "./mappers.js";
 
 // ---------------------------------------------------------------------------
-// Audit log (append-only; metadata MUST NOT contain monetary amounts)
+// Audit log (append-only; metadata MUST NOT contain monetary amounts or PII)
 // ---------------------------------------------------------------------------
+
+const SENSITIVE_METADATA_KEYS = new Set([
+  "username",
+  "businessusername",
+  "name",
+  "fullname",
+  "legalname",
+  "email",
+  "contactemail",
+  "taxid",
+  "department",
+  "invoicenumber",
+  "ponumber",
+  "label",
+  "invitetoken",
+  "referencesalt",
+  "password",
+  "token",
+  "secret",
+]);
+
+/**
+ * Defense-in-depth for audit metadata: call sites should pass IDs/counts/status
+ * only, and this sanitizer drops known PII/secret keys recursively before storage.
+ */
+export function sanitizeAuditMetadata(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => sanitizeAuditMetadata(item));
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (SENSITIVE_METADATA_KEYS.has(key.toLowerCase())) continue;
+    out[key] = sanitizeAuditMetadata(item);
+  }
+  return out;
+}
 
 export interface AuditEntry {
   orgId?: string | null;
@@ -26,7 +61,7 @@ export async function insertAuditLog(db: DbExecutor, entry: AuditEntry): Promise
       entry.action,
       entry.entityType ?? null,
       entry.entityId ?? null,
-      JSON.stringify(entry.metadata ?? {}),
+      JSON.stringify(sanitizeAuditMetadata(entry.metadata ?? {})),
     ],
   );
 }

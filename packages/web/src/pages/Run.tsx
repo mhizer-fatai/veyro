@@ -104,15 +104,16 @@ function RunView({ id, name, state, run, slips }: { id: Hex; name: string; state
 
   return (
     <Page head={head} aside={summary}>
-      {!onlyMine && <>{run && <People rows={rows} />}<div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 px-1"><Proof txs={txs} />{paying && <CancelRun id={id} />}</div></>}
+      {!onlyMine && <>{run && <People rows={rows} showNames={view === "private"} />}<div className="mt-3 flex flex-wrap items-start justify-between gap-x-6 px-1"><Proof txs={txs} />{paying && <CancelRun id={id} />}</div></>}
     </Page>
   );
 }
 
 type PersonRow = { employee: string; taxBps: number; gross?: bigint; tax?: bigint; net?: bigint };
 
-function People({ rows }: { rows: PersonRow[] }) {
-  const nameOf = useNames();
+function People({ rows, showNames }: { rows: PersonRow[]; showNames: boolean }) {
+  const directoryName = useNames();
+  const nameOf = (wallet: string) => showNames ? directoryName(wallet) : undefined;
   const count = `${rows.length} ${rows.length === 1 ? "person" : "people"}`;
   return (
     <>
@@ -166,7 +167,7 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
   const { address } = useConnection();
   const session = useSession();
   const ready = run.status === RUN.CERTIFIED && !review.step;
-  const funds = useFunds(ready ? address : undefined, session.unlocked, "payroll", ready ? [run.totalNet] : []);
+  const funds = useFunds(ready ? address : undefined, session.unlocked, "payroll", ready ? [run.totalGross] : []);
   const { left, needed } = funds;
 
   if (run.status !== RUN.CREATED && run.status !== RUN.CERTIFIED) return null;
@@ -178,7 +179,7 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
     if (funds.error) return { title: "Try again", note: "Could not check payroll funds. Nothing was sent.", go: funds.refetch };
     if (left === undefined || needed === undefined || funds.refreshing) return { title: "Checking funds", note: "Adding up what payroll holds.", wait: true };
     // Public view never prints an amount, not even for the owner.
-    const sums = showAmounts ? `Payroll holds ${formatAmount(left)}. This run needs ${formatAmount(needed)}.` : "";
+    const sums = showAmounts ? `Payroll holds ${formatAmount(left)}. This run needs ${formatAmount(needed)} gross, including tax to reserve.` : "";
     if (left >= needed) return { title: payTitle, icon: <Send aria-hidden="true" />, note: `${sums || "Payroll holds enough for this run."} This sends net pay to everyone in one transaction.`, go: pay };
     const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Payroll is short for this run";
     if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, link: addFunds("payroll") };

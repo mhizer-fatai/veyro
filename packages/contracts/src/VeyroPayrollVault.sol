@@ -17,7 +17,9 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  *         - Statutory withholding (PAYE) and net pay are computed homomorphically on-chain.
  *         - The owner certifies a public 1-bit "within budget" proof (KMS-signed) before payout.
  *         - On execution, encrypted net pay is transferred via the ERC-7984 payment token and withheld
- *           tax is accumulated in an encrypted statutory tax escrow ledger.
+ *           tax is accumulated in an encrypted statutory tax escrow ledger. ERC-7984 transfers
+ *           silently transfer zero when the vault balance is short; this contract does not yet
+ *           have an on-chain solvency certificate, so clients must check gross funds first.
  *         - The owner may pause new runs and payouts in an emergency; pausing never blocks cancellation.
  *
  * @dev    Addresses, timestamps, run IDs and ciphertext handles are public; all monetary values
@@ -104,6 +106,12 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         uint64 timestamp
     );
     event RunCancelled(bytes32 indexed runId, uint64 timestamp);
+    event TaxRemitted(
+        address indexed recipient,
+        bytes32 transferredHandle,
+        bytes32 remainingEscrowHandle,
+        uint64 timestamp
+    );
 
     // ---------------------------------------------------------------------
     // Errors
@@ -121,6 +129,9 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
     error NotRequested();
     error BudgetNotPassed();
     error ZeroEmployee();
+    error DuplicateEmployee(address employee);
+    error ZeroRunId();
+    error ZeroRecipient();
     error BpsTooHigh(uint16 bps);
 
     constructor(IERC7984 paymentToken_, address initialOwner) Ownable(initialOwner) {
@@ -199,11 +210,18 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         uint16[] calldata taxBps,
         bytes calldata inputProof
     ) external onlyOwner whenNotPaused returns (bytes32) {
+        if (runId == bytes32(0)) revert ZeroRunId();
         if (_runs[runId].status != RunStatus.NONE) revert RunExists(runId);
         uint256 n = employees.length;
         if (n == 0 || n > MAX_BATCH_SIZE) revert BadBatchSize(n);
         if (encryptedGross.length != n || taxBps.length != n) revert LengthMismatch();
         if (!FHE.isInitialized(_budgetCap)) revert BudgetCapNotSet();
+        for (uint256 i; i < n; ++i) {
+            if (employees[i] == address(0)) revert ZeroEmployee();
+            for (uint256 j = i + 1; j < n; ++j) {
+                if (employees[i] == employees[j]) revert DuplicateEmployee(employees[i]);
+            }
+        }
 
         _initRun(runId, label, n);
         _importPayslips(runId, employees, encryptedGross, taxBps, inputProof);
@@ -264,6 +282,11 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         Payslip[] storage slips = _payslips[runId];
         uint256 n = slips.length;
         for (uint256 i; i < n; ++i) {
+            // Staged ACL: the employee receives decryption rights only when the
+            // run executes, never while it is merely drafted/certified/cancelled.
+            FHE.allow(slips[i].gross, slips[i].employee);
+            FHE.allow(slips[i].tax, slips[i].employee);
+            FHE.allow(slips[i].net, slips[i].employee);
             // Grant transient ACL access so the confidential payment token can homomorphically validate
             // `balance >= net` against the caller-created `net` handle during this tx.
             FHE.allowTransient(slips[i].net, address(paymentToken));
@@ -290,6 +313,29 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         if (run.status != RunStatus.CREATED && run.status != RunStatus.CERTIFIED) revert BadStatus();
         run.status = RunStatus.CANCELLED;
         emit RunCancelled(runId, uint64(block.timestamp));
+    }
+
+    /**
+     * @notice Remits the full encrypted tax escrow ledger to `recipient`.
+     * @dev ERC-7984 is all-or-zero when the vault balance is short. The ledger is
+     *      reduced only by the actual transferred amount, so a failed/short
+     *      remittance leaves the escrow intact instead of falsely clearing it.
+     *      This does not segregate escrow from operating funds before remittance.
+     */
+    function remitTax(address recipient) external onlyOwner whenNotPaused {
+        if (recipient == address(0)) revert ZeroRecipient();
+        euint64 escrow = _taxEscrow;
+        FHE.allowTransient(escrow, address(paymentToken));
+        euint64 transferred = paymentToken.confidentialTransfer(recipient, escrow);
+        _taxEscrow = FHE.sub(escrow, transferred);
+        FHE.allowThis(_taxEscrow);
+        FHE.allow(_taxEscrow, owner());
+        emit TaxRemitted(
+            recipient,
+            FHE.toBytes32(transferred),
+            FHE.toBytes32(_taxEscrow),
+            uint64(block.timestamp)
+        );
     }
 
     // ---------------------------------------------------------------------
@@ -364,19 +410,16 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         if (bps > BPS_DENOMINATOR) revert BpsTooHigh(bps);
 
         euint64 gross = FHE.fromExternal(encryptedGross, inputProof);
-        euint64 tax = FHE.div(FHE.mul(gross, uint64(bps)), BPS_DENOMINATOR);
+        euint64 tax = _taxOn(gross, bps);
         euint64 net = FHE.sub(gross, tax);
 
         FHE.allowThis(gross);
-        FHE.allow(gross, employee);
         FHE.allow(gross, owner());
 
         FHE.allowThis(tax);
-        FHE.allow(tax, employee);
         FHE.allow(tax, owner());
 
         FHE.allowThis(net);
-        FHE.allow(net, employee);
         FHE.allow(net, owner());
 
         _payslips[runId].push(
@@ -393,6 +436,16 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         run.totalGross = FHE.add(run.totalGross, gross);
         run.totalTax = FHE.add(run.totalTax, tax);
         run.totalNet = FHE.add(run.totalNet, net);
+    }
+
+    /// @dev Overflow-safe floor(amount * bps / 10_000) for the full euint64 range.
+    function _taxOn(euint64 amount, uint16 bps) internal returns (euint64) {
+        euint64 whole = FHE.div(amount, BPS_DENOMINATOR);
+        euint64 remainder = FHE.rem(amount, BPS_DENOMINATOR);
+        return FHE.add(
+            FHE.mul(whole, uint64(bps)),
+            FHE.div(FHE.mul(remainder, uint64(bps)), BPS_DENOMINATOR)
+        );
     }
 
     function _finalizeRunBudget(bytes32 runId) internal {

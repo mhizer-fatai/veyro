@@ -6,6 +6,7 @@ import { usePublicClient, useReadContract, useReadContracts } from "wagmi";
 import { invoicePayAbi, payrollVaultAbi } from "../generated/abi";
 import { API_BASE } from "./api";
 import { CHAIN_ID, CUSDC, FHE_ACL, isPrunedHistory, keyedRpc, USDC, VEYRO_VAULTS_BLOCK } from "./chain";
+import { freeAfterPaidObligations } from "./dashboard";
 import { lastFigure, rememberAmount, rememberedAmount } from "./decrypted";
 import { INVOICE } from "./invoices";
 import { RUN, type RunState } from "./payroll";
@@ -532,12 +533,21 @@ export function useAmounts(handles: Hex[], contract: ContractOf, account: Addres
   return { readable, clear, read, sum, error: failed?.error ?? null, refetch: () => void failed?.refetch() };
 }
 
-/** The business's figures over all payrolls: each run's net pay, the tax withheld in paid runs, and the budget cap. */
-export function useTotals(account: Address | undefined, unlocked: boolean, runs: readonly { totalNet: Hex; totalTax: Hex; status: number }[]) {
+/** The business's figures over all payrolls: gross/net pay, tax withheld in paid runs, and the budget cap. */
+export function useTotals(
+  account: Address | undefined,
+  unlocked: boolean,
+  runs: readonly { totalGross: Hex; totalNet: Hex; totalTax: Hex; status: number }[],
+) {
   const { vault } = useVaults();
   const cap = useBudgetCapSet();
   const taxes = runs.filter((run) => run.status === RUN.EXECUTED).map((run) => run.totalTax);
-  const amounts = useAmounts([...runs.map((run) => run.totalNet), ...taxes, ...(cap.isSet ? [cap.data!] : [])], vault, account, unlocked);
+  const amounts = useAmounts(
+    [...runs.flatMap((run) => [run.totalGross, run.totalNet]), ...taxes, ...(cap.isSet ? [cap.data!] : [])],
+    vault,
+    account,
+    unlocked,
+  );
   // A new paid run adds a tax handle and a new cap has a new handle: keep the previous figure
   // on screen while those are decrypted, then let the new one replace it.
   const live = unlocked && !!account && !!vault;
@@ -582,7 +592,9 @@ const LIVE_KEYS = new Set(["activity", "readContract", "readContracts"]);
 
 /**
  * What payroll or bills can still spend. The contracts let nobody read their balance,
- * so this adds up the deposits this wallet made and takes off everything that was paid.
+ * so this adds up the deposits this wallet made and takes off the gross of every
+ * paid obligation: net left the vault and withheld tax remains reserved inside it.
+ * Callers must likewise pass gross handles in `need`.
  */
 export function useFunds(account: Address | undefined, unlocked: boolean, pot: Pot = "payroll", need: Hex[] = []) {
   const isPayroll = pot === "payroll";
@@ -604,7 +616,11 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
   const usdc = useReadContract({ address: USDC, abi: erc20Abi, chainId: CHAIN_ID, functionName: "balanceOf", args: account && [account], query: { enabled: !!account } });
   const readable = useReadable(deposits.map((d) => d.amount), account);
 
-  const paid = isPayroll ? (details.data ?? []).filter((run) => run.status === RUN.EXECUTED).map((run) => run.totalNet) : invoices.invoices.filter((invoice) => invoice.status === INVOICE.PAID).map((invoice) => invoice.net);
+  const paidRuns = (details.data ?? []).filter((run) => run.status === RUN.EXECUTED);
+  const paidInvoices = invoices.invoices.filter((invoice) => invoice.status === INVOICE.PAID);
+  const paidGross = isPayroll ? paidRuns.map((run) => run.totalGross) : paidInvoices.map((invoice) => invoice.amount);
+  const paidTax = isPayroll ? paidRuns.map((run) => run.totalTax) : paidInvoices.map((invoice) => invoice.wht);
+  const paid = [...paidGross, ...paidTax];
   const walletHandle = wallet.data && BigInt(wallet.data) !== 0n ? wallet.data : undefined;
   const inputs = contract
     ? [
@@ -650,7 +666,8 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
 
   const slot = `funds:${account ?? ""}:${contract ?? ""}`;
   const addedNow = sum(readable.handles);
-  const spentNow = sum(paid);
+  const spentNow = sum(paidGross);
+  const reservedTaxNow = sum(paidTax);
   // While the encrypted balance is being re-read (a deposit or conversion just confirmed), its
   // handle changes before the new value is decrypted: report "unknown" (not a stale 0.00 the form
   // would compare against) until the fresh figure is there.
@@ -659,16 +676,22 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
   // decrypted in this session. A change made elsewhere therefore replaces the number in place.
   const added = live ? lastFigure(`${slot}:added`, addedNow) : addedNow;
   const spent = live ? lastFigure(`${slot}:spent`, spentNow) : spentNow;
+  const reservedTax = live ? lastFigure(`${slot}:reserved-tax`, reservedTaxNow) : reservedTaxNow;
   const inWalletSeen = live ? lastFigure(`${slot}:wallet`, walletNow) : walletNow;
   const failed = [...sources, clear].find((q) => q.error);
   return {
     /** How many deposits the pot had, from anyone. One while that is not known, so nobody is asked for money too early. */
     count: (isPayroll ? activity.data : invoiceActivity.data) ? deposits.length : 1,
     added,
+    /** Gross of paid obligations (net paid out + tax reserved). */
     spent,
-    left: added === undefined || spent === undefined ? undefined : added > spent ? added - spent : 0n,
+    /** Withheld tax from paid obligations, still inside the vault but not free to spend. */
+    reservedTax,
+    /** Net actually paid to people/suppliers. */
+    paidNet: spent === undefined || reservedTax === undefined || reservedTax > spent ? undefined : spent - reservedTax,
+    left: freeAfterPaidObligations(added, spent),
     /** True while the deposits or payments behind `left` are still being decrypted, so the fresh figure is not in yet. */
-    refreshing: live && (addedNow === undefined || spentNow === undefined),
+    refreshing: live && (addedNow === undefined || spentNow === undefined || reservedTaxNow === undefined),
     needed: need.length ? sum(need) : undefined,
     /** The wallet's cUSDC when it is known now; a strict value the send form checks against. */
     inWallet: walletNow,

@@ -2,7 +2,7 @@
   "name": "@veyro/backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Veyro zero-plaintext operational backend: Fastify + PostgreSQL + SIWE auth + RBAC + Maker-Checker workflows + BSC event indexer",
+  "description": "Veyro zero-plaintext operational backend: Fastify + PostgreSQL + SIWE auth + owner/employee workflows + private invite claims + BSC event indexer",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",

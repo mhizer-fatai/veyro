@@ -2,7 +2,7 @@
   "name": "veyro",
   "version": "1.0.0",
   "private": true,
-  "description": "Veyro — Confidential B2B Payments, Accounts Payable & Compliant Payroll on BNB Smart Chain (Zama FHEVM + ERC-7984)",
+  "description": "Veyro — Confidential B2B Payments, Accounts Payable & Confidential Payroll on BNB Smart Chain (Zama FHEVM + ERC-7984)",
   "workspaces": [
     "packages/*"
   ],

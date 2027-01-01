@@ -49,7 +49,7 @@ export async function employeeRoutes(app: FastifyInstance, opts: { ctx: RouteCon
       preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Add an employee by @username (owner only; wallet binds when they claim it)",
+        summary: "Add an employee by @username and issue a single-use claim invite (owner only)",
         security: bearerSecurity,
         params: orgParams,
         body: createEmployeeBody,
@@ -97,6 +97,23 @@ export async function employeeRoutes(app: FastifyInstance, opts: { ctx: RouteCon
       const { orgId, employeeId } = parseInput(orgEmployeeParams, request.params);
       const body = parseInput(updateEmployeeBody, request.body);
       return controller.updateEmployee(service, request.auth!, orgId, employeeId, body);
+    },
+  );
+
+  app.post(
+    "/:employeeId/claim-invite",
+    {
+      preHandler: [requireAuth, ownerOnly],
+      schema: routeSchema({
+        tags: TAGS,
+        summary: "Issue/reissue a single-use employee claim invite; earlier unused invites are revoked",
+        security: bearerSecurity,
+        params: orgEmployeeParams,
+      }),
+    },
+    async (request) => {
+      const { orgId, employeeId } = parseInput(orgEmployeeParams, request.params);
+      return controller.issueEmployeeClaimInvite(service, request.auth!, orgId, employeeId);
     },
   );
 

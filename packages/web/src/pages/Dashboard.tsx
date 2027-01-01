@@ -58,19 +58,20 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
   const every = useInvoices();
   const invoices = pays.bills ? every.invoices : [];
   const paid = invoices.filter((invoice) => invoice.status === INVOICE.PAID);
-  const bills = useAmounts([...invoices.map((invoice) => invoice.net), ...paid.map((invoice) => invoice.wht)], invoicePay, address, session.unlocked);
+  const bills = useAmounts([...invoices.flatMap((invoice) => [invoice.amount, invoice.net]), ...paid.map((invoice) => invoice.wht)], invoicePay, address, session.unlocked);
   const bank = useFunds(address, session.unlocked, "bills");
   const states = useRunStates(runs.map((run) => run.id));
   const funds = useFunds(address, session.unlocked);
   const totals = useTotals(address, session.unlocked, states ?? []);
   const nets = new Map((states ?? []).map((state) => [state.id as string, totals.read(state.totalNet)]));
+  const grosses = new Map((states ?? []).map((state) => [state.id as string, totals.read(state.totalGross)]));
   const hidden = funds.hiddenDeposits + bank.hiddenDeposits;
   const failed = [funds, totals, bank, bills].find((one) => one.error);
 
   // A payroll over the cap can only be cancelled, so it is not money to pay.
   const openRuns = (states ?? []).filter((state) => (state.status === RUN.CREATED || state.status === RUN.CERTIFIED) && !(state.budgetCertified && !state.budgetPassed));
   const openBills = invoices.filter((invoice) => invoice.status === INVOICE.CREATED);
-  const owedRuns = session.unlocked && (states || runs.length === 0) ? openRuns.reduce<bigint | undefined>((sum, state) => addOrUndefined(sum, nets.get(state.id)), 0n) : undefined;
+  const owedRuns = session.unlocked && (states || runs.length === 0) ? openRuns.reduce<bigint | undefined>((sum, state) => addOrUndefined(sum, grosses.get(state.id)), 0n) : undefined;
   const payments: Payment[] = [
     ...(states ?? []).filter((state) => state.status === RUN.EXECUTED).map((state) => ({ at: Number(state.executedAt || state.createdAt) * 1000, to: "people" as const, net: totals.read(state.totalNet), tax: totals.read(state.totalTax) })),
     ...paid.map((invoice) => ({ at: Number(invoice.paidAt) * 1000, to: "suppliers" as const, net: bills.read(invoice.net), tax: bills.read(invoice.wht) })),
@@ -78,7 +79,7 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
 
   const accounts: Account[] = [
     ...(pays.payroll ? [{ key: "payroll", pays: "people", name: "Payroll", icon: Users, to: "/app/funds", left: funds.left, owed: owedRuns, open: openRuns.length } as const] : []),
-    ...(pays.bills ? [{ key: "bills", pays: "suppliers", name: "Bills", icon: FileText, to: "/app/funds?for=bills", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.net)), open: openBills.length } as const] : []),
+    ...(pays.bills ? [{ key: "bills", pays: "suppliers", name: "Bills", icon: FileText, to: "/app/funds?for=bills", left: bank.left, owed: bills.sum(openBills.map((invoice) => invoice.amount)), open: openBills.length } as const] : []),
   ];
   const account = accounts.find((one) => one.key === picked) ?? accounts[0]!;
 
@@ -99,7 +100,7 @@ function OwnerView({ address, runs, pays }: { address: Address; runs: RunListIte
             {account.key === "payroll" ? <NextPayroll runs={runs} query={query} /> : <Owed bills={openBills} read={bills.read} />}
           </div>
         </Group>
-        <Payables runs={runs} invoices={invoices} query={query} net={{ run: (id) => nets.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
+        <Payables runs={runs} invoices={invoices} query={query} net={{ run: (id) => nets.get(id), invoice: bills.read }} gross={{ run: (id) => grosses.get(id), invoice: bills.read }} left={{ payroll: funds.left, bills: bank.left }} />
       </div>
       {hidden > 0 && <p className="mt-4 text-sm text-muted">{hidden} {hidden === 1 ? "deposit" : "deposits"} from other wallets not counted. You cannot read them.</p>}
     </Page>
@@ -189,21 +190,21 @@ function NextPayroll({ runs, query }: { runs: RunListItem[]; query: string }) {
   );
 }
 
-/** What each business partner is still owed, over all its open bills. */
+/** Gross still needed for each business partner's open bills, including tax to reserve. */
 function Owed({ bills, read }: { bills: Invoice[]; read: (handle: Hex) => bigint | undefined }) {
   const nameOf = useNames();
   const { link } = useGo();
-  const owed = new Map<Address, { count: number; net?: bigint }>();
+  const owed = new Map<Address, { count: number; gross?: bigint }>();
   for (const bill of bills) {
-    const one = owed.get(bill.vendor) ?? { count: 0, net: 0n };
-    owed.set(bill.vendor, { count: one.count + 1, net: addOrUndefined(one.net, read(bill.net)) });
+    const one = owed.get(bill.vendor) ?? { count: 0, gross: 0n };
+    owed.set(bill.vendor, { count: one.count + 1, gross: addOrUndefined(one.gross, read(bill.amount)) });
   }
   const list = [...owed], shown = list.slice(0, 4);
   return (
     <div className="next">
       <h3>Owed to business partners</h3>
       {list.length === 0 ? <p className="mt-1 text-muted">No open bills.</p> : (
-        <dl className="owed">{shown.map(([vendor, one]) => <div key={vendor}><dt><span className="block truncate font-medium">{nameOf(vendor) ?? shorten(vendor)}</span><span className="block text-sm text-muted">{one.count} {one.count === 1 ? "bill" : "bills"}</span></dt><dd><Amount value={one.net} /></dd></div>)}</dl>
+        <dl className="owed">{shown.map(([vendor, one]) => <div key={vendor}><dt><span className="block truncate font-medium">{nameOf(vendor) ?? shorten(vendor)}</span><span className="block text-sm text-muted">{one.count} {one.count === 1 ? "bill" : "bills"}</span></dt><dd><Amount value={one.gross} /></dd></div>)}</dl>
       )}
       <p className="next-foot"><Link to="/app/bills" onClick={link("/app/bills", "next")} className={linkLook}>Open bills</Link>{list.length > shown.length && `, ${list.length - shown.length} more ${list.length - shown.length === 1 ? "business partner" : "business partners"}`}</p>
     </div>

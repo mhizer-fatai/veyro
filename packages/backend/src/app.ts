@@ -9,6 +9,7 @@ import { appDb } from "./db/pool.js";
 import type { Db } from "./db/types.js";
 import { PgAuthStore, type AuthStore } from "./auth/store.js";
 import { registerErrorHandlers } from "./middleware/error-handler.js";
+import { loggerOptions } from "./http/logging.js";
 import { createServices } from "./services/index.js";
 import { createViemChainVerifier, type ChainVerifier } from "./services/chain-verifier.js";
 import type { ResolvedRateLimits, RouteContext } from "./routes/context.js";
@@ -25,6 +26,7 @@ import { publicRoutes } from "./routes/public.js";
 
 export interface RateLimitOverrides {
   authNonceMax?: number;
+  claimMax?: number;
   timeWindow?: number | string;
 }
 
@@ -44,7 +46,7 @@ export interface BuildAppOptions {
  */
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: env.NODE_ENV === "test" ? false : { level: "info" },
+    logger: loggerOptions(env.NODE_ENV),
     // The hosted backend sits behind its host's proxy (Render): the real client address arrives
     // in X-Forwarded-For, and the per-address rate limits on sign-in must see it — otherwise
     // every visitor would share one bucket.
@@ -65,6 +67,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const rateLimits: ResolvedRateLimits = {
     authNonce: {
       max: options.rateLimits?.authNonceMax ?? 30,
+      timeWindow: options.rateLimits?.timeWindow ?? "1 minute",
+    },
+    claim: {
+      max: options.rateLimits?.claimMax ?? 10,
       timeWindow: options.rateLimits?.timeWindow ?? "1 minute",
     },
   };
@@ -94,7 +100,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         { name: "payroll", description: "Confidential payroll runs, owner Review & confirm, 1-bit budget proof" },
         { name: "invoices", description: "B2B bills, confirmation, payment and batch settlement" },
         { name: "get-paid", description: "Incoming bills other businesses have sent to this business" },
-        { name: "claims", description: "Employee @username claims (wallet binding)" },
+        { name: "claims", description: "Employee invite-token claims (wallet binding)" },
         { name: "me", description: "Wallet-scoped employee views (payslips, employments)" },
       ],
       components: {

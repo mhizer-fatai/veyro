@@ -1,18 +1,21 @@
 import { QueryClient, dehydrate } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { CACHE_KEY, CACHE_VERSION, createCachePersister, deserializeCache, isPersistedQuery, serializeCache, shouldPersistQuery } from "../src/lib/cache";
+import { CACHE_KEY, CACHE_VERSION, clearPersistedCache, createCachePersister, deserializeCache, isPersistedQuery, serializeCache, shouldPersistQuery } from "../src/lib/cache";
 
 describe("query cache persistence", () => {
-  it("keeps public directory data and plain contract reads", () => {
-    expect(isPersistedQuery(["company", "mine", "user-1"])).toBe(true);
-    expect(isPersistedQuery(["company", "jobs", "user-1"])).toBe(true);
-    expect(isPersistedQuery(["company", "org-1", "people"])).toBe(true);
-    expect(isPersistedQuery(["company", "org-1", "vendors"])).toBe(true);
-    expect(isPersistedQuery(["company", "org-1", "runs"])).toBe(true);
-    expect(isPersistedQuery(["company", "org-1", "invoices"])).toBe(true);
-    expect(isPersistedQuery(["company", "org-1", "get-paid"])).toBe(true);
+  it("keeps only plain contract reads, never company directory or records", () => {
+    for (const key of [
+      ["company", "mine", "user-1"],
+      ["company", "jobs", "user-1"],
+      ["company", "org-1", "people"],
+      ["company", "org-1", "vendors"],
+      ["company", "org-1", "runs"],
+      ["company", "org-1", "invoices"],
+      ["company", "org-1", "get-paid"],
+    ]) expect(isPersistedQuery(key)).toBe(false);
     expect(isPersistedQuery(["readContract", { address: "0x1", functionName: "getRun" }])).toBe(true);
     expect(isPersistedQuery(["readContracts", { contracts: [] }])).toBe(true);
+    expect(isPersistedQuery(["balance", { address: "0x1" }])).toBe(true);
   });
 
   it("never keeps decrypted amounts, log scans or catch-up posts", () => {
@@ -42,25 +45,26 @@ describe("query cache persistence", () => {
 
   it("saves only the queries meant to be kept, and restores them intact", () => {
     const client = new QueryClient();
-    client.setQueryData(["company", "org-1", "people"], [{ username: "ada" }]);
+    client.setQueryData(["company", "org-1", "people"], [{ username: "ada", email: "ada@example.test", fullName: "Ada Obi" }]);
+    client.setQueryData(["company", "org-1", "invoices"], [{ invoiceNumber: "INV-PRIVATE-1", dueDate: "2027-02-01" }]);
     client.setQueryData(["company", "org-1", "runs"], new Map([["0xabc", { status: "EXECUTED" }]]));
     client.setQueryData(["readContract", { address: "0x1", functionName: "getBudgetCap" }], 10n ** 21n);
     client.setQueryData(["zama.decryption", { encryptedValue: "0x1" }], { "0x1": 46500n });
     client.setQueryData(["activity", "payroll", "0xVault"], { runs: [], txs: new Map() });
 
     const saved = dehydrate(client, { shouldDehydrateQuery: shouldPersistQuery });
-    expect(saved.queries.map((query) => query.queryKey[0])).toEqual(["company", "company", "readContract"]);
-    expect(saved.queries).toHaveLength(3);
+    expect(saved.queries.map((query) => query.queryKey[0])).toEqual(["readContract"]);
+    expect(saved.queries).toHaveLength(1);
 
     const text = serializeCache(saved);
     expect(text).not.toContain("zama.decryption");
     expect(text).not.toContain("46500");
     expect(text).not.toContain("0xVault");
+    expect(text).not.toContain("ada@example.test");
+    expect(text).not.toContain("Ada Obi");
+    expect(text).not.toContain("INV-PRIVATE-1");
 
     const restored = deserializeCache(text) as { queries: { queryKey: unknown[]; state: { data: unknown } }[] };
-    const runs = restored.queries.find((query) => query.queryKey[2] === "runs");
-    expect(runs?.state.data).toBeInstanceOf(Map);
-    expect((runs?.state.data as Map<string, unknown>).get("0xabc")).toEqual({ status: "EXECUTED" });
     const cap = restored.queries.find((query) => query.queryKey[0] === "readContract");
     expect(cap?.state.data).toBe(10n ** 21n);
   });
@@ -73,15 +77,33 @@ describe("query cache persistence", () => {
       removeItem: (key: string) => void data.delete(key),
     } as Storage;
     const client = new QueryClient();
-    client.setQueryData(["company", "mine", "u"], { name: "Acme" });
+    client.setQueryData(["readContract", { address: "0x1", functionName: "owner" }], "0xabc");
     const saved = { timestamp: Date.now(), buster: CACHE_VERSION, clientState: dehydrate(client, { shouldDehydrateQuery: shouldPersistQuery }) };
     const persister = createCachePersister(storage);
     persister.persistClient(saved);
     await new Promise((resolve) => setTimeout(resolve, 900)); // the persister throttles saves
     expect(data.has(CACHE_KEY)).toBe(true);
     const restored = await persister.restoreClient();
-    expect(restored?.clientState.queries[0]?.state.data).toEqual({ name: "Acme" });
+    expect(restored?.clientState.queries[0]?.state.data).toBe("0xabc");
     await persister.removeClient();
     expect(data.has(CACHE_KEY)).toBe(false);
+  });
+
+  it("clears persisted query and activity data on sign-out or wallet change", () => {
+    const data = new Map<string, string>([
+      [CACHE_KEY, "cached"],
+      ["veyro.activity.v1:97:payroll:0xabc", "scan"],
+      ["veyro.activity.v1:97:bills:0xdef", "scan"],
+      ["veyro.side", "business"],
+    ]);
+    const storage = {
+      get length() { return data.size; },
+      key: (index: number) => [...data.keys()][index] ?? null,
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    } as Storage;
+    clearPersistedCache(storage);
+    expect([...data.keys()]).toEqual(["veyro.side"]);
   });
 });

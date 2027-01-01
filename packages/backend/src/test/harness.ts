@@ -22,7 +22,7 @@ export const TEST_KEYS = {
 export type TestRole = keyof typeof TEST_KEYS;
 
 export interface HarnessOptions {
-  rateLimits?: { authNonceMax?: number; timeWindow?: number | string };
+  rateLimits?: { authNonceMax?: number; claimMax?: number; timeWindow?: number | string };
   /** Scripted verifier for tests that exercise on-chain transaction verification. Defaults to permissive. */
   chainVerifier?: ChainVerifier;
 }
@@ -65,7 +65,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
   const app = await buildApp({
     db,
     authStore: new PgAuthStore(db),
-    rateLimits: { authNonceMax: 10_000, ...options.rateLimits },
+    rateLimits: { authNonceMax: 10_000, claimMax: 10_000, ...options.rateLimits },
     chainVerifier: options.chainVerifier ?? createPermissiveChainVerifier(),
   });
 

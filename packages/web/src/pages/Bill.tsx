@@ -63,8 +63,9 @@ function Loaded({ id }: { id: Hex }) {
   const isOpen = status === INVOICE.CREATED;
   const amount = amounts.read(invoice?.amount), tax = amounts.read(invoice?.wht), net = amounts.read(invoice?.net);
   const adds = amount !== undefined && tax !== undefined && net !== undefined ? checkMath([{ gross: amount, tax, net, taxBps: invoice!.whtBps }]) === 1 : undefined;
-  const title = record?.invoiceNumber ? `Bill ${record.invoiceNumber}` : invoice && !isSupplier ? `Bill from ${nameOf(invoice.vendor) ?? shorten(invoice.vendor)}` : "Bill";
-  const due = dueNote(record?.dueDate, status);
+  const privateTitle = record?.invoiceNumber ? `Bill ${record.invoiceNumber}` : invoice && !isSupplier ? `Bill from ${nameOf(invoice.vendor) ?? shorten(invoice.vendor)}` : "Bill";
+  const title = view === "private" ? privateTitle : "Bill";
+  const due = view === "private" ? dueNote(record?.dueDate, status) : null;
 
   return (
     <Page head={<>{back}<Title part="title">{title}</Title>{invoice ? <Steps steps={invoiceSteps(status, review)} /> : <p role="status" className="mt-2 text-sm text-muted">Reading this bill from BNB testnet</p>}</>} aside={
@@ -76,15 +77,15 @@ function Loaded({ id }: { id: Hex }) {
           <AccessNote view={view} checking={!invoice || owner.isLoading || amounts.readable.isLoading} amounts={amounts} connect="Connect the wallet this bill pays, or the one that pays it." stepUnlocks={isOwner && isOpen && review === "confirmed"} quiet={isOwner && isOpen}
             denied="Only the business that pays and the business partner can read them." />
         </div>
-        {invoice && isOpen && isOwner && <Next id={id} invoice={invoice} title={title} book={book} showAmounts={view === "private"} onUnlock={() => { setView("private"); void session.unlock(); }} />}
+        {invoice && isOpen && isOwner && <Next id={id} invoice={invoice} title={title} book={book} showAmounts={view === "private"} showDetails={view === "private"} onUnlock={() => { setView("private"); void session.unlock(); }} />}
       </>
     }>
       {invoice && (
         <Group title="Details"><dl>
-          {isSupplier && incoming && <Line icon={Store} name="Paid by">{incoming.buyerOrgName}</Line>}
-          <Line icon={Store} name={isSupplier ? "Paid to" : "Business partner"}><span className="inline-flex items-center gap-2.5"><WalletMark address={invoice.vendor} className="size-7" /><span className="min-w-0">{nameOf(invoice.vendor) && <span className="block">{nameOf(invoice.vendor)}</span>}<span className={nameOf(invoice.vendor) ? "block text-sm font-normal text-muted" : ""}><Wallet address={invoice.vendor} /></span></span></span></Line>
+          {view === "private" && isSupplier && incoming && <Line icon={Store} name="Paid by">{incoming.buyerOrgName}</Line>}
+          <Line icon={Store} name={isSupplier ? "Paid to" : "Business partner"}><span className="inline-flex items-center gap-2.5"><WalletMark address={invoice.vendor} className="size-7" /><span className="min-w-0">{view === "private" && nameOf(invoice.vendor) && <span className="block">{nameOf(invoice.vendor)}</span>}<span className={view === "private" && nameOf(invoice.vendor) ? "block text-sm font-normal text-muted" : ""}><Wallet address={invoice.vendor} /></span></span></span></Line>
           <Line icon={Percent} name="Withholding tax">{formatRate(invoice.whtBps)}</Line>
-          {record?.dueDate && <Line icon={CalendarClock} name="Pay by">{formatDay(record.dueDate)}{due?.tone === "red" && <span className="text-red">, {due.text}</span>}</Line>}
+          {view === "private" && record?.dueDate && <Line icon={CalendarClock} name="Pay by">{formatDay(record.dueDate)}{due?.tone === "red" && <span className="text-red">, {due.text}</span>}</Line>}
           <Line icon={FileText} name="Created">{fullDate(Number(invoice.createdAt))}</Line>
           {status === INVOICE.PAID && <Line icon={Send} name="Payment sent">{fullDate(Number(invoice.paidAt))}</Line>}
         </dl></Group>
@@ -94,7 +95,7 @@ function Loaded({ id }: { id: Hex }) {
   );
 }
 
-function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; invoice: InvoiceData; title: string; book: ReturnType<typeof useInvoiceBook>; showAmounts: boolean; onUnlock: () => void }) {
+function Next({ id, invoice, title, book, showAmounts, showDetails, onUnlock }: { id: Hex; invoice: InvoiceData; title: string; book: ReturnType<typeof useInvoiceBook>; showAmounts: boolean; showDetails: boolean; onUnlock: () => void }) {
   const { address } = useConnection();
   const session = useSession();
   const { company } = useCompany();
@@ -111,12 +112,14 @@ function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; in
     thing: "bill", book: { ...book, review: invoiceReview(record) },
     add: { isPending: false, error: null, step: { note: "" } }, // the number is missing too, so a form asks for it below
     confirm: { ...confirm, go: () => confirm.mutate(record!.id) },
-    summary: <p className="font-medium text-ink">{title}, {nameOf(invoice.vendor) ?? shorten(invoice.vendor)}, {record?.dueDate ? `pay by ${formatDay(record.dueDate)}, ` : ""}{formatRate(invoice.whtBps)} tax withheld.</p>,
+    summary: showDetails
+      ? <p className="font-medium text-ink">{title}, {nameOf(invoice.vendor) ?? shorten(invoice.vendor)}, {record?.dueDate ? `pay by ${formatDay(record.dueDate)}, ` : ""}{formatRate(invoice.whtBps)} tax withheld.</p>
+      : <p className="font-medium text-ink">Bill, {shorten(invoice.vendor)}, {formatRate(invoice.whtBps)} tax withheld.</p>,
   });
   const ready = !review.step;
-  const funds = useFunds(ready ? address : undefined, session.unlocked, "bills", ready ? [invoice.net] : []);
+  const funds = useFunds(ready ? address : undefined, session.unlocked, "bills", ready ? [invoice.amount] : []);
   const { left, needed } = funds;
-  if (login && company && !record && !book.isLoading && !book.error) return <MissingDetails id={id} vendor={invoice.vendor} tx={txs.created} />;
+  if (showDetails && login && company && !record && !book.isLoading && !book.error) return <MissingDetails id={id} vendor={invoice.vendor} tx={txs.created} />;
 
   const pay = () => run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoice", args: [id] }); });
   // The token pays zero without an error when the money is short, so check it before offering to pay.
@@ -124,8 +127,8 @@ function Next({ id, invoice, title, book, showAmounts, onUnlock }: { id: Hex; in
     if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that the money for bills covers this one. If it is short, the business partner receives nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
     if (funds.error) return { title: "Try again", note: "Could not check the money for bills. Nothing was sent.", go: funds.refetch };
     if (left === undefined || needed === undefined) return { title: "Checking funds", note: "Adding up the money for bills.", wait: true };
-    const sums = showAmounts ? `You have ${formatAmount(left)} for bills. This one needs ${formatAmount(needed)}.` : "";
-    if (left >= needed) return { title: "Pay bill", icon: <Send aria-hidden="true" />, note: `${sums || "There is enough money for this bill."} The tax stays in the contract.`, go: pay };
+    const sums = showAmounts ? `You have ${formatAmount(left)} for bills. This one needs ${formatAmount(needed)} gross, including tax to reserve.` : "";
+    if (left >= needed) return { title: "Pay bill", icon: <Send aria-hidden="true" />, note: `${sums || "There is enough money for this bill."} The tax stays reserved in the contract.`, go: pay };
     const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Not enough money for this bill";
     if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, link: addFunds("bills") };
     return { lead, title: "Pay bill", note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: async () => { if (await ask({ title: "Pay without a full funds check?", note: "If the money is short, the business partner receives nothing.", yes: "Pay anyway" })) void pay(); }, link: addFunds("bills") };

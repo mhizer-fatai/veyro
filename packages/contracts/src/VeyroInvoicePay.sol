@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaMultiChainConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
@@ -13,14 +14,20 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  *         Deployed by {VeyroVaults} for one business wallet, which is the only owner.
  *
  *         - The owner registers encrypted supplier invoices (amount + WHT computed homomorphically).
- *         - The owner settles single invoices or atomic batches in the confidential payment token.
+ *         - The owner settles single invoices or batches (status changes are atomic) in the
+ *           confidential payment token. ERC-7984 transfers silently transfer zero when the
+ *           vault balance is short; this contract does not yet have an on-chain solvency
+ *           certificate, so clients must check gross funds first.
  *         - Withheld tax (WHT) accrues in an encrypted tax escrow ledger.
  *         - Paid invoices expose a public on-chain settlement proof (invoice ID + tx hash) while hiding amounts.
  *         - The owner may pause new invoices and payments in an emergency; pausing never blocks cancellation.
  */
-contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
+contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig, IERC7984Receiver {
     /// @notice Basis-point denominator for withholding tax (100% = 10,000 bps).
     uint64 public constant BPS_DENOMINATOR = 10_000;
+
+    /// @notice Maximum invoices settled in one transaction (matches the web client).
+    uint256 public constant MAX_BATCH_SIZE = 10;
 
     /// @notice Zama-registry-verified ERC-7984 confidential payment token used for settlement
     ///         (e.g. cUSDCMock on BNB Smart Chain Testnet; official cUSDC / cUSDT on BSC Mainnet).
@@ -50,6 +57,7 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
     }
 
     mapping(bytes32 invoiceId => Invoice) private _invoices;
+    mapping(bytes32 referenceHash => bytes32 invoiceId) private _invoiceByReference;
 
     event InvoiceCreated(
         bytes32 indexed invoiceId,
@@ -71,6 +79,13 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
     );
     event InvoiceCancelled(bytes32 indexed invoiceId, uint64 timestamp);
     event BatchSettled(uint256 indexed count, uint64 timestamp);
+    event VaultFunded(address indexed from, bytes32 amountHandle, uint64 timestamp);
+    event TaxRemitted(
+        address indexed recipient,
+        bytes32 transferredHandle,
+        bytes32 remainingEscrowHandle,
+        uint64 timestamp
+    );
 
     error ZeroToken();
     error InvoiceExists(bytes32 invoiceId);
@@ -79,6 +94,12 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
     error InvoiceNotPayable();
     error InvoiceNotCancellable();
     error EmptyBatch();
+    error BadBatchSize(uint256 count);
+    error ZeroInvoiceId();
+    error ZeroReferenceHash();
+    error DuplicateReferenceHash(bytes32 referenceHash);
+    error NotPaymentToken();
+    error ZeroRecipient();
 
     constructor(IERC7984 paymentToken_, address initialOwner) Ownable(initialOwner) {
         if (address(paymentToken_) == address(0)) revert ZeroToken();
@@ -104,13 +125,34 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
     }
 
     // ---------------------------------------------------------------------
+    // ERC-7984 receiver hook — fund the vault with the confidential payment token
+    // ---------------------------------------------------------------------
+
+    /// @notice Accepts `paymentToken.confidentialTransferAndCall(vault, amount, proof, data)` deposits.
+    function onConfidentialTransferReceived(
+        address,
+        address from,
+        euint64 amount,
+        bytes calldata
+    ) external returns (ebool) {
+        if (msg.sender != address(paymentToken)) revert NotPaymentToken();
+        ebool accepted = FHE.asEbool(true);
+        FHE.allowThis(accepted);
+        FHE.allow(accepted, msg.sender);
+        emit VaultFunded(from, FHE.toBytes32(amount), uint64(block.timestamp));
+        return accepted;
+    }
+
+    // ---------------------------------------------------------------------
     // Invoice-to-pay lifecycle
     // ---------------------------------------------------------------------
 
     /**
      * @notice Registers a confidential supplier invoice with homomorphic withholding tax split.
      * @param invoiceId       Unique invoice identifier (chosen by the business client).
-     * @param referenceHash   Commitment to off-chain invoice metadata.
+     * @param referenceHash   Salted commitment to off-chain invoice metadata.
+     *                        Clients must not use an unsalted hash of the invoice
+     *                        number/reference; the random salt stays off-chain.
      * @param vendor          Supplier wallet address receiving net settlement.
      * @param whtBps          Withholding tax rate in basis points (e.g. 500 = 5%).
      * @param encryptedAmount Encrypted gross invoice total.
@@ -124,7 +166,10 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
         externalEuint64 encryptedAmount,
         bytes calldata inputProof
     ) external onlyOwner whenNotPaused {
+        if (invoiceId == bytes32(0)) revert ZeroInvoiceId();
         if (_invoices[invoiceId].status != InvoiceStatus.NONE) revert InvoiceExists(invoiceId);
+        if (referenceHash == bytes32(0)) revert ZeroReferenceHash();
+        if (_invoiceByReference[referenceHash] != bytes32(0)) revert DuplicateReferenceHash(referenceHash);
         if (vendor == address(0)) revert ZeroVendor();
         if (whtBps > BPS_DENOMINATOR) revert BpsTooHigh(whtBps);
 
@@ -137,10 +182,11 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
         _payInvoice(invoiceId);
     }
 
-    /// @notice Settles multiple approved invoices atomically in one transaction.
+    /// @notice Settles up to MAX_BATCH_SIZE approved invoices in one transaction.
     function payInvoiceBatch(bytes32[] calldata invoiceIds) external onlyOwner whenNotPaused {
         uint256 len = invoiceIds.length;
         if (len == 0) revert EmptyBatch();
+        if (len > MAX_BATCH_SIZE) revert BadBatchSize(len);
         for (uint256 i; i < len; ++i) {
             _payInvoice(invoiceIds[i]);
         }
@@ -153,6 +199,28 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
         if (inv.status != InvoiceStatus.CREATED) revert InvoiceNotCancellable();
         inv.status = InvoiceStatus.CANCELLED;
         emit InvoiceCancelled(invoiceId, uint64(block.timestamp));
+    }
+
+    /**
+     * @notice Remits the full encrypted WHT escrow ledger to `recipient`.
+     * @dev The ledger is reduced only by the actual transferred amount; if the
+     *      vault balance is short ERC-7984 transfers zero and escrow remains.
+     *      This does not segregate escrow from operating funds before remittance.
+     */
+    function remitTax(address recipient) external onlyOwner whenNotPaused {
+        if (recipient == address(0)) revert ZeroRecipient();
+        euint64 escrow = _taxEscrow;
+        FHE.allowTransient(escrow, address(paymentToken));
+        euint64 transferred = paymentToken.confidentialTransfer(recipient, escrow);
+        _taxEscrow = FHE.sub(escrow, transferred);
+        FHE.allowThis(_taxEscrow);
+        FHE.allow(_taxEscrow, owner());
+        emit TaxRemitted(
+            recipient,
+            FHE.toBytes32(transferred),
+            FHE.toBytes32(_taxEscrow),
+            uint64(block.timestamp)
+        );
     }
 
     // ---------------------------------------------------------------------
@@ -181,21 +249,19 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
         bytes calldata inputProof
     ) internal {
         euint64 amount = FHE.fromExternal(encryptedAmount, inputProof);
-        euint64 wht = FHE.div(FHE.mul(amount, uint64(whtBps)), BPS_DENOMINATOR);
+        euint64 wht = _taxOn(amount, whtBps);
         euint64 net = FHE.sub(amount, wht);
 
         FHE.allowThis(amount);
         FHE.allow(amount, owner());
-        FHE.allow(amount, vendor);
 
         FHE.allowThis(wht);
         FHE.allow(wht, owner());
-        FHE.allow(wht, vendor);
 
         FHE.allowThis(net);
         FHE.allow(net, owner());
-        FHE.allow(net, vendor);
 
+        _invoiceByReference[referenceHash] = invoiceId;
         Invoice storage inv = _invoices[invoiceId];
         inv.id = invoiceId;
         inv.referenceHash = referenceHash;
@@ -206,6 +272,16 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
         inv.amount = amount;
         inv.wht = wht;
         inv.net = net;
+    }
+
+    /// @dev Overflow-safe floor(amount * bps / 10_000) for the full euint64 range.
+    function _taxOn(euint64 amount, uint16 bps) internal returns (euint64) {
+        euint64 whole = FHE.div(amount, BPS_DENOMINATOR);
+        euint64 remainder = FHE.rem(amount, BPS_DENOMINATOR);
+        return FHE.add(
+            FHE.mul(whole, uint64(bps)),
+            FHE.div(FHE.mul(remainder, uint64(bps)), BPS_DENOMINATOR)
+        );
     }
 
     function _emitInvoiceCreated(bytes32 invoiceId) internal {
@@ -228,6 +304,12 @@ contract VeyroInvoicePay is Ownable, Pausable, ZamaMultiChainConfig {
 
         inv.status = InvoiceStatus.PAID;
         inv.paidAt = uint64(block.timestamp);
+
+        // Staged ACL: the vendor receives decryption rights only on payment,
+        // never while the invoice is merely created or if it is cancelled.
+        FHE.allow(inv.amount, inv.vendor);
+        FHE.allow(inv.wht, inv.vendor);
+        FHE.allow(inv.net, inv.vendor);
 
         // Grant transient ACL access so the confidential payment token can homomorphically validate
         // `balance >= net` against the caller-created `net` handle during this tx.

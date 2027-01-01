@@ -87,6 +87,7 @@ export interface CreateInvoiceInput {
   vendorId: string;
   onchainInvoiceId: string;
   referenceHash: string;
+  referenceSalt?: string | null;
   invoiceNumber: string;
   poNumber?: string | null;
   dueDate?: string | null;
@@ -104,16 +105,17 @@ export interface CreateInvoiceInput {
 export async function createInvoice(db: DbExecutor, input: CreateInvoiceInput): Promise<InvoiceRecord> {
   const result = await db.query<InvoiceRow>(
     `INSERT INTO invoices
-       (org_id, vendor_id, onchain_invoice_id, reference_hash, invoice_number, po_number, due_date,
+       (org_id, vendor_id, onchain_invoice_id, reference_hash, reference_salt, invoice_number, po_number, due_date,
         wht_bps, created_by, amount_handle, wht_handle, net_handle, tx_hash_created,
         attachment_ciphertext, attachment_iv, attachment_sha256)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
      RETURNING ${INVOICE_COLUMNS}`,
     [
       input.orgId,
       input.vendorId,
       input.onchainInvoiceId,
       input.referenceHash,
+      input.referenceSalt ?? null,
       input.invoiceNumber,
       input.poNumber ?? null,
       input.dueDate ?? null,
