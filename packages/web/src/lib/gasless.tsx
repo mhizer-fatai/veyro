@@ -1,4 +1,5 @@
-import { useCreateWallet, useLoginWithPasskey, usePrivy, useSign7702Authorization, useSignupWithPasskey, useWallets } from "@privy-io/react-auth";
+import { useConnectWallet, useCreateWallet, useLoginWithPasskey, usePrivy, useSign7702Authorization, useSignupWithPasskey, useWallets } from "@privy-io/react-auth";
+import { useSetActiveWallet } from "@privy-io/wagmi";
 import { createSmartAccountClient } from "permissionless";
 import { to7702SimpleSmartAccount } from "permissionless/accounts";
 import { createPimlicoClient } from "permissionless/clients/pimlico";
@@ -9,6 +10,7 @@ import { bscTestnet } from "viem/chains";
 import { useConnection, useDisconnect, usePublicClient, useWalletClient } from "wagmi";
 import { CHAIN_ID } from "./chain";
 import { PIMLICO_API_KEY, PIMLICO_POLICY_ID, SPONSORED_GAS } from "./privy";
+import { activeWalletKind, chooseActiveWallet, delegationTarget, isEmbeddedWallet, type SponsoredFailurePhase, type WalletKind } from "./wallet-choice";
 
 /** A contract call as the pages write it: the same shape wagmi's writeContract takes. */
 export type ContractCall = { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] };
@@ -17,21 +19,39 @@ export type ContractCall = { address: Address; abi: readonly unknown[]; function
 const SIMPLE_7702_ACCOUNT: Address = "0xe6Cae83BdE06E4c305530e199D7217f42808555B";
 
 type SponsoredClient = {
-  sendTransaction(args: {
-    to: Address;
-    data: Hex;
-    value: bigint;
+  prepareUserOperation(args: {
+    calls: { to: Address; data: Hex; value: bigint }[];
     callGasLimit?: bigint;
     authorization?: SignedAuthorization;
-    paymasterContext?: { sponsorshipPolicyId?: string };
-  }): Promise<Hex>;
+    paymasterContext: { sponsorshipPolicyId: string };
+  }): Promise<unknown>;
+  sendUserOperation(args: unknown): Promise<Hex>;
+  waitForUserOperationReceipt(args: { hash: Hex }): Promise<{ success: boolean; receipt: { transactionHash: Hex } }>;
 };
+
+/**
+ * A sponsored send that failed, with the one fact the fallback decision needs:
+ * whether the user operation may already have been submitted. Only
+ * "not-submitted" may fall back to paying the fee directly.
+ */
+export class SponsoredSendError extends Error {
+  readonly phase: SponsoredFailurePhase;
+  constructor(phase: SponsoredFailurePhase, message: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.name = "SponsoredSendError";
+    this.phase = phase;
+  }
+}
 
 type WalletActions = {
   /** Creates a new passkey and a new Privy account with its embedded wallet. */
   signup: () => void;
   /** Signs in with a passkey already on this device. */
   login: () => void;
+  /** Connects an existing external browser wallet instead (it pays its own test BNB). */
+  external: () => void;
+  /** Which kind of wallet is active now, when one is connected. */
+  kind: WalletKind | undefined;
   logout: () => void;
   /** A passkey prompt (or the embedded wallet creation right after a signup) is in progress. */
   busy: boolean;
@@ -67,12 +87,26 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
   const { loginWithPasskey, state: loginState } = useLoginWithPasskey();
   const { createWallet } = useCreateWallet();
   const { wallets } = useWallets();
+  const { setActiveWallet } = useSetActiveWallet();
+  // Remembered across reloads (kind only, no address) so a returning external-wallet
+  // owner is not silently switched to a passkey wallet Privy also remembers.
+  const [preference, setPreferenceState] = useState<WalletKind | null>(() => {
+    try { const saved = localStorage.getItem("veyro.walletKind"); return saved === "passkey" || saved === "external" ? saved : null; } catch { return null; }
+  });
+  const setPreference = (kind: WalletKind) => {
+    setPreferenceState(kind);
+    try { localStorage.setItem("veyro.walletKind", kind); } catch { /* private mode */ }
+  };
+  const [failure, setFailure] = useState<Error | null>(null);
+  const { connectWallet } = useConnectWallet({
+    onSuccess: () => { setPreference("external"); },
+    onError: () => setFailure(new Error("That wallet could not connect. Try again, or continue with a passkey.")),
+  });
   const { address } = useConnection();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: CHAIN_ID });
   const { signAuthorization } = useSign7702Authorization();
   const clients = useRef(new Map<string, Promise<SponsoredClient>>());
-  const [failure, setFailure] = useState<Error | null>(null);
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
   // A click before Privy has finished loading is remembered and runs as soon as it is ready.
@@ -87,36 +121,56 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
   }, [ready, intent, signupWithPasskey, loginWithPasskey]);
 
   // Passkey sign-up signs the user in; the embedded wallet is then created for them (once).
-  const hasEmbedded = !!user?.linkedAccounts.some((account) => account.type === "wallet" && (account as { walletClientType?: string }).walletClientType === "privy");
+  const linkedWallets = user?.linkedAccounts.filter((account) => account.type === "wallet") ?? [];
+  const hasEmbedded = linkedWallets.some((account) => isEmbeddedWallet(account as { address: string; walletClientType?: string }));
+  const hasExternal = linkedWallets.some((account) => !isEmbeddedWallet(account as { address: string; walletClientType?: string }));
   useEffect(() => {
-    if (!user || hasEmbedded || creatingRef.current) return;
+    // An external-wallet login keeps that address as the account: never create a
+    // second embedded wallet that could take over the session.
+    if (!user || hasEmbedded || hasExternal || creatingRef.current) return;
     creatingRef.current = true;
     setCreating(true);
     createWallet()
-      .catch(() => {})
+      .catch((error: unknown) => setFailure(error instanceof Error ? error : new Error("Your wallet could not be created. Sign out and try again.")))
       .finally(() => {
         creatingRef.current = false;
         setCreating(false);
       });
-  }, [user, hasEmbedded, createWallet]);
+  }, [user, hasEmbedded, hasExternal, createWallet]);
+
+  // Keep wagmi on the wallet the person chose. Without this, Privy sync can make a
+  // newly created embedded wallet active over the external wallet they connected.
+  const chosen = chooseActiveWallet(wallets, preference);
+  useEffect(() => {
+    if (!chosen || !address || chosen.address.toLowerCase() === address.toLowerCase()) return;
+    void setActiveWallet(chosen).catch(() => {});
+  }, [chosen, address, setActiveWallet]);
 
   const inFlight = (status: string) => status === "generating-challenge" || status === "awaiting-passkey" || status === "submitting-response";
   const passkeyError = signupState.status === "error" ? signupState.error : loginState.status === "error" ? loginState.error : null;
   const actions = useMemo<WalletActions>(() => ({
     signup: () => {
       setFailure(null);
+      setPreference("passkey");
       setIntent("signup");
     },
     login: () => {
       setFailure(null);
+      setPreference("passkey");
       setIntent("login");
     },
+    external: () => {
+      setFailure(null);
+      setPreference("external");
+      connectWallet();
+    },
+    kind: activeWalletKind(wallets, address),
     logout: () => { void logout(); },
     busy: intent !== null || inFlight(signupState.status) || inFlight(loginState.status) || creating,
     error: failure ?? passkeyError,
-  }), [intent, logout, signupState.status, loginState.status, creating, failure, passkeyError]);
+  }), [intent, logout, signupState.status, loginState.status, creating, failure, passkeyError, connectWallet, wallets, address]);
 
-  const embedded = wallets.find((wallet) => wallet.walletClientType === "privy");
+  const embedded = wallets.find(isEmbeddedWallet);
   const active = !!embedded && !!address && embedded.address.toLowerCase() === address.toLowerCase();
 
   const gasless = useMemo<Gasless | null>(() => {
@@ -152,25 +206,52 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
 
     return {
       send: async (call, callGasLimit) => {
-        const smart = await client();
-        const code = await reader.getCode({ address });
-        // Once upgraded, the wallet's code starts with the 7702 prefix and points at the account.
-        // The authorization is only needed on the first sponsored transaction.
-        let authorization: SignedAuthorization | undefined;
-        if (!code || !code.toLowerCase().startsWith("0xef0100")) {
-          const nonce = await reader.getTransactionCount({ address, blockTag: "pending" });
-          const signed = await signAuthorization({ contractAddress: SIMPLE_7702_ACCOUNT, chainId: CHAIN_ID, nonce }, { address });
-          authorization = { address: signed.address, chainId: signed.chainId, nonce: signed.nonce, r: signed.r, s: signed.s, yParity: signed.yParity };
+        // Everything up to a prepared user operation is "not submitted": if the
+        // paymaster or bundler refuses there, paying the fee directly is safe.
+        let prepared: unknown;
+        let smart: SponsoredClient;
+        try {
+          smart = await client();
+          const code = await reader.getCode({ address });
+          const delegatedTo = delegationTarget(code);
+          if (delegatedTo && delegatedTo !== SIMPLE_7702_ACCOUNT.toLowerCase())
+            throw new Error("This wallet is delegated to a different smart account, so Veyro cannot sponsor its fees. Pay the fee directly, or revoke that delegation in your wallet first.");
+          // The authorization is only needed on the first sponsored transaction.
+          let authorization: SignedAuthorization | undefined;
+          if (!delegatedTo) {
+            const nonce = await reader.getTransactionCount({ address, blockTag: "pending" });
+            const signed = await signAuthorization({ contractAddress: SIMPLE_7702_ACCOUNT, chainId: CHAIN_ID, nonce }, { address });
+            authorization = { address: signed.address, chainId: signed.chainId, nonce: signed.nonce, r: signed.r, s: signed.s, yParity: signed.yParity };
+          }
+          const data = encodeFunctionData({ abi: call.abi, functionName: call.functionName, args: call.args } as unknown as Parameters<typeof encodeFunctionData>[0]);
+          prepared = await smart.prepareUserOperation({
+            calls: [{ to: call.address, data, value: 0n }],
+            callGasLimit,
+            authorization,
+            paymasterContext: { sponsorshipPolicyId: PIMLICO_POLICY_ID },
+          });
+        } catch (error) {
+          if (error instanceof SponsoredSendError) throw error;
+          throw new SponsoredSendError("not-submitted", error instanceof Error ? error.message : "Veyro could not cover the network fee this time.", error);
         }
-        const data = encodeFunctionData({ abi: call.abi, functionName: call.functionName, args: call.args } as unknown as Parameters<typeof encodeFunctionData>[0]);
-        return smart.sendTransaction({
-          to: call.address,
-          data,
-          value: 0n,
-          callGasLimit,
-          authorization,
-          ...(PIMLICO_POLICY_ID && { paymasterContext: { sponsorshipPolicyId: PIMLICO_POLICY_ID } }),
-        });
+        // From here the operation may reach the bundler even if the reply is lost,
+        // so a failure is ambiguous and must never be resent automatically.
+        let userOpHash: Hex;
+        try {
+          userOpHash = await smart.sendUserOperation(prepared);
+        } catch (error) {
+          throw new SponsoredSendError("ambiguous", "The fee sponsor did not confirm whether this was sent, so Veyro did not send it again. Check your recent activity before retrying.", error);
+        }
+        let userOpReceipt: { success: boolean; receipt: { transactionHash: Hex } };
+        try {
+          userOpReceipt = await smart.waitForUserOperationReceipt({ hash: userOpHash });
+        } catch (error) {
+          throw new SponsoredSendError("ambiguous", "This was sent, but the network has not confirmed it yet. Check your recent activity before retrying.", error);
+        }
+        // The bundler transaction succeeds even when the call inside reverts, so the
+        // user operation's own success flag is the only honest confirmation.
+        if (!userOpReceipt.success) throw new SponsoredSendError("reverted", "The network rejected this transaction. Nothing changed.");
+        return userOpReceipt.receipt.transactionHash;
       },
     };
   }, [active, address, walletClient, publicClient, signAuthorization]);

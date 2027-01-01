@@ -10,6 +10,7 @@ import { freeAfterPaidObligations } from "./dashboard";
 import { lastFigure, rememberAmount, rememberedAmount } from "./decrypted";
 import { INVOICE } from "./invoices";
 import { RUN, type RunState } from "./payroll";
+import { useSolvencySupport, vaultAbiFor, withSolvencyDefaults } from "./solvency";
 import { useVaults } from "./vaults";
 
 const SPAN = 9_999n; // public RPCs reject wider log ranges
@@ -174,11 +175,11 @@ export type RunListItem = { id: Hex; label: string; people: number; createdAt: n
 export type Deposit = { key: string; amount: Hex };
 
 /** The transaction behind each step a run or an invoice has taken. */
-export type RunTxs = Partial<Record<"created" | "checked" | "certified" | "paid" | "cancelled", Hex>>;
-const stepOf = { RunCreated: "created", BudgetCheckRequested: "checked", BudgetCertified: "certified", RunExecuted: "paid", RunCancelled: "cancelled", InvoiceCreated: "created", InvoicePaid: "paid", InvoiceCancelled: "cancelled" } as const;
+export type RunTxs = Partial<Record<"created" | "checked" | "certified" | "solvent" | "paid" | "cancelled", Hex>>;
+const stepOf = { RunCreated: "created", BudgetCheckRequested: "checked", BudgetCertified: "certified", SolvencyCertified: "solvent", RunExecuted: "paid", RunCancelled: "cancelled", InvoiceCreated: "created", InvoicePaid: "paid", InvoiceCancelled: "cancelled" } as const;
 
-const payrollNames = ["RunCreated", "VaultFunded", "BudgetCheckRequested", "BudgetCertified", "RunExecuted", "RunCancelled"] as const;
-const invoiceNames = ["InvoiceCreated", "InvoicePaid", "InvoiceCancelled"] as const;
+const payrollNames = ["RunCreated", "VaultFunded", "BudgetCheckRequested", "BudgetCertified", "SolvencyCertified", "RunExecuted", "RunCancelled"] as const;
+const invoiceNames = ["InvoiceCreated", "SolvencyCertified", "InvoicePaid", "InvoiceCancelled"] as const;
 const transfer = parseAbi(["event ConfidentialTransfer(address indexed from, address indexed to, bytes32 indexed amount)"]);
 
 /** Events found so far in this tab, per vault, so a refresh only reads new blocks. */
@@ -383,14 +384,16 @@ export function useInvoices(enabled = true) {
   const activity = useInvoiceActivity(enabled);
   const ids = activity.data?.invoices ?? [];
   const live = enabled && !!address;
+  const { support } = useSolvencySupport(address);
+  const abi = vaultAbiFor(support, "bills") as typeof invoicePayAbi | undefined;
   const query = useReadContracts({
     allowFailure: false,
-    contracts: ids.map((id) => ({ address: address!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "getInvoice" as const, args: [id] as const })),
-    query: { enabled: live && ids.length > 0 },
+    contracts: ids.map((id) => ({ address: address!, abi: abi!, chainId: CHAIN_ID, functionName: "getInvoice" as const, args: [id] as const })),
+    query: { enabled: live && ids.length > 0 && !!abi },
   });
   return {
-    invoices: query.data ?? [],
-    isPending: live && (activity.isPending || (ids.length > 0 && query.isPending)),
+    invoices: (query.data ?? []).map((invoice) => withSolvencyDefaults(invoice)),
+    isPending: live && (activity.isPending || (ids.length > 0 && (!abi || query.isPending))),
     error: activity.error ?? query.error,
     refetch: () => void (activity.error ? activity.refetch() : query.refetch()),
   };
@@ -399,8 +402,11 @@ export type Invoice = ReturnType<typeof useInvoices>["invoices"][number];
 
 export function useInvoice(id: Hex) {
   const { invoices: address } = useVaults();
-  const query = useReadContract({ address: address!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "getInvoice", args: [id], query: { enabled: !!address } });
-  return { ...query, invoice: query.data && query.data.status !== INVOICE.NONE ? query.data : undefined, missing: !address || query.data?.status === INVOICE.NONE };
+  const { support } = useSolvencySupport(address);
+  const abi = vaultAbiFor(support, "bills") as typeof invoicePayAbi | undefined;
+  const query = useReadContract({ address: address!, abi: abi!, chainId: CHAIN_ID, functionName: "getInvoice", args: [id], query: { enabled: !!address && !!abi } });
+  const invoice = query.data ? withSolvencyDefaults(query.data) : undefined;
+  return { ...query, invoice: invoice && invoice.status !== INVOICE.NONE ? invoice : undefined, missing: !address || invoice?.status === INVOICE.NONE };
 }
 
 /** The transactions behind every run and bill on the vaults in view. */
@@ -429,26 +435,32 @@ export function useKnownRun(id: Hex) {
 /** Where each run stands, straight from the contract. */
 export function useRunStates(ids: Hex[]) {
   const { vault } = useVaults();
-  const { data } = useReadContracts({
+  const { support } = useSolvencySupport(vault);
+  const abi = vaultAbiFor(support, "payroll") as typeof payrollVaultAbi | undefined;
+  const { data: raw } = useReadContracts({
     allowFailure: false,
-    contracts: ids.map((id) => ({ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun" as const, args: [id] as const })),
-    query: { enabled: ids.length > 0 && !!vault },
+    contracts: ids.map((id) => ({ address: vault!, abi: abi!, chainId: CHAIN_ID, functionName: "getRun" as const, args: [id] as const })),
+    query: { enabled: ids.length > 0 && !!vault && !!abi },
   });
+  const data = raw?.map((run) => withSolvencyDefaults(run));
   useEffect(() => data?.forEach((run) => lastState.set(run.id, run)), [data]);
   return data;
 }
 
 export function useRun(id: Hex) {
   const { vault } = useVaults();
+  const { support } = useSolvencySupport(vault);
+  const abi = vaultAbiFor(support, "payroll") as typeof payrollVaultAbi | undefined;
   const query = useReadContracts({
     allowFailure: false,
     contracts: [
-      { address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun", args: [id] },
-      { address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getPayslips", args: [id] },
+      { address: vault!, abi: abi!, chainId: CHAIN_ID, functionName: "getRun", args: [id] },
+      { address: vault!, abi: abi!, chainId: CHAIN_ID, functionName: "getPayslips", args: [id] },
     ],
-    query: { enabled: !!vault },
+    query: { enabled: !!vault && !!abi },
   });
-  const [run, slips] = query.data ?? [];
+  const [rawRun, slips] = query.data ?? [];
+  const run = rawRun ? withSolvencyDefaults(rawRun) : undefined;
   return { ...query, run: run && run.status !== RUN.NONE ? run : undefined, slips: slips ?? [], missing: !vault || run?.status === RUN.NONE };
 }
 
@@ -457,10 +469,12 @@ export function useMyPayslips(account?: Address) {
   const { vault } = useVaults();
   const runs = useRuns();
   const list = runs.data ?? [];
+  const { support } = useSolvencySupport(vault);
+  const abi = vaultAbiFor(support, "payroll") as typeof payrollVaultAbi | undefined;
   const slips = useReadContracts({
     allowFailure: false,
-    contracts: list.flatMap((run) => [{ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun" as const, args: [run.id] as const }, { address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getPayslips" as const, args: [run.id] as const }]),
-    query: { enabled: !!account && !!vault && list.length > 0 },
+    contracts: list.flatMap((run) => [{ address: vault!, abi: abi!, chainId: CHAIN_ID, functionName: "getRun" as const, args: [run.id] as const }, { address: vault!, abi: abi!, chainId: CHAIN_ID, functionName: "getPayslips" as const, args: [run.id] as const }]),
+    query: { enabled: !!account && !!vault && list.length > 0 && !!abi },
   });
   const payslips = list.flatMap((run, i) => {
     const state = slips.data?.[i * 2] as { status: number; executedAt: bigint } | undefined;
@@ -607,10 +621,12 @@ export function useFunds(account: Address | undefined, unlocked: boolean, pot: P
   const invoices = useInvoices(!isPayroll);
   const runs = isPayroll ? activity.data?.runs ?? [] : [];
   const deposits = (isPayroll ? activity.data?.deposits : invoiceActivity.data?.deposits) ?? [];
+  const { support: payrollSupport } = useSolvencySupport(vault);
+  const payrollAbi = vaultAbiFor(payrollSupport, "payroll") as typeof payrollVaultAbi | undefined;
   const details = useReadContracts({
     allowFailure: false,
-    contracts: runs.map((run) => ({ address: vault!, abi: payrollVaultAbi, chainId: CHAIN_ID, functionName: "getRun" as const, args: [run.id] as const })),
-    query: { enabled: runs.length > 0 && !!vault },
+    contracts: runs.map((run) => ({ address: vault!, abi: payrollAbi!, chainId: CHAIN_ID, functionName: "getRun" as const, args: [run.id] as const })),
+    query: { enabled: runs.length > 0 && !!vault && !!payrollAbi },
   });
   const wallet = useReadContract({ address: CUSDC, abi: cusdcAbi, chainId: CHAIN_ID, functionName: "confidentialBalanceOf", args: account && [account], query: { enabled: !!account } });
   const usdc = useReadContract({ address: USDC, abi: erc20Abi, chainId: CHAIN_ID, functionName: "balanceOf", args: account && [account], query: { enabled: !!account } });

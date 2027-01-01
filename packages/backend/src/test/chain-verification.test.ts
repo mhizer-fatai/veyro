@@ -51,6 +51,14 @@ class ScriptedVerifier implements ChainVerifier {
       throw new BadRequestError(`Transaction ${txHash} certified passed=${expected}, not passed=${passed}`);
     }
   }
+  async verifySolvencyCheckRequested(txHash: string, vault: string, kind: string, id: string) {
+    this.take("verifySolvencyCheckRequested", txHash, vault, id);
+  }
+  async verifySolvencyCertified(txHash: string, vault: string, kind: string, id: string, passed: boolean) {
+    const outcome = this.take("verifySolvencyCertified", txHash, vault, id, passed);
+    const expected = typeof outcome === "boolean" ? outcome : true;
+    if (expected !== passed) throw new BadRequestError(`Transaction ${txHash} certified solvency passed=${expected}, not passed=${passed}`);
+  }
   async verifyRunExecuted(txHash: string, vault: string, runId: string) {
     return this.take("verifyRunExecuted", txHash, vault, runId) as Awaited<ReturnType<ChainVerifier["verifyRunExecuted"]>>;
   }
@@ -129,6 +137,21 @@ describe("payroll steps require a verified vault transaction", () => {
     const certified = await h.post(`${base}/certify`, fx.owner.token, { passed: true, txHash: certTx });
     expect(certified.status).toBe(200);
     expect(certified.body.run).toMatchObject({ status: "CERTIFIED", budgetPassed: true, txHashBudgetCertified: certTx });
+
+    // Solvency: a false certificate is recorded and may be superseded after funding.
+    const solvReqTx = h.nextHex();
+    verifier.accept("verifySolvencyCheckRequested", solvReqTx, run.onchainRunId);
+    expect((await h.post(`${base}/solvency-check`, fx.owner.token, { txHash: solvReqTx })).status).toBe(200);
+    const solvFalseTx = h.nextHex();
+    verifier.accept("verifySolvencyCertified", solvFalseTx, run.onchainRunId, false);
+    const solvFalse = await h.post(`${base}/certify-solvency`, fx.owner.token, { passed: false, txHash: solvFalseTx });
+    expect(solvFalse.status).toBe(200);
+    expect(solvFalse.body.run).toMatchObject({ solvencyPassed: false, txHashSolvencyCertified: solvFalseTx });
+    const solvTrueTx = h.nextHex();
+    verifier.accept("verifySolvencyCertified", solvTrueTx, run.onchainRunId, true);
+    const solvTrue = await h.post(`${base}/certify-solvency`, fx.owner.token, { passed: true, txHash: solvTrueTx });
+    expect(solvTrue.status).toBe(200);
+    expect(solvTrue.body.run).toMatchObject({ solvencyPassed: true, txHashSolvencyCertified: solvTrueTx });
 
     // Execute without a verified RunExecuted is refused; the run stays CERTIFIED.
     const fakeExec = await h.post(`${base}/execute`, fx.owner.token, { txHash: h.nextHex(), taxEscrowHandle: h.nextHex() });

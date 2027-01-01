@@ -11,12 +11,13 @@ import { batchSelection, dueNote, INVOICE, invoiceReview, invoiceStatus, MAX_BAT
 import { formatAmount, shorten, toneOf, type Review } from "../lib/payroll";
 import { useAmounts, useFunds, useInvoices, type Invoice } from "../lib/runs";
 import { useSession } from "../lib/session";
+import { LEGACY_VAULT_WARNING, useSolvencyCertifier, useSolvencySupport } from "../lib/solvency";
 import { useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
 import { Amount, Button, buttonLook, Chip, Group, Page, Problem, Title, Total, WalletMark } from "../ui";
 import { linkLook, LockHead } from "../ui/Access";
-import { useGo } from "../ui/motion";
 import { useAsk } from "../ui/Ask";
+import { useGo } from "../ui/motion";
 import { fullDate, ReadError } from "./Runs";
 
 export function NewBillLink({ kind = "primary" }: { kind?: "primary" | "quiet" }) {
@@ -128,7 +129,6 @@ function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: 
   const { invoices: invoicePay } = useVaults();
   const { run, step, error, busy } = useAction();
   const write = useSend();
-  const ask = useAsk();
   const [selected, setSelected] = useState<ReadonlySet<Hex> | null>(null);
   const ids = invoices.map((invoice) => invoice.id);
   const picked = batchSelection(ids, selected, MAX_BATCH);
@@ -136,12 +136,23 @@ function Payable({ invoices, list, left, hidden }: { invoices: Invoice[]; list: 
   const chosen = invoices.filter(({ id }) => picked.has(id));
   const total = chosen.reduce<bigint | undefined>((sum, { amount }) => { const value = list.gross(amount); return sum === undefined || value === undefined ? undefined : sum + value; }, 0n);
   const short = left !== undefined && total !== undefined && total > left ? total - left : 0n;
-  const pay = async () => {
-    if (short && !await ask({ title: "Pay without a full funds check?", note: "If the money for bills is short, some business partners receive nothing.", yes: "Pay anyway" })) return;
-    void run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoiceBatch", args: [chosen.map(({ id }) => id)] }); });
+  const certifySolvency = useSolvencyCertifier();
+  const { support } = useSolvencySupport(invoicePay);
+  const ask = useAsk();
+  const pay = () => {
+    void run(async (s, confirm) => {
+      const legacyConfirmed = support !== "legacy" || (await ask({ title: "Pay without the funds proof?", note: LEGACY_VAULT_WARNING, yes: "I checked the funds, pay", no: "Back", danger: true }));
+      if (!legacyConfirmed) throw new Error("Nothing was sent.");
+      // Each bill reserves its gross amount via its solvency certificate, so
+      // the batch total is reserved before the batch payment can settle.
+      for (const invoice of chosen) {
+        await certifySolvency(invoicePay!, invoicePayAbi, invoice.id, invoice, s, confirm, "The money for bills does not cover every bill you picked, including tax and reservations. Add funds or pick fewer bills, then pay again.", legacyConfirmed);
+      }
+      s("Confirm in your wallet");
+      return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoiceBatch", args: [chosen.map(({ id }) => id)] });
+    });
   };
-  // The token pays zero without an error when the money is short, so the total has to be known first.
-  const blocked = short > 0n && hidden === 0;
+  const blocked = short > 0n && hidden === 0; // known-short with no unread deposits: add funds first
   return (
     <InvoiceList title="Ready to pay" invoices={invoices} {...list} picked={picked} pick={pick} pickLimit={MAX_BATCH} footer={
       <div className="border-t border-line py-4">

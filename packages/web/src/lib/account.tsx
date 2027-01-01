@@ -2,11 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address, Hex, PublicClient } from "viem";
 import { useConnection, usePublicClient, useSignMessage, useSwitchChain } from "wagmi";
-import { invoicePayAbi, payrollVaultAbi, veyroVaultsAbi } from "../generated/abi";
+import { payrollVaultAbi, veyroVaultsAbi } from "../generated/abi";
 import { server, ServerError, type Send } from "./api";
 import { CHAIN_ID, VEYRO_VAULTS } from "./chain";
 import { INVOICE, missingInvoicePosts, type IncomingRecord, type InvoiceRecord } from "./invoices";
 import { RUN, type RunState } from "./payroll";
+import { readInvoiceCompat, readRunCompat } from "./solvency";
 import { missingPosts, type RunRecord } from "./records";
 import { useRunTxs, useTxs, type Invoice } from "./runs";
 import { useSend } from "./tx";
@@ -183,8 +184,7 @@ const low = (value: string) => value.toLowerCase() as Hex;
 
 /** Writes a payroll that is already on the chain into the business's records, where the owner then confirms it. It reads the references back from the contract, so the records match the chain. */
 async function addRecord(send: Send, path: string, client: PublicClient, vault: Address, id: Hex, people: Employee[], tx?: Hex) {
-  const call = { address: vault, abi: payrollVaultAbi, args: [id] } as const;
-  const [run, slips] = await Promise.all([client.readContract({ ...call, functionName: "getRun" }), client.readContract({ ...call, functionName: "getPayslips" })]);
+  const [run, slips] = await Promise.all([readRunCompat(client, vault, id), client.readContract({ address: vault, abi: payrollVaultAbi, functionName: "getPayslips", args: [id] })]);
   if (run.status === RUN.NONE) throw new Error("The network does not show this payroll yet. Try again in a moment.");
   const ids = slips.map((slip) => people.find((person) => person.walletAddress === slip.employee.toLowerCase())?.id);
   if (ids.includes(undefined)) throw new Error("Someone in this payroll has not claimed a username with you, so it cannot go into your records. Cancel it and create a new one.");
@@ -290,7 +290,7 @@ export function useAddInvoiceRecord() {
   return useChange<InvoiceDetails>(async (send, path, { id, tx, ...details }) => {
     const invoices = company?.invoicePayAddress as Address | null | undefined;
     if (!invoices) throw new Error("Create your vaults first.");
-    const invoice = await client!.readContract({ address: invoices, abi: invoicePayAbi, functionName: "getInvoice", args: [id] });
+    const invoice = await readInvoiceCompat(client as PublicClient, invoices, id);
     if (invoice.status === INVOICE.NONE) throw new Error("The network does not show this bill yet. Try again in a moment.");
     await send("POST", `${path}/invoices`, {
       ...details,

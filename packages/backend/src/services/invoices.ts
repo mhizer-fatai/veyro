@@ -206,6 +206,32 @@ export function createInvoicesService(db: Db, deps: { verifier: ChainVerifier })
       });
     },
 
+    async recordSolvencyCheck(actor: AuthContext, orgId: string, invoiceId: string, input: { txHash: string }): Promise<InvoiceRecord> {
+      return db.transaction(async (tx) => {
+        const invoice = await invoiceRepo.getInvoice(tx, orgId, invoiceId);
+        if (!invoice) throw new NotFoundError("Invoice not found");
+        if (invoice.status !== "APPROVED") throw new ConflictError(`requestSolvencyCheck requires a confirmed bill (current status: ${invoice.status})`);
+        if (invoice.solvencyPassed === true) throw new ConflictError("Solvency has already passed for this bill");
+        await verifier.verifySolvencyCheckRequested(input.txHash, await resolveVaultAddress(tx, orgId, "invoice"), "invoice", invoice.onchainInvoiceId);
+        const updated = await invoiceRepo.updateInvoice(tx, orgId, invoice.id, { txHashSolvencyRequested: input.txHash });
+        await insertAuditLog(tx, { orgId, actorUserId: actor.userId, actorWallet: actor.walletAddress, action: "INVOICE_SOLVENCY_CHECK_REQUESTED", entityType: "INVOICE", entityId: invoice.id, metadata: { txHash: input.txHash } });
+        return updated!;
+      });
+    },
+
+    async recordCertifySolvency(actor: AuthContext, orgId: string, invoiceId: string, input: { passed: boolean; txHash: string }): Promise<InvoiceRecord> {
+      return db.transaction(async (tx) => {
+        const invoice = await invoiceRepo.getInvoice(tx, orgId, invoiceId);
+        if (!invoice) throw new NotFoundError("Invoice not found");
+        if (invoice.status !== "APPROVED") throw new ConflictError(`certifySolvency requires a confirmed bill (current status: ${invoice.status})`);
+        if (invoice.solvencyPassed === true) throw new ConflictError("Solvency has already passed for this bill");
+        await verifier.verifySolvencyCertified(input.txHash, await resolveVaultAddress(tx, orgId, "invoice"), "invoice", invoice.onchainInvoiceId, input.passed);
+        const updated = await invoiceRepo.updateInvoice(tx, orgId, invoice.id, { solvencyPassed: input.passed, txHashSolvencyCertified: input.txHash });
+        await insertAuditLog(tx, { orgId, actorUserId: actor.userId, actorWallet: actor.walletAddress, action: "INVOICE_SOLVENCY_CERTIFIED", entityType: "INVOICE", entityId: invoice.id, metadata: { passed: input.passed, txHash: input.txHash } });
+        return updated!;
+      });
+    },
+
     async recordPay(actor: AuthContext, orgId: string, invoiceId: string, input: { txHash: string }): Promise<InvoiceRecord> {
       return db.transaction(async (tx) => {
         const invoice = await invoiceRepo.getInvoice(tx, orgId, invoiceId);

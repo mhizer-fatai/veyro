@@ -49,6 +49,12 @@ export function GetPaid() {
       amount,
       wht,
       net,
+      solvencyCheckRequested: false,
+      solvencyCertified: false,
+      solvencyPassed: false,
+      reservationActive: false,
+      solvencyEpoch: 0n,
+      solvent: ZERO as Hex,
     }];
   });
 

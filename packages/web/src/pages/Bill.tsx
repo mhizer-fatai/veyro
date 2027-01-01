@@ -11,6 +11,7 @@ import { dueNote, formatDay, INVOICE, invoiceReview, invoiceSteps } from "../lib
 import { checkMath, formatAmount, formatRate, shorten } from "../lib/payroll";
 import { useAmounts, useFunds, useInvoice, useInvoiceOwner, useRunTxs, type Invoice as InvoiceData } from "../lib/runs";
 import { useSession } from "../lib/session";
+import { LEGACY_VAULT_WARNING, useSolvencyCertifier, useSolvencySupport } from "../lib/solvency";
 import { explain, useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
 import { Back, dangerLook, Group, Line, Page, Problem, Title, Total, Wallet, WalletMark } from "../ui";
@@ -106,7 +107,6 @@ function Next({ id, invoice, title, book, showAmounts, showDetails, onUnlock }: 
   const record = book.recordOf(id);
   const { login } = useSignIn();
   const nameOf = useNames();
-  const ask = useAsk();
   const confirm = useConfirmInvoice();
   const review = useReview({
     thing: "bill", book: { ...book, review: invoiceReview(record) },
@@ -116,22 +116,32 @@ function Next({ id, invoice, title, book, showAmounts, showDetails, onUnlock }: 
       ? <p className="font-medium text-ink">{title}, {nameOf(invoice.vendor) ?? shorten(invoice.vendor)}, {record?.dueDate ? `pay by ${formatDay(record.dueDate)}, ` : ""}{formatRate(invoice.whtBps)} tax withheld.</p>
       : <p className="font-medium text-ink">Bill, {shorten(invoice.vendor)}, {formatRate(invoice.whtBps)} tax withheld.</p>,
   });
+  const { support } = useSolvencySupport(invoicePay);
+  const ask = useAsk();
   const ready = !review.step;
   const funds = useFunds(ready ? address : undefined, session.unlocked, "bills", ready ? [invoice.amount] : []);
   const { left, needed } = funds;
   if (showDetails && login && company && !record && !book.isLoading && !book.error) return <MissingDetails id={id} vendor={invoice.vendor} tx={txs.created} />;
 
-  const pay = () => run((s) => { s("Confirm in your wallet"); return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoice", args: [id] }); });
-  // The token pays zero without an error when the money is short, so check it before offering to pay.
+  const certifySolvency = useSolvencyCertifier();
+  const pay = () => run(async (s, confirm) => {
+    const legacyConfirmed = support !== "legacy" || (await ask({ title: "Pay without the funds proof?", note: LEGACY_VAULT_WARNING, yes: "I checked the funds, pay", no: "Back", danger: true }));
+    if (!legacyConfirmed) throw new Error("Nothing was sent.");
+    // The contract only pays with a passing solvency certificate that has
+    // reserved this bill's gross amount, so a short vault cannot mark it paid.
+    await certifySolvency(invoicePay!, invoicePayAbi, id, invoice, s, confirm, "The money for bills does not cover this bill, including tax and money reserved for other bills. Add funds, then pay again.", legacyConfirmed);
+    s("Confirm in your wallet");
+    return write({ address: invoicePay!, abi: invoicePayAbi, chainId: CHAIN_ID, functionName: "payInvoice", args: [id] });
+  });
   const payStep = (): Step => {
-    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that the money for bills covers this one. If it is short, the business partner receives nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
+    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Before paying, the contract proves the money for bills covers this one and reserves it. If it is short, payment is blocked.", go: onUnlock, wait: session.isUnlocking };
     if (funds.error) return { title: "Try again", note: "Could not check the money for bills. Nothing was sent.", go: funds.refetch };
     if (left === undefined || needed === undefined) return { title: "Checking funds", note: "Adding up the money for bills.", wait: true };
     const sums = showAmounts ? `You have ${formatAmount(left)} for bills. This one needs ${formatAmount(needed)} gross, including tax to reserve.` : "";
-    if (left >= needed) return { title: "Pay bill", icon: <Send aria-hidden="true" />, note: `${sums || "There is enough money for this bill."} The tax stays reserved in the contract.`, go: pay };
+    if (left >= needed) return { title: "Pay bill", icon: <Send aria-hidden="true" />, note: support === "legacy" ? `${sums} ${LEGACY_VAULT_WARNING}` : `${sums || "There is enough money for this bill."} The contract proves it and reserves the money; the tax stays reserved too.`, go: pay };
     const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Not enough money for this bill";
     if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, link: addFunds("bills") };
-    return { lead, title: "Pay bill", note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: async () => { if (await ask({ title: "Pay without a full funds check?", note: "If the money is short, the business partner receives nothing.", yes: "Pay anyway" })) void pay(); }, link: addFunds("bills") };
+    return { lead, title: "Pay bill", note: support === "legacy" ? `${sums} Another wallet also added funds that you cannot read. ${LEGACY_VAULT_WARNING}` : `${sums} Another wallet also added funds that you cannot read. The contract's funds proof decides: if the money is still short, payment is blocked.`, go: pay, link: addFunds("bills") };
   };
   const next = review.step ?? payStep();
   const problem = error ?? (review.problem ? explain(review.problem) : null) ?? (ready && session.error ? explain(session.error) : null) ?? (ready && session.unlocked && funds.error ? explain(funds.error) : null);

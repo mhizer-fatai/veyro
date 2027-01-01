@@ -12,15 +12,17 @@ export function useConnectWallet() {
   const connect = useConnect();
   const [connector] = useConnectors();
   const actions = useWalletActions();
-  // With Privy: `signup` creates a new passkey wallet, `signin` (and `connect`, for pages that
-  // only need an existing holder to unlock amounts) signs in with a passkey already on this device.
+  // With Privy: `signup` creates a new passkey wallet, `signin` signs in with a passkey
+  // already on this device, and `external` connects an existing browser wallet as a
+  // secondary path (existing owners, or when passkeys are unavailable). `connect` is the
+  // existing-holder path for pages that only need a wallet to unlock amounts.
   // Without Privy, every one of them connects the browser wallet as before.
+  const hasExternal = typeof window !== "undefined" && "ethereum" in window;
   if (actions) {
-    return { hasWallet: true, isPending: actions.busy, error: actions.error, signup: actions.signup, signin: actions.login, connect: actions.login };
+    return { hasWallet: true, hasExternal, kind: actions.kind, isPending: actions.busy, error: actions.error, signup: actions.signup, signin: actions.login, external: actions.external, connect: actions.login };
   }
-  const hasWallet = typeof window !== "undefined" && "ethereum" in window;
   const injected = () => { if (connector) connect.mutate({ connector }); };
-  return { hasWallet, isPending: connect.isPending, error: connect.error, signup: injected, signin: injected, connect: injected };
+  return { hasWallet: hasExternal, hasExternal, kind: hasExternal ? ("external" as const) : undefined, isPending: connect.isPending, error: connect.error, signup: injected, signin: injected, external: injected, connect: injected };
 }
 
 const isRecord = (path: string) => /^\/app\/(run|bills)\/0x/i.test(path);

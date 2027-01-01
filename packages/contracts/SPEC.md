@@ -60,18 +60,19 @@ getVaults(address business) view returns (address payrollVault, address invoiceP
 | `createPayrollRun(runId, label, employees[], encryptedGross[], taxBps[], proof)` | owner | **blocked** | Validates non-zero run id, batch 1..12, equal lengths, budget cap set, non-zero and non-duplicate employees, `bps <= 10_000`. Tax uses overflow-safe decomposition. Per payslip: `gross = fromExternal`, `tax = floor(gross * bps / 10_000)`, `net = gross - tax`; totals accumulated with `FHE.add`; `withinBudget = FHE.le(totalGross, _budgetCap)`. ACL at creation: contract + owner only. Employee ACL is staged until `executePayrollRun`. Emits `RunCreated`. |
 | `requestBudgetCheck(runId)` | owner | allowed | Only `CREATED`, only once. `FHE.makePubliclyDecryptable(withinBudget)`; emits `BudgetCheckRequested(runId, handle, ts)`. |
 | `certifyBudget(runId, passed, decryptionProof)` | owner | allowed | Only `CREATED`, after request, only once. `FHE.checkSignatures([withinBudget], abi.encode(passed), decryptionProof)` — invalid or forged proof reverts. Sets `budgetCertified = true`, `budgetPassed = passed`; if `passed`, status → `CERTIFIED`. Emits `BudgetCertified`. |
-| `executePayrollRun(runId)` | owner | **blocked** | Only `CERTIFIED` with `budgetPassed == true`. Marks `EXECUTED` + `executedAt` before external calls (CEI). For each payslip: `allowTransient(net, token)`, `paymentToken.confidentialTransfer(employee, net)`. `_taxEscrow = FHE.add(_taxEscrow, totalTax)`; re-allows escrow to contract + owner. Emits `RunExecuted`. |
-| `cancelRun(runId)` | owner | allowed | Only `CREATED` or `CERTIFIED` → `CANCELLED`. Emits `RunCancelled`. |
+| `requestSolvencyCheck(runId)` / `certifySolvency(runId, passed, proof)` | owner | allowed | Only `CERTIFIED`. 1-bit certificate `balance >= totalGross128 + reservedGross + taxEscrow` (euint128, no wrap); passing reserves `totalGross` and advances the epoch, invalidating stale pending certificates. False may be re-requested after funding. Emits `SolvencyCheckRequested` / `SolvencyCertified`. |
+| `executePayrollRun(runId)` | owner | **blocked** | Only `CERTIFIED` with `budgetPassed == true` and an active solvency reservation (consumed before paying). Marks `EXECUTED` + `executedAt` before external calls (CEI). For each payslip: `allowTransient(net, token)`, `paymentToken.confidentialTransfer(employee, net)`. `_taxEscrow = FHE.add(_taxEscrow, totalTax)`; re-allows escrow to contract + owner. Emits `RunExecuted`. |
+| `cancelRun(runId)` | owner | allowed | Only `CREATED` or `CERTIFIED` → `CANCELLED`; releases any solvency reservation. Emits `RunCancelled`. |
 | `onConfidentialTransferReceived(...)` | payment token only | — | ERC-7984 receiver hook; returns an allowed encrypted `true`; emits `VaultFunded(from, amountHandle, ts)`. |
 
 ### Views
 
-`getRun(runId)`, `getPayslip(runId, index)`, `getPayslips(runId)`, `getPayslipCount(runId)`, `getBudgetCap()`, `getTaxEscrow()`, `withinBudget(runId)` — struct/field layout is unchanged from v1 so the existing web ABI decoding keeps working.
+`getRun(runId)`, `getPayslip(runId, index)`, `getPayslips(runId)`, `getPayslipCount(runId)`, `getBudgetCap()`, `getTaxEscrow()`, `withinBudget(runId)`, `solvent(runId)`, `getReservedGross()`, `solvencyEpoch()`.
 
 ### State machine
 
 ```
-NONE ──createPayrollRun──▶ CREATED ──certifyBudget(true)──▶ CERTIFIED ──executePayrollRun──▶ EXECUTED (terminal)
+NONE ──createPayrollRun──▶ CREATED ──certifyBudget(true)──▶ CERTIFIED ──solvency certificate (reservation)──▶ CERTIFIED+reserved ──executePayrollRun──▶ EXECUTED (terminal)
                               │                                 │
                               ├─ certifyBudget(false): stays CREATED, budgetCertified=true, never executable/certifiable again
                               └──────────── cancelRun ──────────┴──▶ CANCELLED (terminal)
@@ -79,11 +80,11 @@ NONE ──createPayrollRun──▶ CREATED ──certifyBudget(true)──▶ 
 
 ### Events
 
-`BudgetCapSet`, `VaultFunded`, `RunCreated`, `BudgetCheckRequested`, `BudgetCertified`, `RunExecuted`, `RunCancelled` (signatures unchanged from v1) + OZ `Paused` / `Unpaused`.
+`BudgetCapSet`, `VaultFunded`, `RunCreated`, `BudgetCheckRequested`, `BudgetCertified`, `SolvencyCheckRequested`, `SolvencyCertified`, `RunExecuted`, `RunCancelled`, `TaxRemitted` + OZ `Paused` / `Unpaused`.
 
 ### Errors
 
-`ZeroToken`, `NotPaymentToken`, `RunExists`, `BadBatchSize`, `LengthMismatch`, `BudgetCapNotSet`, `BadStatus`, `AlreadyRequested`, `AlreadyCertified`, `NotRequested`, `BudgetNotPassed`, `ZeroEmployee`, `BpsTooHigh` (+ inherited `OwnableUnauthorizedAccount`, `OwnableInvalidOwner`, `EnforcedPause`, `ExpectedPause`).
+`ZeroToken`, `NotPaymentToken`, `RunExists`, `BadBatchSize`, `LengthMismatch`, `BudgetCapNotSet`, `BadStatus`, `AlreadyRequested`, `AlreadyCertified`, `NotRequested`, `BudgetNotPassed`, `ZeroEmployee`, `DuplicateEmployee`, `ZeroRunId`, `ZeroRecipient`, `BpsTooHigh`, `SolvencyNotPassed`, `StaleSolvencyCertificate`, `SolvencyAlreadyReserved` (+ inherited `OwnableUnauthorizedAccount`, `OwnableInvalidOwner`, `EnforcedPause`, `ExpectedPause`).
 
 ---
 
@@ -97,29 +98,30 @@ NONE ──createPayrollRun──▶ CREATED ──certifyBudget(true)──▶ 
 |---|---|---|---|
 | `pause()` / `unpause()` | owner | — | Emergency stop for `createInvoice`, `payInvoice`, `payInvoiceBatch` only. |
 | `createInvoice(invoiceId, referenceHash, vendor, whtBps, encryptedAmount, proof)` | owner | **blocked** | Validates no existing invoice, non-zero vendor, `whtBps <= 10_000`. `amount = fromExternal`; `wht = floor(amount * whtBps / 10_000)`; `net = amount - wht`; ACL at creation: contract + owner only. Vendor ACL is staged until payment. `referenceHash` must be a salted commitment, not an unsalted invoice-number hash. Emits `InvoiceCreated`. |
-| `payInvoice(invoiceId)` | owner | **blocked** | Only `CREATED`. Marks `PAID` + `paidAt` first; `allowTransient(net, token)`, `paymentToken.confidentialTransfer(vendor, net)`; `_taxEscrow = FHE.add(_taxEscrow, wht)`; re-allows escrow to contract + owner. Emits `InvoicePaid`. |
-| `payInvoiceBatch(invoiceIds[])` | owner | **blocked** | Rejects empty or >10 batch; calls `_payInvoice` for each; any failure reverts the whole transaction (status-atomic, not a solvency guarantee). Emits `BatchSettled(count, ts)`. |
+| `requestSolvencyCheck(invoiceId)` / `certifySolvency(invoiceId, passed, proof)` | owner | allowed | 1-bit certificate `balance >= amount + reservedGross + taxEscrow` (euint128); passing reserves `amount` and advances the epoch, invalidating stale pending certificates. False may be re-requested after funding. Emits `SolvencyCheckRequested` / `SolvencyCertified`. |
+| `payInvoice(invoiceId)` | owner | **blocked** | Only `CREATED` with an active solvency reservation (consumed before paying). Marks `PAID` + `paidAt` first; `allowTransient(net, token)`, `paymentToken.confidentialTransfer(vendor, net)`; `_taxEscrow = FHE.add(_taxEscrow, wht)`; re-allows escrow to contract + owner. Emits `InvoicePaid`. |
+| `payInvoiceBatch(invoiceIds[])` | owner | **blocked** | Rejects empty or >10 batch; calls `_payInvoice` for each (each needs its own solvency reservation; their sum reserves the batch gross); any failure reverts the whole transaction. Emits `BatchSettled(count, ts)`. |
 | `remitTax(recipient)` (both vaults) | owner | **blocked** | Transfers the escrow ledger amount; ledger reduced only by actual transferred amount (zero if vault short). Escrow is not segregated before remittance. Emits `TaxRemitted`. |
 | `cancelInvoice(invoiceId)` | owner | allowed | Only `CREATED` → `CANCELLED`. Emits `InvoiceCancelled`. |
 
 ### Views
 
-`getInvoice(invoiceId)`, `getTaxEscrow()` — struct layout unchanged from v1.
+`getInvoice(invoiceId)`, `getTaxEscrow()`, `solvent(invoiceId)`, `getReservedGross()`, `solvencyEpoch()`.
 
 ### State machine
 
 ```
-NONE ──createInvoice──▶ CREATED ──payInvoice / payInvoiceBatch──▶ PAID (terminal)
+NONE ──createInvoice──▶ CREATED ──solvency certificate (reservation)──▶ CREATED+reserved ──payInvoice / payInvoiceBatch──▶ PAID (terminal)
                             └──────────── cancelInvoice ─────────▶ CANCELLED (terminal)
 ```
 
 ### Events
 
-`InvoiceCreated`, `InvoicePaid`, `InvoiceCancelled`, `BatchSettled` (signatures unchanged from v1) + OZ `Paused` / `Unpaused`.
+`InvoiceCreated`, `SolvencyCheckRequested`, `SolvencyCertified`, `InvoicePaid`, `InvoiceCancelled`, `BatchSettled`, `VaultFunded`, `TaxRemitted` + OZ `Paused` / `Unpaused`.
 
 ### Errors
 
-`ZeroToken`, `InvoiceExists`, `ZeroVendor`, `BpsTooHigh`, `InvoiceNotPayable`, `InvoiceNotCancellable`, `EmptyBatch` (+ inherited Ownable / Pausable errors).
+`ZeroToken`, `InvoiceExists`, `ZeroVendor`, `BpsTooHigh`, `InvoiceNotPayable`, `InvoiceNotCancellable`, `EmptyBatch`, `BadBatchSize`, `ZeroInvoiceId`, `ZeroReferenceHash`, `DuplicateReferenceHash`, `NotPaymentToken`, `ZeroRecipient`, `SolvencyNotPassed`, `StaleSolvencyCertificate`, `SolvencyAlreadyReserved` (+ inherited Ownable / Pausable errors).
 
 ---
 
@@ -130,7 +132,7 @@ NONE ──createInvoice──▶ CREATED ──payInvoice / payInvoiceBatch─�
 | `VeyroVaults` registry: business wallet, its vault addresses | — |
 | Vault: owner, run id, label, creator, timestamps, status, payslip count, employee wallets, tax rates (bps), all handles | `gross`, `tax`, `net`, `totalGross`, `totalTax`, `totalNet`, `withinBudget`, budget cap, tax escrow |
 | Invoice vault: owner, invoice id, reference hash, vendor wallet, WHT rate (bps), timestamps, status, all handles | `amount`, `wht`, `net`, tax escrow |
-| Budget result: the single 1-bit `passed` boolean (after request + KMS certificate) | everything else about the run |
+| Budget and solvency results: single 1-bit `passed` booleans (after request + KMS certificate), solvency epoch | everything else about the run/invoice, including balance and reserved total |
 | Token: encrypted transfer handles/events | balances and transfer amounts |
 
 The backend never receives an amount; it stores names, usernames, references and the handles read back from the chain.
@@ -142,6 +144,9 @@ The backend never receives an amount; it stores names, usernames, references and
 | Payslip `gross` / `tax` / `net` | contract + `owner()` at creation; that payslip's `employee` only after execution |
 | Run `totalGross` / `totalTax` / `totalNet` | contract, `owner()` |
 | `withinBudget` | contract, `owner()`, then publicly decryptable after `requestBudgetCheck` |
+| `solvent` (run/invoice) | contract, `owner()`, then publicly decryptable after `requestSolvencyCheck` |
+| `_reservedGross` | contract, `owner()` (re-allowed on every rotation) |
+| vault token balance | token contract + vault (holder) — the vault computes solvency over it without decrypting |
 | `_taxEscrow` | contract, `owner()` (re-allowed on every rotation) |
 | Invoice `amount` / `wht` / `net` | contract + `owner()` at creation; that invoice's `vendor` only after payment |
 | `net` during payout | contract, `owner()`, recipient (granted in the payout transaction), plus transient access for `paymentToken` for that transaction only |
@@ -157,13 +162,14 @@ No other wallet can decrypt these handles. Staged ACL means a recipient also can
 | INV-01 | Payroll vault | `totalGross == Σ payslip.gross`, `totalTax == Σ payslip.tax`, `totalNet == Σ payslip.net` | `test_invariants_totalsMatchPayslipsAndEscrowIsSumOfExecutedTax` |
 | INV-02 | Payroll vault | `_taxEscrow` increases only by `run.totalTax` of an executed run | same + `test_budgetFlow_withinBudget_executesAndEscrowsTax` |
 | INV-03 | Payroll vault | only legal status transitions; `EXECUTED` / `CANCELLED` are terminal | `test_cancelRun_fromCreatedAndCertified_blocksExecution`, `test_executedRun_isTerminal`, `test_budgetFlow_overBudget_cannotExecuteOrRecertify` |
-| INV-04 | Payroll vault | execute requires `CERTIFIED` + `budgetPassed`; certification happens once and only with a valid KMS proof | `test_budgetFlow_*`, `test_forgedBudgetCertification_reverts`, `test_requestBudgetCheck_cannotBeRequestedTwice`, `test_certify_revertsBeforeRequest` |
-| INV-05 | Invoice vault | each invoice is paid at most once; batched status changes are atomic (economic settlement still needs the staged solvency certificate); `_taxEscrow == Σ wht` of paid invoices | `test_invariants_escrowEqualsSumOfPaidWht`, `test_payInvoice_preventsDoublePayment`, `test_payInvoiceBatch_isAtomicWhenOneInvoiceCannotPay`, `test_payInvoiceBatch_settlesAtomicallyAndAccumulatesEscrow` |
+| INV-04 | Payroll vault | execute requires `CERTIFIED` + `budgetPassed` + active solvency reservation; budget certification happens once and only with a valid KMS proof | `test_budgetFlow_*`, `test_forgedBudgetCertification_reverts`, `test_requestBudgetCheck_cannotBeRequestedTwice`, `test_certify_revertsBeforeRequest` |
+| INV-05 | Invoice vault | each invoice is paid at most once; batched status changes are atomic (settlement requires a solvency reservation per invoice); `_taxEscrow == Σ wht` of paid invoices | `test_invariants_escrowEqualsSumOfPaidWht`, `test_payInvoice_preventsDoublePayment`, `test_payInvoiceBatch_isAtomicWhenOneInvoiceCannotPay`, `test_payInvoiceBatch_settlesAtomicallyAndAccumulatesEscrow` |
 | INV-06 | Both vaults | `tax/wht = floor(gross/amount * bps / 10_000)`; `net = gross/amount − tax/wht` for every `bps ∈ [0, 10_000]` | `testFuzz_taxMath_matchesFloor`, `testFuzz_whtMath_matchesFloor` (256 fuzz runs each), `test_boundaries_zeroAndFullWithholding` |
 | INV-07 | Both vaults | ACL isolation between employees and vendors | `test_aclIsolation_employeeCannotDecryptOthersOrTotals`, `test_aclIsolation_vendorCannotDecryptAnotherVendorsInvoice` |
 | INV-08 | VeyroVaults | every business gets exactly one pair; both owned by that business; shared immutable token; registry matches; reuse reverts | `test_createBusinessVaults_*`, `test_businessVaults_areIsolatedAndFullyFunctional` |
 | INV-09 | Both vaults + VeyroVaults | every mutating function rejects non-owners | `test_onlyOwner_canCallEveryAdminFunction`, `test_onlyOwner_canCallEveryFunction`, cross-business isolation check |
 | INV-10 | Both vaults | pause blocks new runs/invoices and payouts but never cancellation | `test_pause_blocksNewRunsAndPayouts_butNotCancellation`, `test_pause_blocksNewInvoicesAndPayments_butNotCancellation` |
+| INV-11 | Both vaults | `balance >= reservedGross + taxEscrow` invariant: underfunded obligations cannot execute/pay, concurrent certificates cannot double-spend, stale certificates revert, tax escrow counts against available balance, cancellation releases reservations | `test_solvency_*` in both vault suites |
 
 Test run: **51 passed, 0 failed** (`forge test`, ~11 s). Foundry's `TestFhevm` provides the in-memory FHEVM host with real ACL checks and KMS-signed public decryption.
 
@@ -171,8 +177,8 @@ Test run: **51 passed, 0 failed** (`forge test`, ~11 s). Foundry's `TestFhevm` p
 
 ## 8. Deliberate limitations
 
-- **Short vault balance is silent at the token level.** ERC-7984 `confidentialTransfer` selects `0` when the balance is insufficient instead of reverting. The vault does not hold a readable balance; the web app adds up the owner's deposits and subtracts payments before offering "Pay" (`useFunds`) and the README warns about deposits from other wallets.
-- **Two-step budget proof.** The contract cannot fetch the KMS public decryption itself: `requestBudgetCheck` makes the 1-bit result public, the client calls Zama's public decrypt, and `certifyBudget` verifies the KMS signature on-chain.
+- **Short vault balance is silent at the token level, so solvency is certified before paying.** ERC-7984 `confidentialTransfer` selects `0` when the balance is insufficient instead of reverting. The vault therefore requires a passing 1-bit solvency certificate (`balance >= gross + reservedGross + taxEscrow`, computed in `euint128` over its ACL'd balance handle) that reserves the gross amount before execution/payment; the web `useFunds` sum is only a UX pre-check. A reservation has no expiry: it is consumed by execution/payment or released by cancellation, so an abandoned certified obligation locks its gross amount until the owner cancels it.
+- **Two-step public proofs.** The contract cannot fetch KMS public decryption itself: `requestBudgetCheck`/`requestSolvencyCheck` make the 1-bit result public, the client calls Zama's public decrypt, and `certifyBudget`/`certifySolvency` verify the KMS signature on-chain. Funding that arrives by plain `confidentialTransfer` (no receiver hook) only ever increases the balance, so a pending true certificate stays true; a pending false certificate is certified false and re-requested.
 - **No upgradeability.** Vaults are plain immutable contracts deployed by `VeyroVaults`; a logic change means deploying a new `VeyroVaults`.
 - **Pause scope is intentionally narrow.** Pausing blocks value-moving / creating entry points; the owner can still cancel, request and certify.
 - **Client-chosen IDs.** `runId` / `invoiceId` are opaque `bytes32` values from the client; uniqueness is enforced on-chain (status NONE) and in the backend database.

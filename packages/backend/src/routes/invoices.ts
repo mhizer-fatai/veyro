@@ -5,6 +5,8 @@ import { bearerSecurity, parseInput, routeSchema } from "../http/schema.js";
 import { orgInvoiceParams, orgParams } from "../schemas/common.js";
 import {
   batchPayInvoicesBody,
+  certifySolvencyBody,
+  solvencyCheckBody,
   cancelBody,
   createInvoiceBody,
   listInvoicesQuery,
@@ -111,6 +113,44 @@ export async function invoiceRoutes(app: FastifyInstance, opts: { ctx: RouteCont
     async (request) => {
       const { invoiceId } = parseInput(orgInvoiceParams, request.params);
       return controller.confirmInvoice(invoices, request.auth!, request.membership!, invoiceId);
+    },
+  );
+
+  app.post(
+    "/:invoiceId/solvency-check",
+    {
+      preHandler: [requireAuth, ownerOnly],
+      schema: routeSchema({
+        tags: TAGS,
+        summary: "Record the requestSolvencyCheck transaction on a confirmed bill",
+        security: bearerSecurity,
+        params: orgInvoiceParams,
+        body: solvencyCheckBody,
+      }),
+    },
+    async (request) => {
+      const { orgId, invoiceId } = parseInput(orgInvoiceParams, request.params);
+      const body = parseInput(solvencyCheckBody, request.body);
+      return controller.recordSolvencyCheck(invoices, request.auth!, orgId, invoiceId, body);
+    },
+  );
+
+  app.post(
+    "/:invoiceId/certify-solvency",
+    {
+      preHandler: [requireAuth, ownerOnly],
+      schema: routeSchema({
+        tags: TAGS,
+        summary: "Record the 1-bit certifySolvency outcome (passed=true reserves the gross amount)",
+        security: bearerSecurity,
+        params: orgInvoiceParams,
+        body: certifySolvencyBody,
+      }),
+    },
+    async (request) => {
+      const { orgId, invoiceId } = parseInput(orgInvoiceParams, request.params);
+      const body = parseInput(certifySolvencyBody, request.body);
+      return controller.recordCertifySolvency(invoices, request.auth!, orgId, invoiceId, body);
     },
   );
 

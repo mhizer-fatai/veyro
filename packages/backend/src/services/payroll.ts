@@ -266,6 +266,36 @@ export function createPayrollService(db: Db, deps: { verifier: ChainVerifier }) 
       });
     },
 
+    async recordSolvencyCheck(actor: AuthContext, orgId: string, runId: string, input: { txHash: string }): Promise<PayrollRunRecord> {
+      return db.transaction(async (tx) => {
+        const run = await payrollRepo.getPayrollRun(tx, orgId, runId);
+        if (!run) throw new NotFoundError("Payroll run not found");
+        if (run.status !== "CERTIFIED") {
+          throw new ConflictError(`requestSolvencyCheck requires a CERTIFIED run (current status: ${run.status})`);
+        }
+        if (run.solvencyPassed === true) throw new ConflictError("Solvency has already passed for this run");
+        await verifier.verifySolvencyCheckRequested(input.txHash, await resolveVaultAddress(tx, orgId, "payroll"), "payroll", run.onchainRunId);
+        const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, { txHashSolvencyRequested: input.txHash });
+        await insertAuditLog(tx, { orgId, actorUserId: actor.userId, actorWallet: actor.walletAddress, action: "PAYROLL_SOLVENCY_CHECK_REQUESTED", entityType: "PAYROLL_RUN", entityId: run.id, metadata: { txHash: input.txHash } });
+        return updated!;
+      });
+    },
+
+    async recordCertifySolvency(actor: AuthContext, orgId: string, runId: string, input: { passed: boolean; txHash: string }): Promise<PayrollRunRecord> {
+      return db.transaction(async (tx) => {
+        const run = await payrollRepo.getPayrollRun(tx, orgId, runId);
+        if (!run) throw new NotFoundError("Payroll run not found");
+        if (run.status !== "CERTIFIED") {
+          throw new ConflictError(`certifySolvency requires a CERTIFIED run (current status: ${run.status})`);
+        }
+        if (run.solvencyPassed === true) throw new ConflictError("Solvency has already passed for this run");
+        await verifier.verifySolvencyCertified(input.txHash, await resolveVaultAddress(tx, orgId, "payroll"), "payroll", run.onchainRunId, input.passed);
+        const updated = await payrollRepo.updatePayrollRun(tx, orgId, run.id, { solvencyPassed: input.passed, txHashSolvencyCertified: input.txHash });
+        await insertAuditLog(tx, { orgId, actorUserId: actor.userId, actorWallet: actor.walletAddress, action: "PAYROLL_SOLVENCY_CERTIFIED", entityType: "PAYROLL_RUN", entityId: run.id, metadata: { passed: input.passed, txHash: input.txHash } });
+        return updated!;
+      });
+    },
+
     async recordExecute(
       actor: AuthContext,
       orgId: string,

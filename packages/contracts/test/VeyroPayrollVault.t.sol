@@ -109,13 +109,42 @@ contract VeyroPayrollVaultTest is TestFhevm {
         _createRun(RUN_ID, "December 2026 Payroll", emps, bps, grosses);
     }
 
-    function _requestAndCertify(bytes32 runId) internal returns (bool passed) {
+    function _requestAndCertifyBudget(bytes32 runId) internal returns (bool passed) {
         vm.prank(employer);
         vault.requestBudgetCheck(runId);
         bytes memory proof;
         (passed, proof) = decryptPublicWithSignatures(vault.withinBudget(runId));
         vm.prank(employer);
         vault.certifyBudget(runId, passed, proof);
+    }
+
+    function _requestSolvency(bytes32 runId) internal returns (bool passed, bytes memory proof) {
+        vm.prank(employer);
+        vault.requestSolvencyCheck(runId);
+        (passed, proof) = decryptPublicWithSignatures(vault.solvent(runId));
+    }
+
+    function _certifySolvency(bytes32 runId) internal returns (bool passed) {
+        bytes memory proof;
+        (passed, proof) = _requestSolvency(runId);
+        vm.prank(employer);
+        vault.certifySolvency(runId, passed, proof);
+    }
+
+    /// @dev Budget + solvency certification; returns the budget result.
+    function _requestAndCertify(bytes32 runId) internal returns (bool passed) {
+        passed = _requestAndCertifyBudget(runId);
+        if (passed) _certifySolvency(runId);
+    }
+
+    function _singleRun(bytes32 runId, uint16 bps, uint64 gross) internal {
+        address[] memory emps = new address[](1);
+        emps[0] = alice;
+        uint16[] memory rates = new uint16[](1);
+        rates[0] = bps;
+        uint64[] memory grosses = new uint64[](1);
+        grosses[0] = gross;
+        _createRun(runId, "Run", emps, rates, grosses);
     }
 
     // ---------------------------------------------------------------------
@@ -257,6 +286,10 @@ contract VeyroPayrollVaultTest is TestFhevm {
         vault.requestBudgetCheck(RUN_ID);
         vm.expectRevert(expected);
         vault.certifyBudget(RUN_ID, true, "");
+        vm.expectRevert(expected);
+        vault.requestSolvencyCheck(RUN_ID);
+        vm.expectRevert(expected);
+        vault.certifySolvency(RUN_ID, true, "");
         vm.expectRevert(expected);
         vault.executePayrollRun(RUN_ID);
         vm.expectRevert(expected);
@@ -623,38 +656,108 @@ contract VeyroPayrollVaultTest is TestFhevm {
         assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 0);
     }
 
-    function test_remitTax_shortVaultLeavesEscrowIntact() public {
-        _setBudget(type(uint64).max);
+    function test_solvency_underfundedRunCannotExecute_thenFundingAllowsRetry() public {
+        _setBudget(200_000e6);
+        _singleRun(RUN_ID, 0, 100_001e6); // vault holds 100,000
+        assertTrue(_requestAndCertifyBudget(RUN_ID));
 
-        // Drain the 100,000 vault balance with a 0%-tax run.
-        address[] memory emps = new address[](1);
-        emps[0] = alice;
-        uint16[] memory bps = new uint16[](1);
-        uint64[] memory grosses = new uint64[](1);
-        grosses[0] = 100_000e6;
-        bytes32 drainRun = keccak256("drain");
-        _createRun(drainRun, "Drain", emps, bps, grosses);
-        assertTrue(_requestAndCertify(drainRun));
+        // No certificate yet: execution is blocked, not silently zero-paid.
         vm.prank(employer);
-        vault.executePayrollRun(drainRun);
+        vm.expectRevert(VeyroPayrollVault.SolvencyNotPassed.selector);
+        vault.executePayrollRun(RUN_ID);
 
-        // A 100%-tax run books escrow without needing net funds.
-        bps[0] = 10_000;
-        grosses[0] = 10_000e6;
-        bytes32 taxRun = keccak256("tax-only");
-        _createRun(taxRun, "Tax only", emps, bps, grosses);
-        assertTrue(_requestAndCertify(taxRun));
+        assertFalse(_certifySolvency(RUN_ID));
+        assertEq(uint8(vault.getRun(RUN_ID).status), uint8(VeyroPayrollVault.RunStatus.CERTIFIED));
         vm.prank(employer);
-        vault.executePayrollRun(taxRun);
-        assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 10_000e6);
+        vm.expectRevert(VeyroPayrollVault.SolvencyNotPassed.selector);
+        vault.executePayrollRun(RUN_ID);
+        assertFalse(vault.getRun(RUN_ID).reservationActive);
 
-        address taxAuthority = makeAddr("taxAuthority");
+        // Fund the shortfall and re-request: a false certificate is not terminal.
+        vm.warp(block.timestamp + 6 minutes);
+        vm.startPrank(employer);
+        usdc.faucet();
+        cUSDC.wrap(address(vault), 1_000e6);
+        vm.stopPrank();
+        assertTrue(_certifySolvency(RUN_ID));
+
         vm.prank(employer);
-        vault.remitTax(taxAuthority);
+        vault.executePayrollRun(RUN_ID);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(alice), address(cUSDC), "alice"), 100_001e6);
+        assertEq(decrypt(vault.getReservedGross(), address(vault), "employer"), 0);
+    }
 
-        // ERC-7984 transferred zero; the ledger must not falsely clear.
-        assertEq(decrypt(cUSDC.confidentialBalanceOf(taxAuthority), address(cUSDC), "taxAuthority"), 0);
-        assertEq(decrypt(vault.getTaxEscrow(), address(vault), "employer"), 10_000e6);
+    function test_solvency_concurrentRunsCannotDoubleSpend_andCancelReleases() public {
+        _setBudget(100_000e6);
+        bytes32 runB = keccak256("run-b");
+        _singleRun(RUN_ID, 0, 60_000e6);
+        _singleRun(runB, 0, 60_000e6);
+        assertTrue(_requestAndCertifyBudget(RUN_ID));
+        assertTrue(_requestAndCertifyBudget(runB));
+
+        // Both pending checks see the same unreserved balance and pass...
+        (bool passedA, bytes memory proofA) = _requestSolvency(RUN_ID);
+        (bool passedB, bytes memory proofB) = _requestSolvency(runB);
+        assertTrue(passedA);
+        assertTrue(passedB);
+
+        // ...but only the first certification reserves; the second is stale.
+        vm.prank(employer);
+        vault.certifySolvency(RUN_ID, passedA, proofA);
+        vm.prank(employer);
+        vm.expectRevert(VeyroPayrollVault.StaleSolvencyCertificate.selector);
+        vault.certifySolvency(runB, passedB, proofB);
+
+        // Recomputed against the reservation, run B is now insolvent.
+        assertFalse(_certifySolvency(runB));
+        vm.prank(employer);
+        vm.expectRevert(VeyroPayrollVault.SolvencyNotPassed.selector);
+        vault.executePayrollRun(runB);
+
+        // Cancelling run A releases its reservation, so run B can certify and pay.
+        vm.prank(employer);
+        vault.cancelRun(RUN_ID);
+        assertEq(decrypt(vault.getReservedGross(), address(vault), "employer"), 0);
+        assertTrue(_certifySolvency(runB));
+        vm.prank(employer);
+        vault.executePayrollRun(runB);
+        assertEq(decrypt(cUSDC.confidentialBalanceOf(alice), address(cUSDC), "alice"), 60_000e6);
+    }
+
+    function test_solvency_certificateCannotReplay() public {
+        _setBudget(10_000e6);
+        _createDefaultRun();
+        assertTrue(_requestAndCertifyBudget(RUN_ID));
+        (bool passed, bytes memory proof) = _requestSolvency(RUN_ID);
+        assertTrue(passed);
+        vm.prank(employer);
+        vault.certifySolvency(RUN_ID, passed, proof);
+
+        vm.prank(employer);
+        vm.expectRevert(VeyroPayrollVault.AlreadyCertified.selector);
+        vault.certifySolvency(RUN_ID, passed, proof);
+        vm.prank(employer);
+        vm.expectRevert(VeyroPayrollVault.SolvencyAlreadyReserved.selector);
+        vault.requestSolvencyCheck(RUN_ID);
+    }
+
+    function test_solvency_taxEscrowCountsAgainstAvailableBalance() public {
+        _setBudget(200_000e6);
+        // Gross 90,000, tax 9,000, net 81,000: balance 19,000, escrow 9,000, available 10,000.
+        _singleRun(RUN_ID, 1000, 90_000e6);
+        assertTrue(_requestAndCertify(RUN_ID));
+        vm.prank(employer);
+        vault.executePayrollRun(RUN_ID);
+
+        bytes32 tooBig = keccak256("too-big");
+        _singleRun(tooBig, 0, 15_000e6); // fits balance 19,000 but not available 10,000
+        assertTrue(_requestAndCertifyBudget(tooBig));
+        assertFalse(_certifySolvency(tooBig));
+
+        bytes32 fits = keccak256("fits");
+        _singleRun(fits, 0, 10_000e6);
+        assertTrue(_requestAndCertifyBudget(fits));
+        assertTrue(_certifySolvency(fits));
     }
 
     /// @dev External self-call wrapper so `vm.expectRevert` can catch SDK decryption reverts.

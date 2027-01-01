@@ -12,6 +12,7 @@ import { checkMath, formatAmount, formatRate, RUN, runSteps, type RunState } fro
 import { reviewOf } from "../lib/records";
 import { useAmounts, useFunds, useKnownRun, useRun, useRunTxs, useVaultOwner } from "../lib/runs";
 import { useSession } from "../lib/session";
+import { LEGACY_VAULT_WARNING, useSolvencyCertifier, useSolvencySupport } from "../lib/solvency";
 import { explain, useAction, useSend } from "../lib/tx";
 import { useVaults } from "../lib/vaults";
 import { Amount, Back, dangerLook, Group, Page, Problem, Title, Total, Wallet, WalletMark } from "../ui";
@@ -144,7 +145,7 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
   const { vault } = useVaults();
   const { mutateAsync: decryptPublic } = useDecryptPublicValues();
   const txs = useRunTxs(id);
-  const add = useAddRecord(), confirm = useConfirmRun(), ask = useAsk();
+  const add = useAddRecord(), confirm = useConfirmRun();
   const count = `${run.payslipCount} ${Number(run.payslipCount) === 1 ? "person" : "people"}`;
   const review = useReview({
     thing: "payroll", book: { ...record, review: reviewOf(record.record) }, confirm: { ...confirm, go: () => confirm.mutate(record.record!.id) },
@@ -162,7 +163,20 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
     s("Confirm in your wallet");
     return write({ ...call, functionName: "certifyBudget", args: [id, Boolean(passed), decryptionProof] });
   });
-  const pay = () => act((s) => { s("Confirm in your wallet"); return write({ ...call, functionName: "executePayrollRun", args: [id] }); });
+  const certifySolvency = useSolvencyCertifier();
+  const { support } = useSolvencySupport(vault);
+  const ask = useAsk();
+  const pay = () => act(async (s, confirm) => {
+    // A legacy vault has no funds proof: only pay after the owner explicitly
+    // confirms they checked the funds, knowing a short vault can send zero.
+    const legacyConfirmed = support !== "legacy" || (await ask({ title: "Pay without the funds proof?", note: LEGACY_VAULT_WARNING, yes: "I checked the funds, pay", no: "Back", danger: true }));
+    if (!legacyConfirmed) throw new Error("Nothing was sent.");
+    // The contract only executes with a passing solvency certificate that has
+    // reserved this run's gross total, so an underfunded run cannot be marked paid.
+    await certifySolvency(vault!, payrollVaultAbi, id, run, s, confirm, "Payroll does not hold enough for this run, including tax and money reserved for other runs. Add funds, then pay again.", legacyConfirmed);
+    s("Confirm in your wallet");
+    return write({ ...call, functionName: "executePayrollRun", args: [id] });
+  });
 
   const { address } = useConnection();
   const session = useSession();
@@ -175,15 +189,15 @@ function Next({ id, run, name, record, showAmounts, onUnlock }: { id: Hex; run: 
   // The token pays zero without an error when payroll is short, so check the money before offering to pay.
   const payTitle = `Pay ${count}`;
   const payStep = (): Step => {
-    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Veyro checks that payroll holds enough before you pay. If it is short, people receive nothing and the chain does not say so.", go: onUnlock, wait: session.isUnlocking };
+    if (!session.unlocked) return { title: session.isUnlocking ? "Sign in your wallet" : "Unlock to pay", icon: <LockOpen aria-hidden="true" />, note: "Before paying, the contract proves payroll holds enough and reserves this run. If it is short, payment is blocked.", go: onUnlock, wait: session.isUnlocking };
     if (funds.error) return { title: "Try again", note: "Could not check payroll funds. Nothing was sent.", go: funds.refetch };
     if (left === undefined || needed === undefined || funds.refreshing) return { title: "Checking funds", note: "Adding up what payroll holds.", wait: true };
     // Public view never prints an amount, not even for the owner.
     const sums = showAmounts ? `Payroll holds ${formatAmount(left)}. This run needs ${formatAmount(needed)} gross, including tax to reserve.` : "";
-    if (left >= needed) return { title: payTitle, icon: <Send aria-hidden="true" />, note: `${sums || "Payroll holds enough for this run."} This sends net pay to everyone in one transaction.`, go: pay };
+    if (left >= needed) return { title: payTitle, icon: <Send aria-hidden="true" />, note: support === "legacy" ? `${sums} ${LEGACY_VAULT_WARNING}` : `${sums || "Payroll holds enough for this run."} The contract proves it and reserves the money, then sends net pay to everyone.`, go: pay };
     const lead = showAmounts ? `Short by ${formatAmount(needed - left)} cUSDC` : "Payroll is short for this run";
     if (funds.hiddenDeposits === 0) return { lead, note: `${sums} Add funds before you pay.`, link: addFunds("payroll") };
-    return { lead, title: payTitle, note: `${sums} Another wallet also added funds that you cannot read. Pay only if you know they cover the rest.`, go: async () => { if (await ask({ title: "Pay without a full funds check?", note: "If payroll is short, people receive nothing.", yes: "Pay anyway" })) void pay(); }, link: addFunds("payroll") };
+    return { lead, title: payTitle, note: support === "legacy" ? `${sums} Another wallet also added funds that you cannot read. ${LEGACY_VAULT_WARNING}` : `${sums} Another wallet also added funds that you cannot read. The contract's funds proof decides: if payroll is still short, payment is blocked.`, go: pay, link: addFunds("payroll") };
   };
   const next: Step = review.step ?? (ready ? payStep()
     : run.budgetCertified ? { note: "The budget check did not pass, so this payroll cannot be paid. Cancel it and create a smaller one." }

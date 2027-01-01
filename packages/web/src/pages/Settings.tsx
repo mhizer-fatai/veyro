@@ -1,11 +1,14 @@
 import { ArrowUpRight, FileCode2, FileText, Fuel, LogOut, Network, UserRound, Wallet as WalletIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { formatEther } from "viem";
-import { useBalance, useConnection } from "wagmi";
+import { useBalance, useConnection, usePublicClient } from "wagmi";
+import { useQuery } from "@tanstack/react-query";
 import { CHAIN_ID } from "../lib/chain";
 import { useAccount, useChange, useSignIn, type Company } from "../lib/account";
 import { codeOf } from "../lib/api";
-import { useLeaveWallet, useSponsoredGas } from "../lib/gasless";
+import { useLeaveWallet, useSponsoredGas, useWalletActions } from "../lib/gasless";
+import { SPONSORSHIP_CONFIG_ERROR } from "../lib/privy";
+import { delegationTarget } from "../lib/wallet-choice";
 import { BNB_FAUCET_URL, VEYRO_VAULTS } from "../lib/links";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
@@ -32,6 +35,8 @@ export function Settings() {
       <Group title="Wallet and network">
         <dl>
           <Line icon={WalletIcon} name="Wallet"><Wallet address={address} /></Line>
+          <WalletKind />
+          <Delegation address={address} />
           <Line icon={Network} name="Network">{chainId === CHAIN_ID ? "BNB testnet" : "Switch to BNB testnet"}</Line>
           <Fees address={address} />
           {payrollVault && <Line icon={FileCode2} name="Payroll vault"><Wallet address={payrollVault} /></Line>}
@@ -40,6 +45,7 @@ export function Settings() {
         </dl>
       </Group>
       {side === "business" && company && (!payroll || !bills) && <div className="mt-5"><VaultSetup /></div>}
+      {SPONSORSHIP_CONFIG_ERROR && <div className="mt-5"><Problem>{SPONSORSHIP_CONFIG_ERROR}</Problem></div>}
       <Button kind="quiet" className="mt-4" onClick={() => { signOut(); leave(); }}><LogOut aria-hidden="true" />Sign out</Button>
     </Page>
   );
@@ -80,6 +86,26 @@ function Fees({ address }: { address: `0x${string}` }) {
     <Line icon={Fuel} name="Test BNB for fees">
       <span className="inline-flex flex-wrap items-center justify-end gap-x-4"><span className="num">{Number(formatEther(balance.data.value)).toFixed(4)}</span>
         <a href={BNB_FAUCET_URL} target="_blank" rel="noreferrer" className={`${linkLook} inline-flex h-11 items-center gap-1`}>{low ? "Claim from faucet" : "Faucet"}<ArrowUpRight className="size-4" aria-hidden="true" /></a></span>
+    </Line>
+  );
+}
+
+/** Which wallet is active, so a passkey address is never confused with a browser wallet. */
+function WalletKind() {
+  const actions = useWalletActions();
+  if (!actions?.kind) return null;
+  return <Line icon={WalletIcon} name="Sign-in">{actions.kind === "passkey" ? "Passkey wallet (fees can be sponsored)" : "Browser wallet (pays its own test BNB)"}</Line>;
+}
+
+/** EIP-7702 delegation state, with the way out. Delegation is permanent until revoked. */
+function Delegation({ address }: { address: `0x${string}` }) {
+  const client = usePublicClient({ chainId: CHAIN_ID });
+  const code = useQuery({ queryKey: ["delegation", address.toLowerCase()], queryFn: () => client!.getCode({ address }), enabled: !!client, staleTime: 30_000 });
+  const target = delegationTarget(code.data);
+  if (!target) return null;
+  return (
+    <Line icon={Network} name="Fee delegation">
+      <span className="text-right">Delegated for sponsored fees. To revoke, send a transaction from this wallet with an EIP-7702 authorization to the zero address in a wallet that supports it; Veyro cannot revoke it for you.</span>
     </Line>
   );
 }

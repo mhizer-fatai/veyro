@@ -157,8 +157,14 @@ contract VeyroVaultsTest is TestFhevm {
         vA.requestBudgetCheck(runId);
         (bool passed, bytes memory proof) = decryptPublicWithSignatures(vA.withinBudget(runId));
         assertTrue(passed);
-        vm.startPrank(businessA);
+        vm.prank(businessA);
         vA.certifyBudget(runId, passed, proof);
+        vm.prank(businessA);
+        vA.requestSolvencyCheck(runId);
+        (bool solvent, bytes memory solvencyProof) = decryptPublicWithSignatures(vA.solvent(runId));
+        assertTrue(solvent);
+        vm.startPrank(businessA);
+        vA.certifySolvency(runId, solvent, solvencyProof);
         vA.executePayrollRun(runId);
         vm.stopPrank();
 
@@ -193,7 +199,13 @@ contract VeyroVaultsTest is TestFhevm {
         pA.createInvoice(invoiceId, keccak256("ref"), businessB, 500, encInv, invProof);
 
         vm.prank(businessA);
+        pA.requestSolvencyCheck(invoiceId);
+        (bool solvent, bytes memory solvencyProof) = decryptPublicWithSignatures(pA.solvent(invoiceId));
+        assertTrue(solvent);
+        vm.startPrank(businessA);
+        pA.certifySolvency(invoiceId, solvent, solvencyProof);
         pA.payInvoice(invoiceId);
+        vm.stopPrank();
 
         assertEq(uint8(pA.getInvoice(invoiceId).status), uint8(VeyroInvoicePay.InvoiceStatus.PAID));
         assertEq(decrypt(cUSDC.confidentialBalanceOf(businessB), address(cUSDC), "businessB"), 1_900e6);

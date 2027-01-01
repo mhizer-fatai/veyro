@@ -3,10 +3,11 @@ import { useState } from "react";
 import { BaseError, InsufficientFundsError, UserRejectedRequestError, type Hex } from "viem";
 import { usePublicClient, useConnection, useSwitchChain, useWriteContract } from "wagmi";
 import { CHAIN_ID } from "./chain";
-import { useSponsoredGas, type ContractCall } from "./gasless";
+import { SponsoredSendError, useSponsoredGas, type ContractCall } from "./gasless";
+import { sponsoredFallback } from "./wallet-choice";
 
 const NO_FEE = "This wallet needs test BNB for the network fee. You can claim some from the BNB Chain faucet in Settings.";
-const NO_SPONSOR = "Veyro could not cover the network fee this time. Nothing was sent. Try again in a moment.";
+const NO_SPONSOR = "Veyro could not cover the network fee this time, and this wallet does not hold enough test BNB to pay it directly. Nothing was sent. Claim test BNB from the faucet in Settings, or try again in a moment.";
 
 export function explain(error: unknown): string {
   if (error instanceof BaseError) {
@@ -15,6 +16,7 @@ export function explain(error: unknown): string {
     if (/sponsor|paymaster|policy/i.test(`${error.shortMessage} ${error.details ?? ""}`)) return NO_SPONSOR;
     return error.shortMessage;
   }
+  if (error instanceof SponsoredSendError) return error.message;
   if (error instanceof Error && error.message === "Encryption failed") return "Could not encrypt the amounts. Nothing was sent. Try again in a moment.";
   const text = error instanceof Error ? error.message : String(error);
   const name = error instanceof Error ? error.name : "";
@@ -40,8 +42,23 @@ export function useSend() {
   return (async (call: Parameters<typeof mutateAsync>[0]) => {
     const gas = await client!.estimateContractGas({ ...call, account: address } as Parameters<NonNullable<typeof client>["estimateContractGas"]>[0]);
     const limit = (gas * 13n) / 10n;
-    if (sponsored) return sponsored.send(call as unknown as ContractCall, limit);
-    return mutateAsync({ ...call, gas: limit } as typeof call);
+    if (!sponsored) return mutateAsync({ ...call, gas: limit } as typeof call);
+    try {
+      return await sponsored.send(call as unknown as ContractCall, limit);
+    } catch (error) {
+      // Self-pay fallback only when the sponsored operation was definitely not
+      // submitted and this wallet can cover the fee. An ambiguous failure is
+      // surfaced as-is: resending could pay twice.
+      if (!(error instanceof SponsoredSendError) || error.phase !== "not-submitted" || !address) throw error;
+      if (/cancel|rejected|denied|delegated to a different/i.test(error.message)) throw error;
+      const [balance, fees] = await Promise.all([
+        client!.getBalance({ address }).catch(() => undefined),
+        client!.estimateFeesPerGas().catch(() => undefined),
+      ]);
+      const feeNeeded = fees ? limit * (fees.maxFeePerGas ?? fees.gasPrice ?? 0n) : undefined;
+      if (sponsoredFallback(error.phase, balance, feeNeeded) !== "self-pay") throw new Error(NO_SPONSOR, { cause: error });
+      return mutateAsync({ ...call, gas: limit } as typeof call);
+    }
   }) as typeof mutateAsync;
 }
 

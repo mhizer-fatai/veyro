@@ -29,7 +29,7 @@ src/services/*      Business rules, guards, transactions; no HTTP objects
 src/repositories/*  All SQL, parameterized, tenant-scoped by org_id
 src/middleware/*    requireOrgOwner(db) — caller must be organizations.created_by
 src/schemas/*       Zod request schemas (single source of input validation)
-migrations/*        001_init, 003_workflow, 004_simplify_accounts, 005_vault_registry (applied in filename order)
+migrations/*        001_init, 003_workflow → … → 006_employee_claim_invites → 007_invoice_reference_salt → 008_solvency_certificates (filename order)
 ```
 
 Hard rules kept throughout: no plaintext monetary amounts anywhere (ciphertext handles only, `CHAR(66)` `0x…` lowercase bytes32); every privileged action writes `audit_log` in the same transaction with metadata only; SIWE wallet authentication; wallet-only ownership checks; additive SQL migrations that also run under PGlite in tests.
@@ -97,6 +97,8 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/confirm` | DRAFT → PENDING_BUDGET_CHECK, sets `confirmedBy` (owner's Review & confirm) |
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/budget-check` | `{ txHash }` on a confirmed run; records request tx |
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/certify` | `{ passed, txHash, withinBudgetHandle? }`; `passed: true` → CERTIFIED, `false` keeps PENDING_BUDGET_CHECK and blocks execution |
+| `POST` | `/orgs/:orgId/payroll-runs/:runId/solvency-check` | `{ txHash }` on a CERTIFIED run; records requestSolvencyCheck tx |
+| `POST` | `/orgs/:orgId/payroll-runs/:runId/certify-solvency` | `{ passed, txHash }`; records the 1-bit solvency outcome (false may be superseded after funding) |
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/execute` | `{ txHash, taxEscrowHandle?, totalNetHandle?, totalTaxHandle? }`; CERTIFIED → EXECUTED |
 | `POST` | `/orgs/:orgId/payroll-runs/:runId/cancel` | `{ txHash? }` from DRAFT / PENDING_BUDGET_CHECK / CERTIFIED |
 | `GET` | `/orgs/:orgId/payroll-runs/:runId/payslips/:position` | Single payslip (handles only) |
@@ -110,6 +112,8 @@ Auth: `Bearer` JWT from SIWE (`GET /auth/nonce?address=`, `POST /auth/verify`, `
 | `POST` | `/orgs/:orgId/invoices/batch-pay` | `{ invoiceIds, txHash }` — all must be APPROVED; atomic |
 | `GET` | `/orgs/:orgId/invoices/:invoiceId` | Includes E2EE `attachment` blob if present |
 | `POST` | `/orgs/:orgId/invoices/:invoiceId/confirm` | DRAFT → APPROVED ("Ready to pay"), sets `confirmedBy` |
+| `POST` | `/orgs/:orgId/invoices/:invoiceId/solvency-check` | `{ txHash }` on an APPROVED bill; records requestSolvencyCheck tx |
+| `POST` | `/orgs/:orgId/invoices/:invoiceId/certify-solvency` | `{ passed, txHash }`; records the 1-bit solvency outcome |
 | `POST` | `/orgs/:orgId/invoices/:invoiceId/pay` | `{ txHash }`; APPROVED → PAID |
 | `POST` | `/orgs/:orgId/invoices/:invoiceId/cancel` | `{ txHash? }` from DRAFT / APPROVED |
 
@@ -152,6 +156,7 @@ Workflow states only advance after the submitted transaction is checked against 
 | `POST …/payroll-runs` with `txHashCreated` | `RunCreated(runId)` | total gross/tax/net + within-budget handles |
 | `POST …/payroll-runs/:id/budget-check` | `BudgetCheckRequested(runId)` | `withinBudgetHandle` |
 | `POST …/payroll-runs/:id/certify` | `BudgetCertified(runId, passed)` with the same `passed` | (answer must match) |
+| `POST …/payroll-runs/:id/solvency-check` / `certify-solvency` | `SolvencyCheckRequested(runId)` / `SolvencyCertified(runId, passed)` with the same `passed` | solvency outcome + tx hashes (also projected by the indexer) |
 | `POST …/payroll-runs/:id/execute` | `RunExecuted(runId)` | executed handles, `executedAt` |
 | `POST …/payroll-runs/:id/cancel` with `txHash` | `RunCancelled(runId)` | — (a draft cancelled before any chain tx needs no hash) |
 | `POST …/invoices` with `txHashCreated` | `InvoiceCreated(invoiceId)` | amount / WHT / net handles |

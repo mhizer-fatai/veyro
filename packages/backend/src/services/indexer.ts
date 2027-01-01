@@ -277,6 +277,25 @@ async function applyPayrollEvent(
       });
       return;
     }
+    case "SolvencyCheckRequested": {
+      if (!runId) return;
+      const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
+      if (!run) return;
+      if (orgId !== undefined && orgId !== run.orgId) return;
+      await payrollRepo.updatePayrollRun(tx, run.orgId, run.id, { txHashSolvencyRequested: txHash });
+      return;
+    }
+    case "SolvencyCertified": {
+      if (!runId) return;
+      const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
+      if (!run) return;
+      if (orgId !== undefined && orgId !== run.orgId) return;
+      await payrollRepo.updatePayrollRun(tx, run.orgId, run.id, {
+        solvencyPassed: bool(payload.passed),
+        txHashSolvencyCertified: txHash,
+      });
+      return;
+    }
     case "RunExecuted": {
       if (!runId) return;
       const run = await payrollRepo.findPayrollRunByOnchainId(tx, runId);
@@ -334,6 +353,25 @@ async function applyInvoiceEvent(
         whtHandle: invoice.whtHandle ?? lower(payload.whtHandle),
         netHandle: invoice.netHandle ?? lower(payload.netHandle),
         txHashCreated: invoice.txHashCreated ?? txHash,
+      });
+      return;
+    }
+    case "SolvencyCheckRequested": {
+      if (!invoiceId) return;
+      const invoice = await invoiceRepo.findInvoiceByOnchainId(tx, invoiceId);
+      if (!invoice) return;
+      if (orgId !== undefined && orgId !== invoice.orgId) return;
+      await invoiceRepo.updateInvoice(tx, invoice.orgId, invoice.id, { txHashSolvencyRequested: txHash });
+      return;
+    }
+    case "SolvencyCertified": {
+      if (!invoiceId) return;
+      const invoice = await invoiceRepo.findInvoiceByOnchainId(tx, invoiceId);
+      if (!invoice) return;
+      if (orgId !== undefined && orgId !== invoice.orgId) return;
+      await invoiceRepo.updateInvoice(tx, invoice.orgId, invoice.id, {
+        solvencyPassed: bool(payload.passed),
+        txHashSolvencyCertified: txHash,
       });
       return;
     }

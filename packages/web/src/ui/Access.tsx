@@ -64,7 +64,20 @@ export function AccessNote({ view, checking, amounts: { readable, clear }, denie
   const session = useSession();
   const wallet = useConnectWallet();
   if (view === "public") return <p>What anyone can see on the blockchain. Amounts stay encrypted.</p>;
-  if (!address) return <div className="flex flex-wrap items-center gap-4">{wallet.hasWallet ? <><Button onClick={wallet.connect} disabled={wallet.isPending}>{PRIVY_LOGIN ? "Sign in with a passkey" : "Connect wallet"}</Button><p>{connect}</p></> : <p>Open this page in a browser with a crypto wallet to read amounts.</p>}</div>;
+  if (!address) return (
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center gap-4">
+        {wallet.hasWallet ? <><Button onClick={PRIVY_LOGIN ? wallet.signup : wallet.connect} disabled={wallet.isPending}>{PRIVY_LOGIN ? "Create a passkey wallet" : "Connect wallet"}</Button><p>{connect}</p></> : <p>Open this page in a browser with a crypto wallet to read amounts.</p>}
+      </div>
+      {PRIVY_LOGIN && (
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          <button type="button" className={`h-11 ${linkLook}`} onClick={wallet.signin} disabled={wallet.isPending}>Sign in with a passkey</button>
+          <button type="button" className={`h-11 ${linkLook}`} onClick={wallet.external} disabled={wallet.isPending}>Use my existing browser wallet</button>
+        </div>
+      )}
+      {wallet.error && <Problem>{explain(wallet.error)}</Problem>}
+    </div>
+  );
   if (checking) return <p role="status">Checking what this wallet can read</p>;
   if (readable.error) return <Problem>Could not check access. {explain(readable.error)}</Problem>;
   if (readable.handles.length === 0) return <p>This wallet has no access to these amounts. {denied}</p>;

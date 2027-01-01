@@ -76,7 +76,7 @@ export function Steps({ steps }: { steps: { name: string; done: boolean }[] }) {
 
 /** The transactions behind the steps, so anyone can check them without this app. */
 export function Proof({ txs }: { txs: RunTxs }) {
-  const names: Record<keyof RunTxs, string> = { created: "Created", checked: "Budget check", certified: "Budget answer", paid: "Payment", cancelled: "Cancelled" };
+  const names: Record<keyof RunTxs, string> = { created: "Created", checked: "Budget check", certified: "Budget answer", solvent: "Funds proof", paid: "Payment", cancelled: "Cancelled" };
   const done = (Object.keys(names) as (keyof RunTxs)[]).flatMap((key) => (txs[key] ? [{ name: names[key], hash: txs[key] }] : []));
   if (done.length === 0) return null;
   return (

@@ -21,6 +21,9 @@ export interface InvoiceRecord {
   createdBy: string | null;
   confirmedBy: string | null;
   txHashCreated: string | null;
+  solvencyPassed: boolean | null;
+  txHashSolvencyRequested: string | null;
+  txHashSolvencyCertified: string | null;
   txHashPaid: string | null;
   txHashCancelled: string | null;
   createdAt: string;
@@ -45,6 +48,9 @@ interface InvoiceRow {
   created_by: string | null;
   confirmed_by: string | null;
   tx_hash_created: string | null;
+  solvency_passed: boolean | null;
+  tx_hash_solvency_requested: string | null;
+  tx_hash_solvency_certified: string | null;
   tx_hash_paid: string | null;
   tx_hash_cancelled: string | null;
   created_at: unknown;
@@ -53,7 +59,8 @@ interface InvoiceRow {
 
 const INVOICE_COLUMNS = `id, org_id, vendor_id, onchain_invoice_id, reference_hash, invoice_number, po_number,
   to_char(due_date, 'YYYY-MM-DD') AS due_date, wht_bps, status, amount_handle, wht_handle, net_handle,
-  attachment_sha256, created_by, confirmed_by, tx_hash_created, tx_hash_paid, tx_hash_cancelled,
+  attachment_sha256, created_by, confirmed_by, tx_hash_created, solvency_passed,
+  tx_hash_solvency_requested, tx_hash_solvency_certified, tx_hash_paid, tx_hash_cancelled,
   created_at, paid_at`;
 
 function mapInvoice(row: InvoiceRow): InvoiceRecord {
@@ -75,6 +82,9 @@ function mapInvoice(row: InvoiceRow): InvoiceRecord {
     createdBy: row.created_by,
     confirmedBy: row.confirmed_by,
     txHashCreated: row.tx_hash_created,
+    solvencyPassed: row.solvency_passed,
+    txHashSolvencyRequested: row.tx_hash_solvency_requested,
+    txHashSolvencyCertified: row.tx_hash_solvency_certified,
     txHashPaid: row.tx_hash_paid,
     txHashCancelled: row.tx_hash_cancelled,
     createdAt: iso(row.created_at) ?? "",
@@ -186,6 +196,9 @@ export interface InvoicePatch {
   netHandle?: string | null;
   confirmedBy?: string | null;
   txHashCreated?: string | null;
+  solvencyPassed?: boolean | null;
+  txHashSolvencyRequested?: string | null;
+  txHashSolvencyCertified?: string | null;
   txHashPaid?: string | null;
   txHashCancelled?: string | null;
   paidAt?: string | null;
@@ -204,6 +217,9 @@ export async function updateInvoice(
   if (patch.netHandle !== undefined) columns.net_handle = patch.netHandle;
   if (patch.confirmedBy !== undefined) columns.confirmed_by = patch.confirmedBy;
   if (patch.txHashCreated !== undefined) columns.tx_hash_created = patch.txHashCreated;
+  if (patch.solvencyPassed !== undefined) columns.solvency_passed = patch.solvencyPassed;
+  if (patch.txHashSolvencyRequested !== undefined) columns.tx_hash_solvency_requested = patch.txHashSolvencyRequested;
+  if (patch.txHashSolvencyCertified !== undefined) columns.tx_hash_solvency_certified = patch.txHashSolvencyCertified;
   if (patch.txHashPaid !== undefined) columns.tx_hash_paid = patch.txHashPaid;
   if (patch.txHashCancelled !== undefined) columns.tx_hash_cancelled = patch.txHashCancelled;
   if (patch.paidAt !== undefined) columns.paid_at = patch.paidAt;
@@ -285,6 +301,7 @@ type IncomingRow = InvoiceRow & {
 const INCOMING_COLUMNS = `i.id, i.org_id, i.vendor_id, i.onchain_invoice_id, i.reference_hash, i.invoice_number,
   i.po_number, to_char(i.due_date, 'YYYY-MM-DD') AS due_date, i.wht_bps, i.status, i.amount_handle,
   i.wht_handle, i.net_handle, i.attachment_sha256, i.created_by, i.confirmed_by, i.tx_hash_created,
+  i.solvency_passed, i.tx_hash_solvency_requested, i.tx_hash_solvency_certified,
   i.tx_hash_paid, i.tx_hash_cancelled, i.created_at, i.paid_at,
   b.name AS buyer_org_name, b.username AS buyer_org_username,
   b.invoice_pay_address AS buyer_invoice_pay_address,

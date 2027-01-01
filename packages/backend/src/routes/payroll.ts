@@ -7,6 +7,8 @@ import {
   budgetCheckBody,
   cancelBody,
   certifyBudgetBody,
+  certifySolvencyBody,
+  solvencyCheckBody,
   createPayrollRunBody,
   executePayrollBody,
   listPayrollRunsQuery,
@@ -138,12 +140,50 @@ export async function payrollRoutes(app: FastifyInstance, opts: { ctx: RouteCont
   );
 
   app.post(
+    "/:runId/solvency-check",
+    {
+      preHandler: [requireAuth, ownerOnly],
+      schema: routeSchema({
+        tags: TAGS,
+        summary: "Record the requestSolvencyCheck transaction on a CERTIFIED run",
+        security: bearerSecurity,
+        params: orgRunParams,
+        body: solvencyCheckBody,
+      }),
+    },
+    async (request) => {
+      const { orgId, runId } = parseInput(orgRunParams, request.params);
+      const body = parseInput(solvencyCheckBody, request.body);
+      return controller.recordSolvencyCheck(payroll, request.auth!, orgId, runId, body);
+    },
+  );
+
+  app.post(
+    "/:runId/certify-solvency",
+    {
+      preHandler: [requireAuth, ownerOnly],
+      schema: routeSchema({
+        tags: TAGS,
+        summary: "Record the 1-bit certifySolvency outcome (passed=true reserves the gross total)",
+        security: bearerSecurity,
+        params: orgRunParams,
+        body: certifySolvencyBody,
+      }),
+    },
+    async (request) => {
+      const { orgId, runId } = parseInput(orgRunParams, request.params);
+      const body = parseInput(certifySolvencyBody, request.body);
+      return controller.recordCertifySolvency(payroll, request.auth!, orgId, runId, body);
+    },
+  );
+
+  app.post(
     "/:runId/execute",
     {
       preHandler: [requireAuth, ownerOnly],
       schema: routeSchema({
         tags: TAGS,
-        summary: "Record executePayrollRun for a CERTIFIED run with a passing budget proof",
+        summary: "Record executePayrollRun for a CERTIFIED run with passing budget and solvency proofs",
         security: bearerSecurity,
         params: orgRunParams,
         body: executePayrollBody,

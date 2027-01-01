@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.27;
 
-import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint64, euint128, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaMultiChainConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
@@ -16,10 +16,13 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
  *         - The owner drafts payroll runs with FHE-encrypted gross salaries.
  *         - Statutory withholding (PAYE) and net pay are computed homomorphically on-chain.
  *         - The owner certifies a public 1-bit "within budget" proof (KMS-signed) before payout.
+ *         - Before execution, a public 1-bit solvency certificate proves the encrypted vault
+ *           balance covers this run's gross total plus all active reservations and tax escrow.
+ *           A passing certificate reserves the gross total, so concurrent runs cannot spend
+ *           the same encrypted balance and ERC-7984 cannot silently transfer zero for a
+ *           certified run (absent a non-conforming payment token).
  *         - On execution, encrypted net pay is transferred via the ERC-7984 payment token and withheld
- *           tax is accumulated in an encrypted statutory tax escrow ledger. ERC-7984 transfers
- *           silently transfer zero when the vault balance is short; this contract does not yet
- *           have an on-chain solvency certificate, so clients must check gross funds first.
+ *           tax is accumulated in an encrypted statutory tax escrow ledger.
  *         - The owner may pause new runs and payouts in an emergency; pausing never blocks cancellation.
  *
  * @dev    Addresses, timestamps, run IDs and ciphertext handles are public; all monetary values
@@ -41,6 +44,12 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
 
     /// @notice Encrypted per-cycle payroll budget cap set by the owner.
     euint64 private _budgetCap;
+
+    /// @notice Encrypted gross total reserved by solvency-certified, unexecuted runs.
+    euint64 private _reservedGross;
+
+    /// @notice Monotonic epoch binding pending solvency certificates to reservation state.
+    uint64 private _solvencyEpoch;
 
     enum RunStatus {
         NONE,
@@ -73,6 +82,13 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         euint64 totalTax;
         euint64 totalNet;
         ebool withinBudget;
+        bool solvencyCheckRequested;
+        bool solvencyCertified;
+        bool solvencyPassed;
+        bool reservationActive;
+        uint64 solvencyEpoch;
+        ebool solvent;
+        euint128 totalGross128;
     }
 
     mapping(bytes32 runId => PayrollRun) private _runs;
@@ -97,6 +113,8 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
     );
     event BudgetCheckRequested(bytes32 indexed runId, bytes32 withinBudgetHandle, uint64 timestamp);
     event BudgetCertified(bytes32 indexed runId, bool passed, uint64 timestamp);
+    event SolvencyCheckRequested(bytes32 indexed runId, bytes32 solventHandle, uint64 epoch, uint64 timestamp);
+    event SolvencyCertified(bytes32 indexed runId, bool passed, uint64 epoch, uint64 timestamp);
     event RunExecuted(
         bytes32 indexed runId,
         uint256 indexed payslipCount,
@@ -133,6 +151,9 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
     error ZeroRunId();
     error ZeroRecipient();
     error BpsTooHigh(uint16 bps);
+    error SolvencyNotPassed();
+    error StaleSolvencyCertificate();
+    error SolvencyAlreadyReserved();
 
     constructor(IERC7984 paymentToken_, address initialOwner) Ownable(initialOwner) {
         if (address(paymentToken_) == address(0)) revert ZeroToken();
@@ -141,6 +162,9 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         _taxEscrow = FHE.asEuint64(0);
         FHE.allowThis(_taxEscrow);
         FHE.allow(_taxEscrow, initialOwner);
+        _reservedGross = FHE.asEuint64(0);
+        FHE.allowThis(_reservedGross);
+        FHE.allow(_reservedGross, initialOwner);
     }
 
     // ---------------------------------------------------------------------
@@ -270,11 +294,83 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
         emit BudgetCertified(runId, passed, uint64(block.timestamp));
     }
 
+    /**
+     * @notice Requests public decryption of the 1-bit solvency check for a budget-certified run.
+     * @dev The encrypted check is `balance >= totalGross + reservedGross + taxEscrow`, computed
+     *      in euint128 so the sum cannot wrap. It may be re-requested after a false certificate
+     *      (e.g. after funding) or to supersede a pending certificate made stale by another
+     *      reservation. The payment token grants this vault ACL on its own balance handle when
+     *      it credits the vault; an unfunded vault's uninitialized handle is treated as zero.
+     */
+    function requestSolvencyCheck(bytes32 runId) external onlyOwner {
+        PayrollRun storage run = _runs[runId];
+        if (run.status != RunStatus.CERTIFIED) revert BadStatus();
+        if (run.reservationActive) revert SolvencyAlreadyReserved();
+
+        euint128 required = FHE.add(
+            FHE.add(run.totalGross128, _reservedGross),
+            _taxEscrow
+        );
+        ebool ok = FHE.le(required, FHE.asEuint128(paymentToken.confidentialBalanceOf(address(this))));
+        FHE.allowThis(ok);
+        FHE.allow(ok, owner());
+        FHE.makePubliclyDecryptable(ok);
+
+        run.solvencyCheckRequested = true;
+        run.solvencyCertified = false;
+        run.solvencyPassed = false;
+        run.solvencyEpoch = _solvencyEpoch;
+        run.solvent = ok;
+        emit SolvencyCheckRequested(runId, ebool.unwrap(ok), _solvencyEpoch, uint64(block.timestamp));
+    }
+
+    /**
+     * @notice Verifies the KMS-signed solvency bit. A passing certificate atomically reserves
+     *         the run's gross total and advances the epoch, invalidating every other pending
+     *         certificate computed against the previous reservation total.
+     */
+    function certifySolvency(bytes32 runId, bool passed, bytes calldata decryptionProof) external onlyOwner {
+        PayrollRun storage run = _runs[runId];
+        if (run.status != RunStatus.CERTIFIED) revert BadStatus();
+        if (!run.solvencyCheckRequested) revert NotRequested();
+        if (run.solvencyCertified) revert AlreadyCertified();
+        if (run.solvencyEpoch != _solvencyEpoch) revert StaleSolvencyCertificate();
+
+        bytes32[] memory handles = new bytes32[](1);
+        handles[0] = ebool.unwrap(run.solvent);
+        FHE.checkSignatures(handles, abi.encode(passed), decryptionProof);
+
+        run.solvencyCertified = true;
+        run.solvencyPassed = passed;
+        if (passed) {
+            // Passing implies totalGross128 <= balance <= type(uint64).max, so the
+            // euint64 totalGross is exact (no wrap) and the reservation cannot overflow:
+            // reservedGross + totalGross <= balance - taxEscrow.
+            run.reservationActive = true;
+            _reservedGross = FHE.add(_reservedGross, run.totalGross);
+            FHE.allowThis(_reservedGross);
+            FHE.allow(_reservedGross, owner());
+            ++_solvencyEpoch;
+        }
+        emit SolvencyCertified(runId, passed, run.solvencyEpoch, uint64(block.timestamp));
+    }
+
     /// @notice Executes a certified payroll run: transfers encrypted net pay and books the tax escrow.
     function executePayrollRun(bytes32 runId) external onlyOwner whenNotPaused {
         PayrollRun storage run = _runs[runId];
         if (run.status != RunStatus.CERTIFIED) revert BadStatus();
         if (!run.budgetCertified || !run.budgetPassed) revert BudgetNotPassed();
+        if (!run.solvencyCertified || !run.solvencyPassed || !run.reservationActive) {
+            revert SolvencyNotPassed();
+        }
+
+        // Consume the reservation before paying: balance falls by totalNet while
+        // tax escrow rises by totalTax, preserving balance >= reserved + escrow.
+        run.reservationActive = false;
+        _reservedGross = FHE.sub(_reservedGross, run.totalGross);
+        FHE.allowThis(_reservedGross);
+        FHE.allow(_reservedGross, owner());
+        ++_solvencyEpoch;
 
         run.status = RunStatus.EXECUTED;
         run.executedAt = uint64(block.timestamp);
@@ -311,6 +407,13 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
     function cancelRun(bytes32 runId) external onlyOwner {
         PayrollRun storage run = _runs[runId];
         if (run.status != RunStatus.CREATED && run.status != RunStatus.CERTIFIED) revert BadStatus();
+        if (run.reservationActive) {
+            run.reservationActive = false;
+            _reservedGross = FHE.sub(_reservedGross, run.totalGross);
+            FHE.allowThis(_reservedGross);
+            FHE.allow(_reservedGross, owner());
+            ++_solvencyEpoch;
+        }
         run.status = RunStatus.CANCELLED;
         emit RunCancelled(runId, uint64(block.timestamp));
     }
@@ -371,6 +474,21 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
     /// @notice Returns the encrypted `withinBudget` boolean handle for KMS public decryption.
     function withinBudget(bytes32 runId) external view returns (ebool) {
         return _runs[runId].withinBudget;
+    }
+
+    /// @notice Returns the encrypted solvency boolean handle for KMS public decryption.
+    function solvent(bytes32 runId) external view returns (ebool) {
+        return _runs[runId].solvent;
+    }
+
+    /// @notice Returns the encrypted gross total reserved by certified unexecuted runs.
+    function getReservedGross() external view returns (euint64) {
+        return _reservedGross;
+    }
+
+    /// @notice Returns the current solvency/reservation epoch.
+    function solvencyEpoch() external view returns (uint64) {
+        return _solvencyEpoch;
     }
 
     // ---------------------------------------------------------------------
@@ -434,6 +552,7 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
 
         PayrollRun storage run = _runs[runId];
         run.totalGross = FHE.add(run.totalGross, gross);
+        run.totalGross128 = FHE.add(run.totalGross128, gross);
         run.totalTax = FHE.add(run.totalTax, tax);
         run.totalNet = FHE.add(run.totalNet, net);
     }
@@ -453,6 +572,8 @@ contract VeyroPayrollVault is Ownable, Pausable, ZamaMultiChainConfig, IERC7984R
 
         FHE.allowThis(run.totalGross);
         FHE.allow(run.totalGross, owner());
+        FHE.allowThis(run.totalGross128);
+        FHE.allow(run.totalGross128, owner());
         FHE.allowThis(run.totalTax);
         FHE.allow(run.totalTax, owner());
         FHE.allowThis(run.totalNet);

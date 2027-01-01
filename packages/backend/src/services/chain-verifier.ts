@@ -56,6 +56,8 @@ export interface ChainVerifier {
   verifyPayrollRunCreated(txHash: string, vault: string, runId: string): Promise<PayrollRunCreatedEvent>;
   verifyBudgetCheckRequested(txHash: string, vault: string, runId: string): Promise<{ withinBudgetHandle?: string }>;
   verifyBudgetCertified(txHash: string, vault: string, runId: string, passed: boolean): Promise<void>;
+  verifySolvencyCheckRequested(txHash: string, vault: string, kind: VaultKind, id: string): Promise<void>;
+  verifySolvencyCertified(txHash: string, vault: string, kind: VaultKind, id: string, passed: boolean): Promise<void>;
   verifyRunExecuted(txHash: string, vault: string, runId: string): Promise<PayrollRunExecutedEvent>;
   verifyRunCancelled(txHash: string, vault: string, runId: string): Promise<void>;
   verifyInvoiceCreated(txHash: string, vault: string, invoiceId: string): Promise<InvoiceCreatedEvent>;
@@ -73,6 +75,8 @@ export function createPermissiveChainVerifier(): ChainVerifier {
       return {};
     },
     async verifyBudgetCertified() {},
+    async verifySolvencyCheckRequested() {},
+    async verifySolvencyCertified() {},
     async verifyRunExecuted() {
       return {};
     },
@@ -221,6 +225,20 @@ export function createViemChainVerifier(options: { rpcUrl?: string } = {}): Chai
       if (actual !== passed) {
         throw new BadRequestError(
           `Transaction ${txHash} certified passed=${actual} on-chain, which does not match the submitted answer`,
+        );
+      }
+    },
+
+    async verifySolvencyCheckRequested(txHash, vault, kind, id) {
+      find(await vaultLogs(txHash, vault, kind), "SolvencyCheckRequested", kind === "payroll" ? "runId" : "invoiceId", id, txHash, "SolvencyCheckRequested");
+    },
+
+    async verifySolvencyCertified(txHash, vault, kind, id, passed) {
+      const log = find(await vaultLogs(txHash, vault, kind), "SolvencyCertified", kind === "payroll" ? "runId" : "invoiceId", id, txHash, "SolvencyCertified");
+      const actual = log.args.passed === true || log.args.passed === "true";
+      if (actual !== passed) {
+        throw new BadRequestError(
+          `Transaction ${txHash} certified solvency passed=${actual} on-chain, which does not match the submitted answer`,
         );
       }
     },

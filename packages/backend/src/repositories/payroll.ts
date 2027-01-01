@@ -21,12 +21,15 @@ export interface PayrollRunRecord {
   totalNetHandle: string | null;
   withinBudgetHandle: string | null;
   budgetPassed: boolean | null;
+  solvencyPassed: boolean | null;
   taxEscrowHandle: string | null;
   createdBy: string | null;
   confirmedBy: string | null;
   txHashCreated: string | null;
   txHashBudgetRequested: string | null;
   txHashBudgetCertified: string | null;
+  txHashSolvencyRequested: string | null;
+  txHashSolvencyCertified: string | null;
   txHashExecuted: string | null;
   txHashCancelled: string | null;
   createdAt: string;
@@ -60,12 +63,15 @@ interface PayrollRunRow {
   total_net_handle: string | null;
   within_budget_handle: string | null;
   budget_passed: boolean | null;
+  solvency_passed: boolean | null;
   tax_escrow_handle: string | null;
   created_by: string | null;
   confirmed_by: string | null;
   tx_hash_created: string | null;
   tx_hash_budget_requested: string | null;
   tx_hash_budget_certified: string | null;
+  tx_hash_solvency_requested: string | null;
+  tx_hash_solvency_certified: string | null;
   tx_hash_executed: string | null;
   tx_hash_cancelled: string | null;
   created_at: unknown;
@@ -88,8 +94,9 @@ interface PayslipRow {
 
 const RUN_COLUMNS = `id, org_id, onchain_run_id, label, to_char(period_start, 'YYYY-MM-DD') AS period_start,
   to_char(period_end, 'YYYY-MM-DD') AS period_end, status, total_gross_handle, total_tax_handle,
-  total_net_handle, within_budget_handle, budget_passed, tax_escrow_handle, created_by, confirmed_by,
-  tx_hash_created, tx_hash_budget_requested, tx_hash_budget_certified, tx_hash_executed,
+  total_net_handle, within_budget_handle, budget_passed, solvency_passed, tax_escrow_handle, created_by, confirmed_by,
+  tx_hash_created, tx_hash_budget_requested, tx_hash_budget_certified, tx_hash_solvency_requested,
+  tx_hash_solvency_certified, tx_hash_executed,
   tx_hash_cancelled, created_at, updated_at, executed_at`;
 
 const PAYSLIP_COLUMNS = `id, run_id, employee_id, wallet_address, position, tax_bps, gross_handle,
@@ -109,12 +116,15 @@ function mapRun(row: PayrollRunRow): PayrollRunRecord {
     totalNetHandle: row.total_net_handle,
     withinBudgetHandle: row.within_budget_handle,
     budgetPassed: row.budget_passed,
+    solvencyPassed: row.solvency_passed,
     taxEscrowHandle: row.tax_escrow_handle,
     createdBy: row.created_by,
     confirmedBy: row.confirmed_by,
     txHashCreated: row.tx_hash_created,
     txHashBudgetRequested: row.tx_hash_budget_requested,
     txHashBudgetCertified: row.tx_hash_budget_certified,
+    txHashSolvencyRequested: row.tx_hash_solvency_requested,
+    txHashSolvencyCertified: row.tx_hash_solvency_certified,
     txHashExecuted: row.tx_hash_executed,
     txHashCancelled: row.tx_hash_cancelled,
     createdAt: iso(row.created_at) ?? "",
@@ -234,11 +244,14 @@ export interface PayrollRunPatch {
   totalNetHandle?: string | null;
   withinBudgetHandle?: string | null;
   budgetPassed?: boolean | null;
+  solvencyPassed?: boolean | null;
   taxEscrowHandle?: string | null;
   confirmedBy?: string | null;
   txHashCreated?: string | null;
   txHashBudgetRequested?: string | null;
   txHashBudgetCertified?: string | null;
+  txHashSolvencyRequested?: string | null;
+  txHashSolvencyCertified?: string | null;
   txHashExecuted?: string | null;
   txHashCancelled?: string | null;
   executedAt?: string | null;
@@ -260,11 +273,14 @@ export async function updatePayrollRun(
   if (patch.totalNetHandle !== undefined) columns.total_net_handle = patch.totalNetHandle;
   if (patch.withinBudgetHandle !== undefined) columns.within_budget_handle = patch.withinBudgetHandle;
   if (patch.budgetPassed !== undefined) columns.budget_passed = patch.budgetPassed;
+  if (patch.solvencyPassed !== undefined) columns.solvency_passed = patch.solvencyPassed;
   if (patch.taxEscrowHandle !== undefined) columns.tax_escrow_handle = patch.taxEscrowHandle;
   if (patch.confirmedBy !== undefined) columns.confirmed_by = patch.confirmedBy;
   if (patch.txHashCreated !== undefined) columns.tx_hash_created = patch.txHashCreated;
   if (patch.txHashBudgetRequested !== undefined) columns.tx_hash_budget_requested = patch.txHashBudgetRequested;
   if (patch.txHashBudgetCertified !== undefined) columns.tx_hash_budget_certified = patch.txHashBudgetCertified;
+  if (patch.txHashSolvencyRequested !== undefined) columns.tx_hash_solvency_requested = patch.txHashSolvencyRequested;
+  if (patch.txHashSolvencyCertified !== undefined) columns.tx_hash_solvency_certified = patch.txHashSolvencyCertified;
   if (patch.txHashExecuted !== undefined) columns.tx_hash_executed = patch.txHashExecuted;
   if (patch.txHashCancelled !== undefined) columns.tx_hash_cancelled = patch.txHashCancelled;
   if (patch.executedAt !== undefined) columns.executed_at = patch.executedAt;

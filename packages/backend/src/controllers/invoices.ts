@@ -34,6 +34,14 @@ export async function confirmInvoice(
   return { invoice: await service.confirmInvoice(auth, membership, invoiceId) };
 }
 
+export async function recordSolvencyCheck(service: InvoicesService, auth: AuthContext, orgId: string, invoiceId: string, body: { txHash: string }) {
+  return { invoice: await service.recordSolvencyCheck(auth, orgId, invoiceId, body) };
+}
+
+export async function recordCertifySolvency(service: InvoicesService, auth: AuthContext, orgId: string, invoiceId: string, body: { passed: boolean; txHash: string }) {
+  return { invoice: await service.recordCertifySolvency(auth, orgId, invoiceId, body) };
+}
+
 export async function payInvoice(
   service: InvoicesService,
   auth: AuthContext,

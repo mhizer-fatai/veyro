@@ -108,7 +108,7 @@ function Opening({ children }: { children: ReactNode }) {
 /** Everything the app does: passkey sign-in and sponsored fees first, then the money features. */
 type Feature = { icon: LucideIcon; title: string; text: string; kind?: "lead" | "wide" };
 const features: Feature[] = [
-  { icon: ScanFace, kind: "lead", title: "Sign in with a passkey", text: "No browser wallet, no seed phrase, no extension. Your fingerprint, Face ID or device PIN creates a secure wallet right in the browser, and one free signature signs you in." },
+  { icon: ScanFace, kind: "lead", title: "Sign in with a passkey", text: "No browser wallet, no seed phrase, no extension. Your fingerprint, Face ID or device PIN creates a secure wallet for you, and one free signature signs you in." },
   { icon: Zap, kind: "lead", title: "Veyro pays the network fee", text: "Your wallet never needs test BNB. On the first payment it is upgraded in place to a smart account, and Veyro covers every network fee after that." },
   { icon: Lock, title: "Encrypted payroll", text: "Type each gross salary; the browser encrypts it before anything is sent. Tax, net pay and totals are worked out on encrypted numbers, and each employee decrypts only their own payslip." },
   { icon: ShieldCheck, title: "A budget check that reveals one bit", text: "Set an encrypted cap per run. The contract answers only whether the run fits — yes or no — without opening the total or the cap." },
@@ -313,7 +313,7 @@ function Contracts() {
 
 const questions = [
   ["Can I pay real salaries with it today?", "No. Veyro runs on a test network, with test money that has no value. The contracts have not been audited."],
-  ["Do I need a browser wallet or test BNB?", "No. Continue with a passkey (fingerprint, Face ID or your device PIN) and Veyro creates a wallet for you in the browser — nothing to install. Network fees on this test network are paid for you, so you never need test BNB."],
+  ["Do I need a browser wallet or test BNB?", "No. Continue with a passkey (fingerprint, Face ID or your device PIN) and Veyro creates a Privy wallet for you — nothing to install. Already have a browser wallet? You can connect that instead. Network fees on this test network are paid for you, so you never need test BNB."],
   ["What can the public see?", "The payroll's name, each wallet, each tax rate, whether the total was under the cap, and that people were paid. No amounts."],
   ["Who can read a salary?", "The person who earns it and the business that pays it. Each unlocks it with a signature in their own wallet."],
   ["How do I pay another business?", "Add it as a business partner with its business username. It then sees your bills under Get paid, and reads the amounts with its own wallet."],

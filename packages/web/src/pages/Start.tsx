@@ -8,7 +8,7 @@ import { codeOf } from "../lib/api";
 import { countries } from "../lib/countries";
 import { useLeaveWallet } from "../lib/gasless";
 import { shorten } from "../lib/payroll";
-import { PRIVY_LOGIN, SPONSORED_GAS } from "../lib/privy";
+import { PRIVY_LOGIN, SPONSORED_GAS, SPONSORSHIP_CONFIG_ERROR } from "../lib/privy";
 import { explain } from "../lib/tx";
 import { cleanUsername, inviteTokenFromHash, usernameProblem } from "../lib/username";
 import { Button, buttonLook, Field, Handle, Problem } from "../ui";
@@ -56,7 +56,7 @@ function Choose() {
     <>
       <h1>How will you use Veyro?</h1>
       <Choices onPick={(to, event) => link(to, "match")(event)} />
-      {!login && <div className="start-more"><SignIn quiet mode="signin">I already have an account</SignIn></div>}
+      {!login && <div className="start-more grid justify-items-center gap-1"><SignIn quiet mode="signin">I already have an account</SignIn>{PRIVY_LOGIN && <SignIn quiet mode="external">Use my existing browser wallet</SignIn>}</div>}
     </>
   );
 }
@@ -69,24 +69,28 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
  * Creates a passkey wallet (or signs in with one already on this device), then asks for the
  * sign-in signature by itself. Someone who closes the passkey prompt finds the button again.
  */
-function SignIn({ children, quiet, mode = "signup" }: { children: string; quiet?: boolean; mode?: "signup" | "signin" }) {
+function SignIn({ children, quiet, mode = "signup" }: { children: string; quiet?: boolean; mode?: "signup" | "signin" | "external" }) {
   const { address } = useConnection();
   const wallet = useConnectWallet();
   const { signIn, isPending, error } = useSignIn();
   const [next, setNext] = useState(false);
+  const kindMatches = !PRIVY_LOGIN || (mode === "external" ? wallet.kind === "external" : wallet.kind === "passkey");
   useEffect(() => {
-    if (!next || !address) return;
+    // Wait for the wallet kind that was asked for: signing in on the previously
+    // connected wallet would open the wrong account.
+    if (!next || !address || !kindMatches) return;
     setNext(false);
     signIn();
-  }, [next, address, signIn]);
+  }, [next, address, kindMatches, signIn]);
+  if (mode === "external" && !wallet.hasExternal) return quiet ? null : <p className="font-medium">No browser wallet found. Continue with a passkey, or open this page in a browser with a crypto wallet, like MetaMask.</p>;
   if (!wallet.hasWallet) return quiet ? null : <p className="font-medium">Open this page in a browser with a crypto wallet, like MetaMask.</p>;
   const problem = wallet.error ?? error;
   const go = () => {
-    if (address) return signIn();
+    if (address && kindMatches) return signIn();
     setNext(true);
-    if (mode === "signin") wallet.signin(); else wallet.signup();
+    if (mode === "signin") wallet.signin(); else if (mode === "external") wallet.external(); else wallet.signup();
   };
-  const waiting = PRIVY_LOGIN ? (mode === "signin" ? "Waiting for your passkey" : "Creating your passkey") : "Check your wallet";
+  const waiting = mode === "external" || !PRIVY_LOGIN ? "Check your wallet" : mode === "signin" ? "Waiting for your passkey" : "Creating your passkey";
   const text = wallet.isPending ? waiting : isPending ? "Sign in your wallet" : quiet ? children : address ? "Sign in" : children;
   return (
     <>
@@ -102,7 +106,9 @@ function Connect({ as, claiming }: { as: Side; claiming: string }) {
     <Card title="Connect your wallet">
       <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Your passkey creates the wallet — no app, no seed phrase. Veyro pays the network fee, so you need no test BNB." : PRIVY_LOGIN ? "Your passkey creates the wallet — no app, no seed phrase. One free signature signs you in." : "One free signature signs you in. It cannot move money."}</p>
       <SignIn>{PRIVY_LOGIN ? "Continue with a passkey" : "Connect wallet"}</SignIn>
-      {PRIVY_LOGIN && <div className="mt-3 text-center"><SignIn quiet mode="signin">I already have a wallet on this device</SignIn></div>}
+      {PRIVY_LOGIN && <div className="mt-3 grid justify-items-center gap-1"><SignIn quiet mode="signin">I already have a passkey on this device</SignIn><SignIn quiet mode="external">Use my existing browser wallet</SignIn></div>}
+      {PRIVY_LOGIN && <p className="mt-3 text-center text-sm text-muted">A browser wallet keeps its existing Veyro account and pays its own test BNB.</p>}
+      {SPONSORSHIP_CONFIG_ERROR && <div className="mt-4"><Problem>{SPONSORSHIP_CONFIG_ERROR}</Problem></div>}
       <Change as={as} />
     </Card>
   );

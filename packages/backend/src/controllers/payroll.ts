@@ -50,6 +50,14 @@ export async function recordCertifyBudget(
   return { run: await service.recordCertify(auth, orgId, runId, body) };
 }
 
+export async function recordSolvencyCheck(service: PayrollService, auth: AuthContext, orgId: string, runId: string, body: { txHash: string }) {
+  return { run: await service.recordSolvencyCheck(auth, orgId, runId, body) };
+}
+
+export async function recordCertifySolvency(service: PayrollService, auth: AuthContext, orgId: string, runId: string, body: { passed: boolean; txHash: string }) {
+  return { run: await service.recordCertifySolvency(auth, orgId, runId, body) };
+}
+
 export async function recordExecutePayroll(
   service: PayrollService,
   auth: AuthContext,

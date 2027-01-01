@@ -48,6 +48,13 @@ export const certifyBudgetBody = z.object({
   withinBudgetHandle: bytes32Schema.optional(),
 });
 
+export const solvencyCheckBody = z.object({ txHash: bytes32Schema });
+
+export const certifySolvencyBody = z.object({
+  passed: z.boolean(),
+  txHash: bytes32Schema,
+});
+
 export const executePayrollBody = z.object({
   txHash: bytes32Schema,
   taxEscrowHandle: bytes32Schema.optional(),
