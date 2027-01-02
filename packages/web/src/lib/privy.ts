@@ -39,16 +39,16 @@ export const SPONSORED_GAS = sponsorship.sponsored;
 export const SPONSORSHIP_CONFIG_ERROR = sponsorship.configError;
 
 /**
- * Privy settings: passkey first (it creates the embedded wallet whose fees are sponsored),
- * with an external browser wallet as a secondary way in, so existing wallet owners are not
- * locked out and there is a path in if passkeys are unavailable. An external-wallet login
- * does not create an embedded wallet (`users-without-wallets`), so the address the person
- * connected stays the account. Confirmations stay inside Veyro's own screens.
+ * Privy settings: passkey only. The passkey creates the embedded wallet whose fees are
+ * sponsored; there is no browser-wallet sign-in. `users-without-wallets` plus the manual
+ * creation in gasless.tsx means a restored session that only has an old external wallet is
+ * signed out with a message instead of being silently switched to a new embedded address.
+ * Confirmations stay inside Veyro's own screens.
  */
 export const privyConfig: PrivyClientConfig = {
   defaultChain: bscTestnet,
   supportedChains: [bscTestnet],
-  loginMethods: ["passkey", "wallet"],
+  loginMethods: ["passkey"],
   embeddedWallets: {
     ethereum: { createOnLogin: "users-without-wallets" },
     showWalletUIs: false,

@@ -4,7 +4,7 @@ import { BaseError, InsufficientFundsError, UserRejectedRequestError, type Hex }
 import { usePublicClient, useConnection, useSwitchChain, useWriteContract } from "wagmi";
 import { CHAIN_ID } from "./chain";
 import { SponsoredSendError, useSponsoredGas, type ContractCall } from "./gasless";
-import { sponsoredFallback } from "./wallet-choice";
+import { sponsoredFallback } from "./passkey-wallet";
 
 const NO_FEE = "This wallet needs test BNB for the network fee. You can claim some from the BNB Chain faucet in Settings.";
 const NO_SPONSOR = "Veyro could not cover the network fee this time, and this wallet does not hold enough test BNB to pay it directly. Nothing was sent. Claim test BNB from the faucet in Settings, or try again in a moment.";

@@ -8,7 +8,7 @@ import { useAccount, useChange, useSignIn, type Company } from "../lib/account";
 import { codeOf } from "../lib/api";
 import { useLeaveWallet, useSponsoredGas, useWalletActions } from "../lib/gasless";
 import { SPONSORSHIP_CONFIG_ERROR } from "../lib/privy";
-import { delegationTarget } from "../lib/wallet-choice";
+import { delegationTarget } from "../lib/passkey-wallet";
 import { BNB_FAUCET_URL, VEYRO_VAULTS } from "../lib/links";
 import { explain } from "../lib/tx";
 import { cleanUsername, usernameProblem } from "../lib/username";
@@ -75,7 +75,7 @@ function Profile({ company }: { company: Company }) {
   );
 }
 
-/** A passkey wallet's network fees are paid by Veyro (Pimlico); other wallets pay in test BNB. */
+/** A passkey wallet's network fees are paid by Veyro (Pimlico) when sponsorship is configured. */
 function Fees({ address }: { address: `0x${string}` }) {
   const sponsored = useSponsoredGas();
   const balance = useBalance({ address, chainId: CHAIN_ID });
@@ -90,11 +90,11 @@ function Fees({ address }: { address: `0x${string}` }) {
   );
 }
 
-/** Which wallet is active, so a passkey address is never confused with a browser wallet. */
+/** Sign-in is passkey only. */
 function WalletKind() {
   const actions = useWalletActions();
-  if (!actions?.kind) return null;
-  return <Line icon={WalletIcon} name="Sign-in">{actions.kind === "passkey" ? "Passkey wallet (fees can be sponsored)" : "Browser wallet (pays its own test BNB)"}</Line>;
+  if (!actions?.isPasskeyWallet) return null;
+  return <Line icon={WalletIcon} name="Sign-in">Passkey wallet (fees can be sponsored)</Line>;
 }
 
 /** EIP-7702 delegation state, with the way out. Delegation is permanent until revoked. */

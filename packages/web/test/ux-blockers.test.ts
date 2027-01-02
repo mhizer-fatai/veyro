@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { invoicePayAbi, payrollVaultAbi } from "../src/generated/abi";
 import { resolveSponsorship } from "../src/lib/privy";
 import { classifySolvencyProbe, legacyPaymentDecision, legacyVaultAbi, withSolvencyDefaults } from "../src/lib/solvency";
-import { activeWalletKind, chooseActiveWallet, delegationTarget, sponsoredFallback } from "../src/lib/wallet-choice";
+import { delegationTarget, isPasskeyAddress, passkeySessionState, passkeyWallet, sponsoredFallback } from "../src/lib/passkey-wallet";
 
 describe("sponsorship policy gating", () => {
   it("sponsors only with app ID, key and policy", () => {
@@ -20,22 +20,23 @@ describe("sponsorship policy gating", () => {
   });
 });
 
-describe("wallet selection", () => {
+describe("passkey-only wallet selection", () => {
   const embedded = { address: "0xAAA", walletClientType: "privy" };
   const external = { address: "0xBBB", walletClientType: "metamask" };
-  it("keeps the explicitly chosen wallet active", () => {
-    expect(chooseActiveWallet([embedded, external], "external")).toBe(external);
-    expect(chooseActiveWallet([external, embedded], "passkey")).toBe(embedded);
-    expect(chooseActiveWallet([external], "passkey")).toBeUndefined();
+  it("only ever selects the embedded passkey wallet", () => {
+    expect(passkeyWallet([external, embedded])).toBe(embedded);
+    expect(passkeyWallet([external])).toBeUndefined();
+    expect(passkeyWallet([])).toBeUndefined();
   });
-  it("prefers the passkey wallet with no choice yet", () => {
-    expect(chooseActiveWallet([external, embedded], null)).toBe(embedded);
-    expect(chooseActiveWallet([external], null)).toBe(external);
+  it("recognises the passkey address and no other", () => {
+    expect(isPasskeyAddress([embedded, external], "0xaaa")).toBe(true);
+    expect(isPasskeyAddress([embedded, external], "0xbbb")).toBe(false);
+    expect(isPasskeyAddress([external], "0xbbb")).toBe(false);
   });
-  it("names the active kind by address", () => {
-    expect(activeWalletKind([embedded, external], "0xbbb")).toBe("external");
-    expect(activeWalletKind([embedded, external], "0xaaa")).toBe("passkey");
-    expect(activeWalletKind([embedded], "0xccc")).toBeUndefined();
+  it("signs out an external-only restored session instead of switching address", () => {
+    expect(passkeySessionState([external])).toBe("external-only");
+    expect(passkeySessionState([external, embedded])).toBe("embedded");
+    expect(passkeySessionState([])).toBe("needs-wallet");
   });
 });
 

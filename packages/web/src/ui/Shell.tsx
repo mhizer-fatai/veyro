@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Link, Navigate, Outlet, useLocation } from "react-router";
-import { useConnect, useConnection, useConnectors } from "wagmi";
+import { useConnection } from "wagmi";
 import { useAccount, type Side } from "../lib/account";
 import { useWalletActions } from "../lib/gasless";
 import { explain } from "../lib/tx";
@@ -9,20 +9,14 @@ import { Button, buttonLook, Problem } from "./index";
 import { SideNav } from "./SideNav";
 
 export function useConnectWallet() {
-  const connect = useConnect();
-  const [connector] = useConnectors();
   const actions = useWalletActions();
-  // With Privy: `signup` creates a new passkey wallet, `signin` signs in with a passkey
-  // already on this device, and `external` connects an existing browser wallet as a
-  // secondary path (existing owners, or when passkeys are unavailable). `connect` is the
-  // existing-holder path for pages that only need a wallet to unlock amounts.
-  // Without Privy, every one of them connects the browser wallet as before.
-  const hasExternal = typeof window !== "undefined" && "ethereum" in window;
+  // Passkey only: `signup` creates a new passkey wallet, `signin`/`connect` sign in with
+  // a passkey already on this device. Without a Privy app ID there is no sign-in path.
   if (actions) {
-    return { hasWallet: true, hasExternal, kind: actions.kind, isPending: actions.busy, error: actions.error, signup: actions.signup, signin: actions.login, external: actions.external, connect: actions.login };
+    return { hasWallet: true, isPasskeyWallet: actions.isPasskeyWallet, isPending: actions.busy, error: actions.error, signup: actions.signup, signin: actions.login, connect: actions.login };
   }
-  const injected = () => { if (connector) connect.mutate({ connector }); };
-  return { hasWallet: hasExternal, hasExternal, kind: hasExternal ? ("external" as const) : undefined, isPending: connect.isPending, error: connect.error, signup: injected, signin: injected, external: injected, connect: injected };
+  const unavailable = () => {};
+  return { hasWallet: false, isPasskeyWallet: false, isPending: false, error: null, signup: unavailable, signin: unavailable, connect: unavailable };
 }
 
 const isRecord = (path: string) => /^\/app\/(run|bills)\/0x/i.test(path);

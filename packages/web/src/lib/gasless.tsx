@@ -1,4 +1,4 @@
-import { useConnectWallet, useCreateWallet, useLoginWithPasskey, usePrivy, useSign7702Authorization, useSignupWithPasskey, useWallets } from "@privy-io/react-auth";
+import { useCreateWallet, useLoginWithPasskey, usePrivy, useSign7702Authorization, useSignupWithPasskey, useWallets } from "@privy-io/react-auth";
 import { useSetActiveWallet } from "@privy-io/wagmi";
 import { createSmartAccountClient } from "permissionless";
 import { to7702SimpleSmartAccount } from "permissionless/accounts";
@@ -10,7 +10,7 @@ import { bscTestnet } from "viem/chains";
 import { useConnection, useDisconnect, usePublicClient, useWalletClient } from "wagmi";
 import { CHAIN_ID } from "./chain";
 import { PIMLICO_API_KEY, PIMLICO_POLICY_ID, SPONSORED_GAS } from "./privy";
-import { activeWalletKind, chooseActiveWallet, delegationTarget, isEmbeddedWallet, type SponsoredFailurePhase, type WalletKind } from "./wallet-choice";
+import { delegationTarget, isPasskeyAddress, passkeySessionState, passkeyWallet, type SponsoredFailurePhase } from "./passkey-wallet";
 
 /** A contract call as the pages write it: the same shape wagmi's writeContract takes. */
 export type ContractCall = { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] };
@@ -48,10 +48,8 @@ type WalletActions = {
   signup: () => void;
   /** Signs in with a passkey already on this device. */
   login: () => void;
-  /** Connects an existing external browser wallet instead (it pays its own test BNB). */
-  external: () => void;
-  /** Which kind of wallet is active now, when one is connected. */
-  kind: WalletKind | undefined;
+  /** True when the connected address is the passkey embedded wallet. */
+  isPasskeyWallet: boolean;
   logout: () => void;
   /** A passkey prompt (or the embedded wallet creation right after a signup) is in progress. */
   busy: boolean;
@@ -88,24 +86,12 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
   const { createWallet } = useCreateWallet();
   const { wallets } = useWallets();
   const { setActiveWallet } = useSetActiveWallet();
-  // Remembered across reloads (kind only, no address) so a returning external-wallet
-  // owner is not silently switched to a passkey wallet Privy also remembers.
-  const [preference, setPreferenceState] = useState<WalletKind | null>(() => {
-    try { const saved = localStorage.getItem("veyro.walletKind"); return saved === "passkey" || saved === "external" ? saved : null; } catch { return null; }
-  });
-  const setPreference = (kind: WalletKind) => {
-    setPreferenceState(kind);
-    try { localStorage.setItem("veyro.walletKind", kind); } catch { /* private mode */ }
-  };
-  const [failure, setFailure] = useState<Error | null>(null);
-  const { connectWallet } = useConnectWallet({
-    onSuccess: () => { setPreference("external"); },
-    onError: () => setFailure(new Error("That wallet could not connect. Try again, or continue with a passkey.")),
-  });
   const { address } = useConnection();
+  const { disconnect } = useDisconnect();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: CHAIN_ID });
   const { signAuthorization } = useSign7702Authorization();
+  const [failure, setFailure] = useState<Error | null>(null);
   const clients = useRef(new Map<string, Promise<SponsoredClient>>());
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
@@ -121,13 +107,24 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
   }, [ready, intent, signupWithPasskey, loginWithPasskey]);
 
   // Passkey sign-up signs the user in; the embedded wallet is then created for them (once).
-  const linkedWallets = user?.linkedAccounts.filter((account) => account.type === "wallet") ?? [];
-  const hasEmbedded = linkedWallets.some((account) => isEmbeddedWallet(account as { address: string; walletClientType?: string }));
-  const hasExternal = linkedWallets.some((account) => !isEmbeddedWallet(account as { address: string; walletClientType?: string }));
+  // A restored session whose only wallet is an old external/browser wallet is signed out
+  // with a clear message: passkey-only sign-in must never silently switch that person to a
+  // newly created embedded address.
+  const linkedWallets = (user?.linkedAccounts.filter((account) => account.type === "wallet") ?? []) as { address: string; walletClientType?: string }[];
+  const sessionState = passkeySessionState(linkedWallets);
+  const signedOutExternal = useRef<string | null>(null);
   useEffect(() => {
-    // An external-wallet login keeps that address as the account: never create a
-    // second embedded wallet that could take over the session.
-    if (!user || hasEmbedded || hasExternal || creatingRef.current) return;
+    try { localStorage.removeItem("veyro.walletKind"); } catch { /* private mode */ }
+  }, []);
+  useEffect(() => {
+    if (!user || sessionState !== "external-only" || signedOutExternal.current === user.id) return;
+    signedOutExternal.current = user.id;
+    setFailure(new Error("Veyro now signs in with a passkey only, so that browser-wallet session was signed out. Continue with a passkey to use Veyro."));
+    disconnect();
+    void logout().catch(() => {});
+  }, [user, sessionState, disconnect, logout]);
+  useEffect(() => {
+    if (!user || sessionState !== "needs-wallet" || creatingRef.current) return;
     creatingRef.current = true;
     setCreating(true);
     createWallet()
@@ -136,41 +133,33 @@ export function PrivyWalletProvider({ children }: { children: ReactNode }) {
         creatingRef.current = false;
         setCreating(false);
       });
-  }, [user, hasEmbedded, hasExternal, createWallet]);
+  }, [user, sessionState, createWallet]);
 
-  // Keep wagmi on the wallet the person chose. Without this, Privy sync can make a
-  // newly created embedded wallet active over the external wallet they connected.
-  const chosen = chooseActiveWallet(wallets, preference);
+  // Keep wagmi on the passkey embedded wallet if Privy also remembers another wallet.
+  const embeddedWallet = passkeyWallet(wallets);
   useEffect(() => {
-    if (!chosen || !address || chosen.address.toLowerCase() === address.toLowerCase()) return;
-    void setActiveWallet(chosen).catch(() => {});
-  }, [chosen, address, setActiveWallet]);
+    if (!embeddedWallet || !address || embeddedWallet.address.toLowerCase() === address.toLowerCase()) return;
+    void setActiveWallet(embeddedWallet).catch(() => {});
+  }, [embeddedWallet, address, setActiveWallet]);
 
   const inFlight = (status: string) => status === "generating-challenge" || status === "awaiting-passkey" || status === "submitting-response";
   const passkeyError = signupState.status === "error" ? signupState.error : loginState.status === "error" ? loginState.error : null;
   const actions = useMemo<WalletActions>(() => ({
     signup: () => {
       setFailure(null);
-      setPreference("passkey");
       setIntent("signup");
     },
     login: () => {
       setFailure(null);
-      setPreference("passkey");
       setIntent("login");
     },
-    external: () => {
-      setFailure(null);
-      setPreference("external");
-      connectWallet();
-    },
-    kind: activeWalletKind(wallets, address),
+    isPasskeyWallet: isPasskeyAddress(wallets, address),
     logout: () => { void logout(); },
     busy: intent !== null || inFlight(signupState.status) || inFlight(loginState.status) || creating,
     error: failure ?? passkeyError,
-  }), [intent, logout, signupState.status, loginState.status, creating, failure, passkeyError, connectWallet, wallets, address]);
+  }), [intent, logout, signupState.status, loginState.status, creating, failure, passkeyError, wallets, address]);
 
-  const embedded = wallets.find(isEmbeddedWallet);
+  const embedded = embeddedWallet;
   const active = !!embedded && !!address && embedded.address.toLowerCase() === address.toLowerCase();
 
   const gasless = useMemo<Gasless | null>(() => {

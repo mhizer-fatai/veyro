@@ -56,7 +56,7 @@ function Choose() {
     <>
       <h1>How will you use Veyro?</h1>
       <Choices onPick={(to, event) => link(to, "match")(event)} />
-      {!login && <div className="start-more grid justify-items-center gap-1"><SignIn quiet mode="signin">I already have an account</SignIn>{PRIVY_LOGIN && <SignIn quiet mode="external">Use my existing browser wallet</SignIn>}</div>}
+      {!login && <div className="start-more grid justify-items-center gap-1"><SignIn quiet mode="signin">I already have an account</SignIn></div>}
     </>
   );
 }
@@ -69,28 +69,27 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
  * Creates a passkey wallet (or signs in with one already on this device), then asks for the
  * sign-in signature by itself. Someone who closes the passkey prompt finds the button again.
  */
-function SignIn({ children, quiet, mode = "signup" }: { children: string; quiet?: boolean; mode?: "signup" | "signin" | "external" }) {
+function SignIn({ children, quiet, mode = "signup" }: { children: string; quiet?: boolean; mode?: "signup" | "signin" }) {
   const { address } = useConnection();
   const wallet = useConnectWallet();
   const { signIn, isPending, error } = useSignIn();
   const [next, setNext] = useState(false);
-  const kindMatches = !PRIVY_LOGIN || (mode === "external" ? wallet.kind === "external" : wallet.kind === "passkey");
+  const passkeyReady = wallet.isPasskeyWallet;
   useEffect(() => {
-    // Wait for the wallet kind that was asked for: signing in on the previously
-    // connected wallet would open the wrong account.
-    if (!next || !address || !kindMatches) return;
+    // Wait for the passkey wallet: signing in on any other remembered wallet would
+    // open the wrong account.
+    if (!next || !address || !passkeyReady) return;
     setNext(false);
     signIn();
-  }, [next, address, kindMatches, signIn]);
-  if (mode === "external" && !wallet.hasExternal) return quiet ? null : <p className="font-medium">No browser wallet found. Continue with a passkey, or open this page in a browser with a crypto wallet, like MetaMask.</p>;
-  if (!wallet.hasWallet) return quiet ? null : <p className="font-medium">Open this page in a browser with a crypto wallet, like MetaMask.</p>;
+  }, [next, address, passkeyReady, signIn]);
+  if (!wallet.hasWallet) return quiet ? null : <p className="font-medium">Passkey sign-in is not configured for this build. Set VITE_PRIVY_APP_ID and redeploy.</p>;
   const problem = wallet.error ?? error;
   const go = () => {
-    if (address && kindMatches) return signIn();
+    if (address && passkeyReady) return signIn();
     setNext(true);
-    if (mode === "signin") wallet.signin(); else if (mode === "external") wallet.external(); else wallet.signup();
+    if (mode === "signin") wallet.signin(); else wallet.signup();
   };
-  const waiting = mode === "external" || !PRIVY_LOGIN ? "Check your wallet" : mode === "signin" ? "Waiting for your passkey" : "Creating your passkey";
+  const waiting = mode === "signin" ? "Waiting for your passkey" : "Creating your passkey";
   const text = wallet.isPending ? waiting : isPending ? "Sign in your wallet" : quiet ? children : address ? "Sign in" : children;
   return (
     <>
@@ -104,10 +103,9 @@ function SignIn({ children, quiet, mode = "signup" }: { children: string; quiet?
 function Connect({ as, claiming }: { as: Side; claiming: string }) {
   return (
     <Card title="Connect your wallet">
-      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Your passkey creates the wallet — no app, no seed phrase. Veyro pays the network fee, so you need no test BNB." : PRIVY_LOGIN ? "Your passkey creates the wallet — no app, no seed phrase. One free signature signs you in." : "One free signature signs you in. It cannot move money."}</p>
-      <SignIn>{PRIVY_LOGIN ? "Continue with a passkey" : "Connect wallet"}</SignIn>
-      {PRIVY_LOGIN && <div className="mt-3 grid justify-items-center gap-1"><SignIn quiet mode="signin">I already have a passkey on this device</SignIn><SignIn quiet mode="external">Use my existing browser wallet</SignIn></div>}
-      {PRIVY_LOGIN && <p className="mt-3 text-center text-sm text-muted">A browser wallet keeps its existing Veyro account and pays its own test BNB.</p>}
+      <p className="mt-2 mb-6 text-muted">{as === "business" ? "This wallet will own your business on Veyro." : claiming ? `This wallet gets the pay for @${claiming}.` : "This wallet gets your pay."} {SPONSORED_GAS ? "Your passkey creates the wallet — no app, no seed phrase. Veyro pays the network fee, so you need no test BNB." : "Your passkey creates the wallet — no app, no seed phrase. One free signature signs you in."}</p>
+      <SignIn>Continue with a passkey</SignIn>
+      {PRIVY_LOGIN && <div className="mt-3 grid justify-items-center gap-1"><SignIn quiet mode="signin">I already have a passkey on this device</SignIn></div>}
       {SPONSORSHIP_CONFIG_ERROR && <div className="mt-4"><Problem>{SPONSORSHIP_CONFIG_ERROR}</Problem></div>}
       <Change as={as} />
     </Card>
@@ -196,7 +194,7 @@ function claimProblem(error: Error, name: string) {
   switch (codeOf(error)) {
     case "claim_not_found": case "not_found": return `No invitation found for @${name}. Check the spelling, or ask your employer to add @${name} in Veyro.`;
     case "claim_wrong_type": return `@${name} belongs to a business, not to an employee. To run a business yourself, choose "I run a business" below.`;
-    case "claim_already_claimed": return `Someone already claimed @${name}. If that was you, sign in with the wallet you used. If it was not, ask your employer to release the username.`;
+    case "claim_already_claimed": return `Someone already claimed @${name}. If that was you, sign in with the passkey you used. If it was not, ask your employer to release the username.`;
     case "claim_invite_invalid": return `This invite link for @${name} is invalid or has expired. Ask your employer to send a new invite link.`;
     default: return explain(error);
   }
@@ -235,7 +233,7 @@ function Claim({ first, firstInvite, onDone }: { first: string; firstInvite: str
   );
   return (
     <Card title="Claim your username">
-      <p className="mt-2 text-muted">Your employer added a username for you. Open their private invite link to link this wallet. The username alone is not enough.</p>
+      <p className="mt-2 text-muted">Your employer added a username for you. Open their private invite link to link this passkey wallet. The username alone is not enough.</p>
       <form onSubmit={submit} noValidate className="mt-5 grid gap-4">
         <Field id="claim" label="Employee username" problem={problem ?? (claim.error && claimProblem(claim.error, asked))}>{(props) => <Handle {...props} value={name} onChange={(e) => { setName(e.target.value); setProblem(null); claim.reset(); }} />}</Field>
         <Field id="invite" label="Invite code" hint="Filled in by your employer's private invite link.">{(props) => <input {...props} value={invite} autoComplete="off" spellCheck={false} onChange={(e) => { setInvite(e.target.value); setProblem(null); claim.reset(); }} />}</Field>

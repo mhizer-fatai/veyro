@@ -67,12 +67,11 @@ export function AccessNote({ view, checking, amounts: { readable, clear }, denie
   if (!address) return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-4">
-        {wallet.hasWallet ? <><Button onClick={PRIVY_LOGIN ? wallet.signup : wallet.connect} disabled={wallet.isPending}>{PRIVY_LOGIN ? "Create a passkey wallet" : "Connect wallet"}</Button><p>{connect}</p></> : <p>Open this page in a browser with a crypto wallet to read amounts.</p>}
+        {wallet.hasWallet ? <><Button onClick={wallet.signup} disabled={wallet.isPending}>Create a passkey wallet</Button><p>{connect}</p></> : <p>Passkey sign-in is not configured for this build, so amounts cannot be opened here.</p>}
       </div>
       {PRIVY_LOGIN && (
         <div className="flex flex-wrap gap-x-5 gap-y-1">
           <button type="button" className={`h-11 ${linkLook}`} onClick={wallet.signin} disabled={wallet.isPending}>Sign in with a passkey</button>
-          <button type="button" className={`h-11 ${linkLook}`} onClick={wallet.external} disabled={wallet.isPending}>Use my existing browser wallet</button>
         </div>
       )}
       {wallet.error && <Problem>{explain(wallet.error)}</Problem>}

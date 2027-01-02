@@ -313,7 +313,7 @@ function Contracts() {
 
 const questions = [
   ["Can I pay real salaries with it today?", "No. Veyro runs on a test network, with test money that has no value. The contracts have not been audited."],
-  ["Do I need a browser wallet or test BNB?", "No. Continue with a passkey (fingerprint, Face ID or your device PIN) and Veyro creates a Privy wallet for you — nothing to install. Already have a browser wallet? You can connect that instead. Network fees on this test network are paid for you, so you never need test BNB."],
+  ["Do I need a browser wallet or test BNB?", "No. Continue with a passkey (fingerprint, Face ID or your device PIN) and Veyro creates a Privy wallet for you — nothing to install. Network fees on this test network are paid for you, so you never need test BNB."],
   ["What can the public see?", "The payroll's name, each wallet, each tax rate, whether the total was under the cap, and that people were paid. No amounts."],
   ["Who can read a salary?", "The person who earns it and the business that pays it. Each unlocks it with a signature in their own wallet."],
   ["How do I pay another business?", "Add it as a business partner with its business username. It then sees your bills under Get paid, and reads the amounts with its own wallet."],

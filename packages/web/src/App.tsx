@@ -38,7 +38,7 @@ export const queryClient = new QueryClient({
 });
 const cachePersister = createCachePersister();
 
-/** Wallet connection: through Privy with a passkey (fees sponsored) when an app ID is set, otherwise browser wallets only. */
+/** Wallet connection: passkey only, through Privy. Without an app ID the app cannot sign in. */
 function WalletProvider({ children }: { children: ReactNode }) {
   if (!PRIVY_LOGIN) return <WagmiProvider config={wagmiConfig}>{children}</WagmiProvider>;
   return (
@@ -104,7 +104,7 @@ export default function App() {
   );
 }
 
-/** Privy's login, logout and sponsored writes, when Privy is in use. */
+/** Privy's passkey login, logout and sponsored writes, when a Privy app ID is configured. */
 function WalletActions({ children }: { children: ReactNode }) {
   return PRIVY_LOGIN ? <PrivyWalletProvider>{children}</PrivyWalletProvider> : <>{children}</>;
 }

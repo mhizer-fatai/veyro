@@ -18,7 +18,7 @@ Veyro gives a business two private money pots of its own on-chain:
 
 The maths happens on encrypted numbers. The business types salaries and invoice amounts in the browser; the Zama SDK encrypts them on the device before anything is sent. The smart contracts compute withholding tax, net pay, totals, budget checks and settlements **homomorphically** — they never see the amounts. The server never receives an amount either; it keeps only names, usernames, dates and ciphertext references.
 
-**Start with a passkey — no fees to worry about.** There is no extension to install and no seed phrase to write down. **Continue with a passkey** (fingerprint, Face ID or device PIN) signs the person in through **Privy**, which creates a Privy embedded wallet (its key is held by Privy, not in the browser). People with an existing browser wallet can connect that instead and keep their account. Network fees on BNB testnet are sponsored by **Pimlico**: the first write signs one EIP-7702 delegation, and every call after that is a user operation whose gas the paymaster pays. The passkey wallet never needs test BNB, while keeping one ordinary EVM address for sign-in (SIWE), decryption permits and payments.
+**Start with a passkey — no fees to worry about.** There is no extension to install and no seed phrase to write down. **Continue with a passkey** (fingerprint, Face ID or device PIN) signs the person in through **Privy**, which creates a Privy embedded wallet (its key is held by Privy, not in the browser). Sign-in is passkey only — there is no browser-wallet path. Network fees on BNB testnet are sponsored by **Pimlico**: the first write signs one EIP-7702 delegation, and every call after that is a user operation whose gas the paymaster pays. The passkey wallet never needs test BNB, while keeping one ordinary EVM address for sign-in (SIWE), decryption permits and payments.
 
 There are exactly **two account types**:
 
@@ -54,7 +54,7 @@ A business pays business partners by **business `@username`** — a business par
 
 Its directory holds two employees — `@ada` (Ada Obi) and `@bob` (Bob Eze) — and one business partner, `@lagoscloud` (Lagos Cloud Hosting Ltd, 5% withholding).
 
-A complete flow has run on this business through the real web app (headless browser + injected wallet, real signatures and transactions, no failed requests in the run log):
+A complete flow has run on this business through the real web app (headless browser, real signatures and transactions, no failed requests in the run log):
 
 - new wallet → SIWE → **Create business** → one wallet confirmation deployed both vaults → minted test USDC → wrapped to cUSDCMock → unlocked amounts (Zama permit) → sent encrypted deposits to both vaults (900.00 payroll, 150.00 bills);
 - set an encrypted budget cap → created a **2-person payroll with encrypted gross salaries** (`Payroll 3523w`: Ada 500.00, Bob 300.00) → review & confirm → `requestBudgetCheck` → public decryption of the 1-bit proof → `certifyBudget` → `executePayrollRun` ([tx `0xe369…b2d8`](https://testnet.bscscan.com/tx/0xe36916459425f40242078dca669ac60ad56fb66d1f67ae74a468e6898497b2d8)) → both employees paid, tax held in the encrypted escrow;
@@ -129,7 +129,7 @@ Handles are ACL-scoped with **staged recipient access**: at creation only the va
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Sign-in and fees.** A passkey signs the person in through Privy and creates an embedded wallet (an EOA whose key is held by Privy). The wallet's writes go through Pimlico's bundler as EIP-7702 user operations on EntryPoint v0.8; Pimlico's paymaster sponsors them, so the wallet never holds tBNB. The EIP-7702 delegation keeps the same address, so SIWE, the vault owner checks, Zama decryption permits and FHE input proofs all see the same account as any other wallet. An existing browser wallet can also connect through Privy as a secondary path — it keeps its address/account and pays its own test BNB, and no embedded wallet is created for it. A build without `VITE_PRIVY_APP_ID` falls back to a directly connected browser wallet. Sponsorship requires `VITE_PIMLICO_SPONSORSHIP_POLICY_ID` as well as the API key: without a policy the app refuses to sponsor (no uncapped fees) and the wallet pays its own test BNB. If sponsorship is declined before a user operation is submitted and the wallet holds enough test BNB, the call falls back to paying directly; an ambiguous submission is never resent.
+**Sign-in and fees.** A passkey signs the person in through Privy and creates an embedded wallet (an EOA whose key is held by Privy). The wallet's writes go through Pimlico's bundler as EIP-7702 user operations on EntryPoint v0.8; Pimlico's paymaster sponsors them, so the wallet never holds tBNB. The EIP-7702 delegation keeps the same address, so SIWE, the vault owner checks, Zama decryption permits and FHE input proofs all see the same account as any other wallet. Sign-in is passkey only: there is no browser-wallet path, and a restored session that only has an old external wallet is signed out with a message rather than switched to a new address. A build without `VITE_PRIVY_APP_ID` cannot sign in. Sponsorship requires `VITE_PIMLICO_SPONSORSHIP_POLICY_ID` as well as the API key: without a policy the app refuses to sponsor (no uncapped fees) and the wallet pays its own test BNB. If sponsorship is declined before a user operation is submitted and the wallet holds enough test BNB, the call falls back to paying directly; an ambiguous submission is never resent.
 
 ### Repository layout
 
@@ -174,7 +174,7 @@ veyro/
 
 ## Quick start
 
-Prerequisites: Node.js ≥ 22, PostgreSQL (Neon or local), [Foundry](https://getfoundry.sh/) for contracts, and a browser with passkey support (laptop PIN/biometrics or a phone) for sign-in. A browser wallet on BNB Smart Chain Testnet (e.g. MetaMask) is only needed for the no-Privy fallback build.
+Prerequisites: Node.js ≥ 22, PostgreSQL (Neon or local), [Foundry](https://getfoundry.sh/) for contracts, and a browser with passkey support (laptop PIN/biometrics or a phone) for sign-in. No browser wallet is needed or accepted.
 
 ```bash
 git clone https://github.com/mhizer-fatai/veyro.git
@@ -197,7 +197,7 @@ cd packages/web
 cp .env.example .env      # VITE_API_URL=http://localhost:4000, VITE_BSC_RPC_URL=<RPC with eth_getLogs>
 npm run dev               # http://localhost:5173  (or: npm run web:dev from the repo root)
 ```
-Open the app on chain 97, choose **Business** or **Employee**, and click **Continue with a passkey**: it creates a Privy embedded wallet whose network fees are sponsored by Pimlico (no browser extension and no test BNB needed). One free signature (SIWE) signs you in. Set `VITE_PRIVY_APP_ID`, `VITE_PIMLICO_API_KEY` and `VITE_PIMLICO_SPONSORSHIP_POLICY_ID` in `packages/web/.env` to turn on the passkey path with sponsored fees (the policy is required — a key alone never sponsors); without `VITE_PRIVY_APP_ID` the app falls back to connecting a browser wallet directly on BNB testnet. For phone testing on the same Wi-Fi: `vite --host 0.0.0.0` and set `VITE_API_URL` to the machine's LAN address.
+Open the app on chain 97, choose **Business** or **Employee**, and click **Continue with a passkey**: it creates a Privy embedded wallet whose network fees are sponsored by Pimlico (no browser extension and no test BNB needed). One free signature (SIWE) signs you in. Set `VITE_PRIVY_APP_ID`, `VITE_PIMLICO_API_KEY` and `VITE_PIMLICO_SPONSORSHIP_POLICY_ID` in `packages/web/.env` to turn on the passkey path with sponsored fees (the policy is required — a key alone never sponsors); without `VITE_PRIVY_APP_ID` passkey sign-in is unavailable. For phone testing on the same Wi-Fi: `vite --host 0.0.0.0` and set `VITE_API_URL` to the machine's LAN address.
 
 ### 3. Tests
 
@@ -233,7 +233,7 @@ Full API reference: [`packages/backend/README.md`](packages/backend/README.md).
 - **Verification (always on):** `execute` requires the business's vault to have emitted `RunExecuted` for that run — and the server takes the executed handles and time from that event, not from the client. The same applies to `RunCreated`, `BudgetCheckRequested`, `BudgetCertified` (the answer must match), `RunCancelled`, `InvoiceCreated`, `InvoicePaid` and `InvoiceCancelled`. A transaction that is missing, reverted, addressed elsewhere, or for a different id is a `400`.
 - **Indexer (always on):** watches `VeyroVaults` for `BusinessVaultsCreated`, registers each business's two vaults in `vault_registry`, syncs the business record, then indexes each vault's own events (scoped to its owner business) with per-vault cursors. The registry is also the authority for which vault a business's transactions must touch.
 - **Never stores amounts.** Handles only, plus metadata and directories. Audit log is metadata-only.
-- **Network fees (Privy + Pimlico):** the web app signs in through Privy with a **passkey first**, or an existing external browser wallet as a secondary path (no email or socials). The passkey creates a Privy embedded wallet; its calls go out as EIP-7702 user operations whose fee Pimlico's paymaster sponsors on BNB testnet, so it never needs test BNB. The backend holds no gas key and sends no tBNB. (External wallets pay their own test BNB from the official BNB Chain faucet. A build without `VITE_PRIVY_APP_ID` falls back to the old direct browser-wallet connect.)
+- **Network fees (Privy + Pimlico):** the web app signs in through Privy with a **passkey only** (no email, socials or browser wallet). The passkey creates a Privy embedded wallet; its calls go out as EIP-7702 user operations whose fee Pimlico's paymaster sponsors on BNB testnet, so it never needs test BNB. The backend holds no gas key and sends no tBNB. (A build without `VITE_PRIVY_APP_ID` cannot sign in.)
 
 Key routes (all under `/api/v1`): `/auth/*`, `/orgs`, `/orgs/:orgId/employees`, `/orgs/:orgId/vendors`, `/orgs/:orgId/payroll-runs` (+ `confirm`, `budget-check`, `certify`, `execute`, `cancel`), `/orgs/:orgId/invoices`, `/public/vaults/:address/blocks` (unauthenticated: block numbers where the indexer saw events of a vault — hints the web app uses to read old logs that public RPCs have pruned), `/orgs/:orgId/invoices` (+ `confirm`, `pay`, `batch-pay`, `cancel`), `/orgs/:orgId/get-paid`, `/claims/employee`, `/me/payslips`, `/me/employee`, `/health`.
 

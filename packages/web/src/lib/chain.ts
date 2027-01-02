@@ -5,9 +5,8 @@ import { createConfig as createPrivyWagmiConfig } from "@privy-io/wagmi";
 import { createConfig as createZamaConfig } from "@zama-fhe/react-sdk/wagmi";
 import { createPublicClient, fallback, type Address } from "viem";
 import { bscTestnet } from "viem/chains";
-import { createConfig, http, injected } from "wagmi";
+import { http } from "wagmi";
 import deployment from "../../../contracts/deployments/97.json";
-import { PRIVY_LOGIN } from "./privy";
 
 const publicRpcUrl = import.meta.env.VITE_BSC_RPC_URL || "https://bsc-testnet-rpc.publicnode.com";
 // Optional Alchemy (or other keyed) RPC. Build-time variable: it is visible in the browser bundle,
@@ -110,11 +109,10 @@ const chainTransports = () => ({
   ),
 });
 
-// With a Privy app ID, Privy drives wagmi's connections: a passkey creates the embedded wallet
-// whose fees are sponsored. Without one, the app connects browser wallets directly as before.
-export const wagmiConfig = PRIVY_LOGIN
-  ? createPrivyWagmiConfig({ chains: [bscTestnet], transports: chainTransports() })
-  : createConfig({ chains: [bscTestnet], connectors: [injected()], transports: chainTransports() });
+// Passkey only: Privy drives wagmi's connections and the passkey creates the embedded
+// wallet whose fees are sponsored. There is no injected/browser-wallet connector; a build
+// without a Privy app ID cannot sign in and the UI says so.
+export const wagmiConfig = createPrivyWagmiConfig({ chains: [bscTestnet], transports: chainTransports() });
 
 export const zamaConfig = createZamaConfig({
   chains: [{ ...fheChain, network: fheRpcUrl }],
